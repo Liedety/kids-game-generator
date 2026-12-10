@@ -29,6 +29,13 @@ export function createDbClient(databasePath: string): SqliteDatabase {
   db.pragma("foreign_keys = ON");
   db.pragma("busy_timeout = 5000");
 
+  db.function(
+    "u_lower",
+    { deterministic: true },
+    (value: unknown) =>
+      typeof value === "string" ? value.trim().toLowerCase() : ""
+  );
+
   const schemaSql = fs.readFileSync(resolveSchemaPath(), "utf-8");
   db.exec(schemaSql);
 
