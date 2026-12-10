@@ -1,0 +1,28 @@
+{
+  "name": "kids-game-generator",
+  "version": "0.1.0",
+  "private": true,
+  "workspaces": [
+    "shared",
+    "backend",
+    "frontend"
+  ],
+  "scripts": {
+    "build:shared": "npm run build --workspace=@kids-game/shared",
+    "build:backend": "npm run build --workspace=@kids-game/backend",
+    "build:frontend": "npm run build --workspace=@kids-game/frontend",
+    "build": "npm run build:shared && npm run build:backend && npm run build:frontend",
+    "test": "npm run build:shared && npm run test --workspaces --if-present",
+    "dev:backend": "npm run dev --workspace=@kids-game/backend",
+    "dev:frontend": "npm run dev --workspace=@kids-game/frontend",
+    "dev": "concurrently -n API,WEB -c blue,green \"npm run dev:backend\" \"npm run dev:frontend\""
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2"
+  },
+  "allowScripts": {
+    "better-sqlite3@11.10.0": true,
+    "esbuild@0.28.2": true,
+    "esbuild@0.25.12": true
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "id": "pirates",
+  "title": "Пиратские острова",
+  "description": "Коралловые бухты, прыжки по скалам, старинные сундуки и морские приключения.",
+  "icon": "Compass",
+  "accentColor": "#E54B4B",
+  "palette": {
+    "sky": "#FEF2F2",
+    "ground": "#FDE68A",
+    "platform": "#4C97FF",
+    "accent": "#FFAB19",
+    "hazard": "#E54B4B"
+  },
+  "suggestedHeroes": [
+    { "name": "Капитан Бим", "sprite": "pirate", "color": "#E54B4B" },
+    { "name": "Кот-матрос", "sprite": "cat", "color": "#FFAB19" },
+    { "name": "Рыцарь морей", "sprite": "knight", "color": "#4C97FF" }
+  ],
+  "suggestedGoals": [
+    "Собрать золотые монеты и добраться до сундука с сокровищами",
+    "Перепрыгнуть рифы с крабами и поднять пиратский флаг",
+    "Отбить корабль от летающих морских чудовищ"
+  ],
+  "preferredSprites": {
+    "enemies": ["crab", "dragon", "ghost"],
+    "items": ["coin", "key", "shell"],
+    "goals": ["chest", "flag", "portal"]
+  }
+}

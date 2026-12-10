@@ -1,0 +1,29 @@
+{
+  "id": "magic-forest",
+  "title": "Волшебный лес",
+  "description": "Тайные тропы, говорящие деревья, древние руны и лесные хранители.",
+  "icon": "Trees",
+  "accentColor": "#38B764",
+  "palette": {
+    "sky": "#ECFDF3",
+    "ground": "#D1FAE5",
+    "platform": "#38B764",
+    "accent": "#FFAB19",
+    "hazard": "#E54B4B"
+  },
+  "suggestedHeroes": [
+    { "name": "Хитрый Лис", "sprite": "fox", "color": "#FFAB19" },
+    { "name": "Юный Маг", "sprite": "wizard", "color": "#4C97FF" },
+    { "name": "Динозаврик Ти", "sprite": "dino", "color": "#38B764" }
+  ],
+  "suggestedGoals": [
+    "Найти волшебные ключи и открыть портал домой",
+    "Собрать светящиеся кристаллы и уйти от лесных призраков",
+    "Спасти лесную поляну и пробудить древнего стража"
+  ],
+  "preferredSprites": {
+    "enemies": ["slime", "ghost", "spider"],
+    "items": ["key", "crystal", "scroll"],
+    "goals": ["portal", "chest", "flag"]
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "id": "space",
+  "title": "Космос",
+  "description": "Полёты к новым планетам, астероиды, космические базы и звёздные кристаллы.",
+  "icon": "Rocket",
+  "accentColor": "#4C97FF",
+  "palette": {
+    "sky": "#E8F1FF",
+    "ground": "#CBD5E1",
+    "platform": "#4C97FF",
+    "accent": "#FFAB19",
+    "hazard": "#E54B4B"
+  },
+  "suggestedHeroes": [
+    { "name": "Робот Бип", "sprite": "robot", "color": "#4C97FF" },
+    { "name": "Астронавт Лео", "sprite": "astronaut", "color": "#38B764" },
+    { "name": "КосмоКот", "sprite": "cat", "color": "#FFAB19" }
+  ],
+  "suggestedGoals": [
+    "Собрать звёздные кристаллы и долететь до новой планеты",
+    "Починить ракету и обойти ловушки метеоритов",
+    "Защитить орбитальную станцию от космических пришельцев"
+  ],
+  "preferredSprites": {
+    "enemies": ["ufo", "meteor", "crab_bot"],
+    "items": ["crystal", "star", "battery"],
+    "goals": ["rocket", "planet", "portal"]
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "id": "detectives",
+  "title": "Звери-сыщики",
+  "description": "Запутанные лабиринты, пропавшие артефакты, загадки и поиск улик.",
+  "icon": "Search",
+  "accentColor": "#FFAB19",
+  "palette": {
+    "sky": "#FFFBEB",
+    "ground": "#FDE68A",
+    "platform": "#FFAB19",
+    "accent": "#4C97FF",
+    "hazard": "#E54B4B"
+  },
+  "suggestedHeroes": [
+    { "name": "Сыщик Кот", "sprite": "cat", "color": "#FFAB19" },
+    { "name": "Детектив Лис", "sprite": "fox", "color": "#E54B4B" },
+    { "name": "Рыцарь-помощник", "sprite": "knight", "color": "#4C97FF" }
+  ],
+  "suggestedGoals": [
+    "Найти все улики и вернуть пропавший кубок музея",
+    "Пройти тайный лабиринт и раскрыть секретный замок",
+    "Остановить похитителей пиццы на городской площади"
+  ],
+  "preferredSprites": {
+    "enemies": ["spider", "ghost", "slime"],
+    "items": ["key", "scroll", "pizza"],
+    "goals": ["chest", "portal", "castle_gate"]
+  }
+}
