@@ -1,0 +1,77 @@
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    restart: unless-stopped
+    ports:
+      - "${BACKEND_PORT:-3001}:3001"
+    environment:
+      PORT: 3001
+      HOST: 0.0.0.0
+      DATABASE_PATH: /app/data/app.sqlite
+      CORS_ORIGINS: "${CORS_ORIGINS:-http://localhost:8080,http://localhost:5173,capacitor://localhost,https://localhost}"
+      ALLOW_TEST_HEADERS: "${ALLOW_TEST_HEADERS:-false}"
+      LLM_BASE_URL: "${LLM_BASE_URL:-https://openrouter.ai/api/v1}"
+      LLM_API_KEY: "${LLM_API_KEY:-}"
+      LLM_MODEL: "${LLM_MODEL:-google/gemini-2.5-flash}"
+      LLM_TIMEOUT_MS: "${LLM_TIMEOUT_MS:-25000}"
+      LLM_MAX_RETRIES: "${LLM_MAX_RETRIES:-2}"
+      STT_BASE_URL: "${STT_BASE_URL:-https://api.groq.com/openai/v1}"
+      STT_API_KEY: "${STT_API_KEY:-}"
+      STT_MODEL: "${STT_MODEL:-whisper-large-v3-turbo}"
+      STT_TIMEOUT_MS: "${STT_TIMEOUT_MS:-20000}"
+    volumes:
+      - ./data:/app/data
+      - ./config:/app/config:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3001/api/health').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+  frontend:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+      args:
+        VITE_API_BASE_URL: "${DOCKER_VITE_API_BASE_URL:-}"
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "${FRONTEND_PORT:-8080}:80"
+
+  # Auto-HTTPS reverse proxy for VPS deployment (required for mobile PWA install and microphone).
+  # Launch on VPS with: APP_DOMAIN=games.example.com docker compose --profile https up -d --build
+  caddy:
+    image: caddy:2-alpine
+    profiles: ["https"]
+    restart: unless-stopped
+    depends_on:
+      - frontend
+      - backend
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      APP_DOMAIN: "${APP_DOMAIN:-localhost}"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  caddy_data:
+  caddy_config:

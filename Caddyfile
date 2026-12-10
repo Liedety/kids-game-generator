@@ -1,0 +1,32 @@
+# Reverse proxy template with automatic Let's Encrypt HTTPS for VPS deployment.
+# HTTPS is required for mobile PWA installation and microphone (MediaRecorder) access.
+#
+# Usage on VPS:
+#   APP_DOMAIN=your-domain.example docker compose --profile https up -d --build
+# Optional Let's Encrypt contact email (uncomment in global block if desired):
+# {
+#   email admin@your-domain.example
+# }
+
+{$APP_DOMAIN:localhost} {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "microphone=(self)"
+	}
+
+	request_body {
+		max_size 6MB
+	}
+
+	handle /api/* {
+		reverse_proxy backend:3001
+	}
+
+	handle {
+		reverse_proxy frontend:80
+	}
+}
