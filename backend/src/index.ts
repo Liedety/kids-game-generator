@@ -1,22 +1,44 @@
-import Fastify from "fastify";
-import { SAMPLE_GAMES } from "@kids-game/shared";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
+import { buildApp } from "./app.js";
+import { loadConfig } from "./config.js";
 
-const app = Fastify({ logger: true });
+export { buildApp } from "./app.js";
 
-app.get("/api/health", async () => ({
-  ok: true,
-  service: "kids-game-generator-backend",
-  sampleCount: SAMPLE_GAMES.length,
-}));
+async function start(): Promise<void> {
+  const config = loadConfig();
+  const app = await buildApp({ config, logger: true });
 
-const port = Number(process.env.PORT ?? 3001);
-const host = process.env.HOST ?? "0.0.0.0";
+  const shutdown = async () => {
+    try {
+      await app.close();
+      process.exit(0);
+    } catch (err) {
+      app.log.error(err);
+      process.exit(1);
+    }
+  };
 
-if (import.meta.url === `file://${process.argv[1]}`) {
-  app.listen({ port, host }).catch((err) => {
-    app.log.error(err);
-    process.exit(1);
+  process.on("SIGINT", () => {
+    void shutdown();
   });
+  process.on("SIGTERM", () => {
+    void shutdown();
+  });
+
+  try {
+    await app.listen({ port: config.port, host: config.host });
+  } catch (err) {
+    app.log.error(err);
+    await app.close();
+    process.exit(1);
+  }
 }
 
-export { app };
+const isEntrypoint =
+  typeof process.argv[1] === "string" &&
+  import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href;
+
+if (isEntrypoint) {
+  void start();
+}
