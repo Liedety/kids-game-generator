@@ -1,0 +1,290 @@
+import type {
+  ApiErrorResponse,
+  AuthSessionResponse,
+  CatalogQuery,
+  CatalogResponse,
+  GameResponse,
+  GenerateGameRequest,
+  LikeToggleResponse,
+  ModerationViolation,
+  MyGamesResponse,
+  PlayCounterResponse,
+  ReviseGameRequest,
+  SuggestNicknameResponse,
+  ThemesResponse,
+  TransferCodeResponse,
+  UserProfile,
+  VoiceParseIdeaResponse,
+} from "@kids-game/shared";
+
+const TOKEN_STORAGE_KEY = "kg_auth_token";
+const API_BASE_STORAGE_KEY = "kg_api_base_url";
+
+function safeStorageGet(key: string): string | null {
+  try {
+    if (typeof globalThis.localStorage === "undefined") return null;
+    return globalThis.localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function safeStorageSet(key: string, value: string | null): void {
+  try {
+    if (typeof globalThis.localStorage === "undefined") return;
+    if (value === null || value === "") {
+      globalThis.localStorage.removeItem(key);
+    } else {
+      globalThis.localStorage.setItem(key, value);
+    }
+  } catch {
+    // Ignore storage errors in restricted contexts
+  }
+}
+
+export function getApiBaseUrl(): string {
+  const override = safeStorageGet(API_BASE_STORAGE_KEY);
+  if (override !== null && override.trim() !== "") {
+    return override.trim().replace(/\/+$/, "");
+  }
+  const envBase =
+    typeof import.meta !== "undefined" &&
+    import.meta.env &&
+    typeof import.meta.env.VITE_API_BASE_URL === "string"
+      ? import.meta.env.VITE_API_BASE_URL.trim()
+      : "";
+  return envBase.replace(/\/+$/, "");
+}
+
+export function setApiBaseUrl(url: string | null): void {
+  const cleaned = url ? url.trim().replace(/\/+$/, "") : null;
+  safeStorageSet(API_BASE_STORAGE_KEY, cleaned);
+}
+
+export function getAuthToken(): string | null {
+  return safeStorageGet(TOKEN_STORAGE_KEY);
+}
+
+export function setAuthToken(token: string | null): void {
+  safeStorageSet(TOKEN_STORAGE_KEY, token);
+}
+
+export function buildTransferUrl(code: string, origin?: string): string {
+  const baseOrigin =
+    origin ??
+    (typeof window !== "undefined" && window.location ? window.location.origin : "");
+  return `${baseOrigin}/auth?transfer=${encodeURIComponent(code.trim())}`;
+}
+
+export function parseTransferCodeFromSearch(search: string): string | null {
+  const params = new URLSearchParams(search.startsWith("?") ? search : `?${search}`);
+  const raw = params.get("transfer");
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+export class ApiClientError extends Error {
+  public readonly status: number;
+  public readonly code: string;
+  public readonly retryable: boolean;
+  public readonly violations?: ModerationViolation[];
+  public readonly suggestedNicknames?: string[];
+
+  constructor(opts: {
+    status: number;
+    code: string;
+    message: string;
+    retryable?: boolean;
+    violations?: ModerationViolation[];
+    suggestedNicknames?: string[];
+  }) {
+    super(opts.message);
+    this.name = "ApiClientError";
+    this.status = opts.status;
+    this.code = opts.code;
+    this.retryable = Boolean(opts.retryable);
+    this.violations = opts.violations;
+    this.suggestedNicknames = opts.suggestedNicknames;
+  }
+}
+
+async function requestJson<T>(
+  path: string,
+  init: RequestInit & { auth?: boolean } = {}
+): Promise<T> {
+  const { auth = true, headers: customHeaders, ...rest } = init;
+  const headers = new Headers(customHeaders);
+
+  if (auth) {
+    const token = getAuthToken();
+    if (token) {
+      headers.set("Authorization", `Bearer ${token}`);
+    }
+  }
+
+  if (rest.body && !(rest.body instanceof FormData) && !headers.has("Content-Type")) {
+    headers.set("Content-Type", "application/json");
+  }
+
+  const url = `${getApiBaseUrl()}${path}`;
+  let response: Response;
+  try {
+    response = await fetch(url, { ...rest, headers });
+  } catch {
+    throw new ApiClientError({
+      status: 0,
+      code: "NETWORK_ERROR",
+      message: "Не удалось связаться с сервером. Проверь подключение и попробуй ещё раз.",
+      retryable: true,
+    });
+  }
+
+  let data: unknown = null;
+  const contentType = response.headers.get("content-type") ?? "";
+  if (contentType.includes("application/json")) {
+    try {
+      data = await response.json();
+    } catch {
+      data = null;
+    }
+  }
+
+  if (!response.ok) {
+    const errPayload =
+      data && typeof data === "object" && "error" in data
+        ? (data as ApiErrorResponse).error
+        : null;
+
+    throw new ApiClientError({
+      status: response.status,
+      code: errPayload?.code ?? `HTTP_${response.status}`,
+      message:
+        errPayload?.message ??
+        (response.status >= 500
+          ? "Сервер временно не отвечает. Попробуй повторить запрос."
+          : "Не удалось выполнить запрос."),
+      retryable: errPayload?.retryable ?? response.status >= 500,
+      violations: errPayload?.violations,
+      suggestedNicknames: errPayload?.suggestedNicknames,
+    });
+  }
+
+  return data as T;
+}
+
+export const apiClient = {
+  getHealth(): Promise<{ ok: boolean; service: string }> {
+    return requestJson("/api/health", { method: "GET", auth: false });
+  },
+
+  getThemes(): Promise<ThemesResponse> {
+    return requestJson("/api/themes", { method: "GET", auth: false });
+  },
+
+  registerNickname(nickname: string): Promise<AuthSessionResponse> {
+    return requestJson("/api/auth/register-nickname", {
+      method: "POST",
+      auth: false,
+      body: JSON.stringify({ nickname }),
+    });
+  },
+
+  suggestNickname(): Promise<SuggestNicknameResponse> {
+    return requestJson("/api/auth/suggest-nickname", {
+      method: "GET",
+      auth: false,
+    });
+  },
+
+  getMe(): Promise<{ user: UserProfile }> {
+    return requestJson("/api/auth/me", { method: "GET", auth: true });
+  },
+
+  createTransferCode(): Promise<TransferCodeResponse> {
+    return requestJson("/api/auth/transfer-code", {
+      method: "POST",
+      auth: true,
+    });
+  },
+
+  redeemTransferCode(code: string): Promise<AuthSessionResponse> {
+    return requestJson("/api/auth/redeem-transfer", {
+      method: "POST",
+      auth: false,
+      body: JSON.stringify({ code }),
+    });
+  },
+
+  parseVoiceIdea(audioBlob: Blob, filename = "idea.webm"): Promise<VoiceParseIdeaResponse> {
+    const form = new FormData();
+    form.append("audio", audioBlob, filename);
+    return requestJson("/api/voice/parse-idea", {
+      method: "POST",
+      auth: true,
+      body: form,
+    });
+  },
+
+  generateGame(payload: GenerateGameRequest): Promise<GameResponse> {
+    return requestJson("/api/games/generate", {
+      method: "POST",
+      auth: true,
+      body: JSON.stringify(payload),
+    });
+  },
+
+  reviseGame(gameId: string, payload: ReviseGameRequest): Promise<GameResponse> {
+    return requestJson(`/api/games/${encodeURIComponent(gameId)}/revise`, {
+      method: "POST",
+      auth: true,
+      body: JSON.stringify(payload),
+    });
+  },
+
+  getMyGames(): Promise<MyGamesResponse> {
+    return requestJson("/api/games/mine", { method: "GET", auth: true });
+  },
+
+  getGame(gameId: string): Promise<GameResponse> {
+    return requestJson(`/api/games/${encodeURIComponent(gameId)}`, {
+      method: "GET",
+      auth: true,
+    });
+  },
+
+  publishGame(gameId: string): Promise<GameResponse> {
+    return requestJson(`/api/games/${encodeURIComponent(gameId)}/publish`, {
+      method: "POST",
+      auth: true,
+    });
+  },
+
+  getCatalog(query: Partial<CatalogQuery> = {}): Promise<CatalogResponse> {
+    const params = new URLSearchParams();
+    if (query.sort) params.set("sort", query.sort);
+    if (query.theme) params.set("theme", query.theme);
+    if (query.q) params.set("q", query.q);
+    if (query.limit !== undefined) params.set("limit", String(query.limit));
+    if (query.offset !== undefined) params.set("offset", String(query.offset));
+    const qs = params.toString();
+    return requestJson(`/api/catalog${qs ? `?${qs}` : ""}`, {
+      method: "GET",
+      auth: true,
+    });
+  },
+
+  recordPlay(gameId: string): Promise<PlayCounterResponse> {
+    return requestJson(`/api/catalog/${encodeURIComponent(gameId)}/play`, {
+      method: "POST",
+      auth: false,
+    });
+  },
+
+  toggleLike(gameId: string): Promise<LikeToggleResponse> {
+    return requestJson(`/api/catalog/${encodeURIComponent(gameId)}/like`, {
+      method: "POST",
+      auth: true,
+    });
+  },
+};
