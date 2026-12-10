@@ -1,0 +1,354 @@
+export class LlmError extends Error {
+  readonly code: string;
+  readonly retryable: boolean;
+  readonly statusCode?: number;
+  override readonly cause?: unknown;
+
+  constructor(
+    code: string,
+    message: string,
+    retryable: boolean,
+    statusCode?: number,
+    cause?: unknown
+  ) {
+    super(message);
+    this.name = "LlmError";
+    this.code = code;
+    this.retryable = retryable;
+    this.statusCode = statusCode;
+    this.cause = cause;
+  }
+}
+
+export interface LlmClientConfig {
+  baseUrl: string;
+  apiKey: string;
+  model: string;
+  timeoutMs: number;
+  maxRetries: number;
+  allowTestHeaders: boolean;
+  fetchImpl?: typeof fetch;
+}
+
+export interface LlmMessage {
+  role: "system" | "user" | "assistant";
+  content: string;
+}
+
+export interface LlmChatOptions {
+  model?: string;
+  temperature?: number;
+  maxTokens?: number;
+  expectJson?: boolean;
+  timeoutMs?: number;
+  simulateError?: string;
+  headers?: Record<string, string | string[] | undefined>;
+}
+
+interface OpenAiChatCompletionResponse {
+  choices?: Array<{
+    message?: {
+      content?: string | null;
+    };
+  }>;
+  error?: {
+    message?: string;
+    code?: string | number;
+  };
+}
+
+export function isLocalOllamaUrl(url: string): boolean {
+  try {
+    const parsed = new URL(url);
+    const host = parsed.hostname.toLowerCase();
+    return (
+      host === "localhost" ||
+      host === "127.0.0.1" ||
+      host === "::1" ||
+      host === "[::1]" ||
+      host.endsWith(".local")
+    );
+  } catch {
+    return false;
+  }
+}
+
+function stripTrailingSlash(url: string): string {
+  return url.replace(/\/+$/, "");
+}
+
+function readHeaderIgnoreCase(
+  headers: Record<string, string | string[] | undefined> | undefined,
+  targetName: string
+): string | undefined {
+  if (!headers) return undefined;
+  const lower = targetName.toLowerCase();
+  for (const [key, value] of Object.entries(headers)) {
+    if (key.toLowerCase() !== lower) continue;
+    if (Array.isArray(value)) return value[0];
+    return value;
+  }
+  return undefined;
+}
+
+function isAbortOrTimeoutError(err: unknown): boolean {
+  if (!(err instanceof Error)) return false;
+  return (
+    err.name === "TimeoutError" ||
+    err.name === "AbortError" ||
+    /timed?\s*out|abort/i.test(err.message)
+  );
+}
+
+export function extractJsonFromText(raw: string): unknown {
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    throw new LlmError(
+      "LLM_INVALID_JSON",
+      "Модель вернула пустой ответ вместо JSON.",
+      true
+    );
+  }
+
+  try {
+    return JSON.parse(trimmed);
+  } catch {
+    // Fallback to markdown fence or outermost brackets
+  }
+
+  const fenceMatch = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  if (fenceMatch?.[1]) {
+    const candidate = fenceMatch[1].trim();
+    try {
+      return JSON.parse(candidate);
+    } catch {
+      // Continue to bracket scan
+    }
+  }
+
+  const firstObj = trimmed.indexOf("{");
+  const lastObj = trimmed.lastIndexOf("}");
+  if (firstObj !== -1 && lastObj > firstObj) {
+    const candidate = trimmed.slice(firstObj, lastObj + 1);
+    try {
+      return JSON.parse(candidate);
+    } catch {
+      // Continue to array scan
+    }
+  }
+
+  const firstArr = trimmed.indexOf("[");
+  const lastArr = trimmed.lastIndexOf("]");
+  if (firstArr !== -1 && lastArr > firstArr) {
+    const candidate = trimmed.slice(firstArr, lastArr + 1);
+    try {
+      return JSON.parse(candidate);
+    } catch {
+      // Fall through to error
+    }
+  }
+
+  throw new LlmError(
+    "LLM_INVALID_JSON",
+    "Не удалось разобрать JSON из ответа модели.",
+    true
+  );
+}
+
+export class LlmClient {
+  readonly config: LlmClientConfig;
+  private readonly fetchImpl: typeof fetch;
+
+  constructor(config?: Partial<LlmClientConfig>) {
+    const baseUrl = stripTrailingSlash(
+      config?.baseUrl ?? process.env.LLM_BASE_URL ?? "https://openrouter.ai/api/v1"
+    );
+    const apiKey = config?.apiKey ?? process.env.LLM_API_KEY ?? "";
+    const model =
+      config?.model ?? process.env.LLM_MODEL ?? "google/gemini-2.5-flash";
+    const parsedTimeout = Number(
+      config?.timeoutMs ?? process.env.LLM_TIMEOUT_MS ?? 25000
+    );
+    const parsedRetries = Number(
+      config?.maxRetries ?? process.env.LLM_MAX_RETRIES ?? 2
+    );
+
+    this.config = {
+      baseUrl,
+      apiKey: apiKey.trim(),
+      model,
+      timeoutMs:
+        Number.isFinite(parsedTimeout) && parsedTimeout > 0
+          ? parsedTimeout
+          : 25000,
+      maxRetries:
+        Number.isFinite(parsedRetries) && parsedRetries >= 0
+          ? Math.floor(parsedRetries)
+          : 2,
+      allowTestHeaders:
+        config?.allowTestHeaders ?? process.env.ALLOW_TEST_HEADERS === "true",
+      fetchImpl: config?.fetchImpl,
+    };
+    this.fetchImpl = config?.fetchImpl ?? globalThis.fetch;
+  }
+
+  private checkSimulatedError(options?: LlmChatOptions): void {
+    const headerSim = this.config.allowTestHeaders
+      ? readHeaderIgnoreCase(options?.headers, "x-simulate-llm-error")
+      : undefined;
+    const sim = options?.simulateError ?? headerSim;
+    if (!sim || sim === "false" || sim === "0") return;
+
+    if (sim.toLowerCase() === "timeout") {
+      throw new LlmError(
+        "LLM_TIMEOUT",
+        "Имитация таймаута LLM-сервера.",
+        true,
+        504
+      );
+    }
+
+    throw new LlmError(
+      "LLM_SIMULATED_ERROR",
+      `Имитация ошибки LLM-сервера (${sim}).`,
+      true,
+      502
+    );
+  }
+
+  private async postChatCompletion(
+    messages: LlmMessage[],
+    options: LlmChatOptions | undefined,
+    useResponseFormat: boolean
+  ): Promise<string> {
+    const timeoutMs = options?.timeoutMs ?? this.config.timeoutMs;
+    const headers: Record<string, string> = {
+      "Content-Type": "application/json",
+    };
+    if (this.config.apiKey.length > 0) {
+      headers.Authorization = `Bearer ${this.config.apiKey}`;
+    }
+
+    const body: Record<string, unknown> = {
+      model: options?.model ?? this.config.model,
+      messages,
+      temperature: options?.temperature ?? 0.4,
+    };
+    if (options?.maxTokens !== undefined) {
+      body.max_tokens = options.maxTokens;
+    }
+    if (useResponseFormat) {
+      body.response_format = { type: "json_object" };
+    }
+
+    let response: Response;
+    try {
+      response = await this.fetchImpl(`${this.config.baseUrl}/chat/completions`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+    } catch (err) {
+      if (isAbortOrTimeoutError(err)) {
+        throw new LlmError(
+          "LLM_TIMEOUT",
+          "LLM не успел ответить за отведённое время. Попробуй ещё раз.",
+          true,
+          504,
+          err
+        );
+      }
+      throw new LlmError(
+        "LLM_NETWORK_ERROR",
+        "Не удалось связаться с LLM-сервером.",
+        true,
+        502,
+        err
+      );
+    }
+
+    if (!response.ok) {
+      let errorDetail = `HTTP ${response.status}`;
+      try {
+        const text = await response.text();
+        if (text) {
+          errorDetail = `${errorDetail}: ${text.slice(0, 300)}`;
+        }
+      } catch {
+        // Ignore body read error
+      }
+
+      if (useResponseFormat && (response.status === 400 || response.status === 422)) {
+        return this.postChatCompletion(messages, options, false);
+      }
+
+      const retryable = response.status === 429 || response.status >= 500;
+      const mappedStatus = response.status >= 500 ? 502 : response.status;
+      throw new LlmError(
+        "LLM_HTTP_ERROR",
+        `Ошибка LLM API (${errorDetail}).`,
+        retryable,
+        mappedStatus
+      );
+    }
+
+    let payload: OpenAiChatCompletionResponse;
+    try {
+      payload = (await response.json()) as OpenAiChatCompletionResponse;
+    } catch (err) {
+      throw new LlmError(
+        "LLM_INVALID_JSON",
+        "LLM API вернул некорректный JSON-ответ.",
+        true,
+        502,
+        err
+      );
+    }
+
+    const content = payload.choices?.[0]?.message?.content;
+    if (typeof content !== "string" || !content.trim()) {
+      throw new LlmError(
+        "LLM_EMPTY_RESPONSE",
+        "LLM вернул пустой ответ.",
+        true,
+        502
+      );
+    }
+
+    return content;
+  }
+
+  async chat(messages: LlmMessage[], options?: LlmChatOptions): Promise<string> {
+    this.checkSimulatedError(options);
+
+    if (!this.config.apiKey && !isLocalOllamaUrl(this.config.baseUrl)) {
+      throw new LlmError(
+        "LLM_CONFIG_ERROR",
+        "Не задан LLM_API_KEY для облачного провайдера.",
+        false,
+        500
+      );
+    }
+
+    return this.postChatCompletion(
+      messages,
+      options,
+      Boolean(options?.expectJson)
+    );
+  }
+
+  async chatJson<T = unknown>(
+    messages: LlmMessage[],
+    options?: LlmChatOptions
+  ): Promise<T> {
+    const raw = await this.chat(messages, { ...options, expectJson: true });
+    return extractJsonFromText(raw) as T;
+  }
+}
+
+export function createLlmClientFromEnv(
+  overrides?: Partial<LlmClientConfig>
+): LlmClient {
+  return new LlmClient(overrides);
+}
