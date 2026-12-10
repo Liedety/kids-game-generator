@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Фабрика 2D-игр</string>
+    <string name="title_activity_main">Фабрика 2D-игр</string>
+    <string name="package_name">com.kidsgame.generator</string>
+    <string name="custom_url_scheme">com.kidsgame.generator</string>
+</resources>
