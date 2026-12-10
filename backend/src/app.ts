@@ -1,0 +1,274 @@
+import cors from "@fastify/cors";
+import multipart from "@fastify/multipart";
+import rateLimit from "@fastify/rate-limit";
+import Fastify, {
+  type FastifyInstance,
+  type FastifyPluginAsync,
+  type FastifyRequest,
+  type preHandlerHookHandler,
+} from "fastify";
+import { ZodError } from "zod";
+import type { UserProfile } from "@kids-game/shared";
+import { loadConfig, type AppConfig } from "./config.js";
+import { createDbClient, type SqliteDatabase } from "./db/client.js";
+import { AppError, toApiErrorResponse } from "./errors.js";
+import { authRoutes } from "./routes/auth.js";
+import { healthRoutes } from "./routes/health.js";
+import { themesRoutes } from "./routes/themes.js";
+import { createAuthService, type AuthService } from "./services/authService.js";
+import {
+  createModerationService,
+  type ModerationService,
+} from "./services/moderationService.js";
+import {
+  createThemeLoader,
+  type ThemeLoader,
+} from "./services/themeLoader.js";
+
+export interface AppContext {
+  config: AppConfig;
+  db: SqliteDatabase;
+  themeLoader: ThemeLoader;
+  moderationService: ModerationService;
+  authService: AuthService;
+  requireAuth: preHandlerHookHandler;
+  optionalAuth: preHandlerHookHandler;
+}
+
+export interface BuildAppOptions {
+  config?: Partial<AppConfig>;
+  logger?: boolean;
+  now?: () => Date;
+  extraPlugins?: FastifyPluginAsync[];
+}
+
+declare module "fastify" {
+  interface FastifyInstance {
+    ctx: AppContext;
+  }
+  interface FastifyRequest {
+    user: UserProfile | null;
+  }
+}
+
+function extractBearerToken(request: FastifyRequest): string | null {
+  const header = request.headers.authorization;
+  if (!header || typeof header !== "string") {
+    return null;
+  }
+  const match = header.match(/^Bearer\s+(.+)$/i);
+  return match ? match[1].trim() : null;
+}
+
+export async function buildApp(
+  options: BuildAppOptions = {}
+): Promise<FastifyInstance> {
+  const baseConfig = loadConfig();
+  const config: AppConfig = {
+    ...baseConfig,
+    ...options.config,
+    llm: {
+      ...baseConfig.llm,
+      ...options.config?.llm,
+    },
+    stt: {
+      ...baseConfig.stt,
+      ...options.config?.stt,
+    },
+  };
+
+  const db = createDbClient(config.databasePath);
+  let dbClosed = false;
+
+  try {
+    const themeLoader = createThemeLoader(config.themesDir);
+    const moderationService = createModerationService(config.bannedWordsPath);
+    const authService = createAuthService(db, moderationService, {
+      now: options.now,
+    });
+
+    const optionalAuth: preHandlerHookHandler = async (request) => {
+      const token = extractBearerToken(request);
+      if (!token) {
+        request.user = null;
+        return;
+      }
+      request.user = authService.authenticateToken(token);
+    };
+
+    const requireAuth: preHandlerHookHandler = async (request) => {
+      const token = extractBearerToken(request);
+      if (!token) {
+        throw new AppError({
+          statusCode: 401,
+          code: "UNAUTHORIZED",
+          message: "Войди по никнейму, чтобы выполнить это действие.",
+        });
+      }
+      const user = authService.authenticateToken(token);
+      if (!user) {
+        throw new AppError({
+          statusCode: 401,
+          code: "UNAUTHORIZED",
+          message: "Сессия не найдена или устарела. Войди заново по никнейму.",
+        });
+      }
+      request.user = user;
+    };
+
+    const app = Fastify({
+      logger: options.logger ?? false,
+    });
+
+    const ctx: AppContext = {
+      config,
+      db,
+      themeLoader,
+      moderationService,
+      authService,
+      requireAuth,
+      optionalAuth,
+    };
+
+    app.decorate("ctx", ctx);
+    app.decorateRequest("user", null);
+
+    app.addHook("onClose", async () => {
+      if (!dbClosed) {
+        dbClosed = true;
+        db.close();
+      }
+    });
+
+    await app.register(cors, {
+      origin: (origin, cb) => {
+        if (!origin) {
+          cb(null, true);
+          return;
+        }
+        if (
+          config.corsOrigins.includes("*") ||
+          config.corsOrigins.includes(origin)
+        ) {
+          cb(null, true);
+          return;
+        }
+        cb(null, false);
+      },
+      methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+      allowedHeaders: [
+        "Content-Type",
+        "Authorization",
+        "x-simulate-llm-error",
+      ],
+      credentials: false,
+    });
+
+    await app.register(rateLimit, {
+      global: true,
+      max: 300,
+      timeWindow: "1 minute",
+      errorResponseBuilder: (_request, context) =>
+        new AppError({
+          statusCode: context.statusCode,
+          code: "RATE_LIMITED",
+          message:
+            "Слишком много запросов. Подожди немного и попробуй ещё раз.",
+          retryable: true,
+        }),
+    });
+
+    await app.register(multipart, {
+      limits: {
+        fileSize: 5 * 1024 * 1024,
+        files: 1,
+      },
+    });
+
+    app.setErrorHandler((err, _request, reply) => {
+      if (err instanceof AppError) {
+        return reply.code(err.statusCode).send(toApiErrorResponse(err));
+      }
+
+      if (err instanceof ZodError) {
+        return reply.code(400).send(
+          toApiErrorResponse(
+            new AppError({
+              statusCode: 400,
+              code: "VALIDATION_ERROR",
+              message:
+                err.issues[0]?.message ?? "Проверь правильность введённых данных.",
+            })
+          )
+        );
+      }
+
+      const fastifyErr = err as {
+        statusCode?: number;
+        code?: string;
+        message?: string;
+      };
+
+      if (
+        fastifyErr?.code === "FST_REQ_FILE_TOO_LARGE" ||
+        fastifyErr?.statusCode === 413
+      ) {
+        return reply.code(413).send(
+          toApiErrorResponse(
+            new AppError({
+              statusCode: 413,
+              code: "FILE_TOO_LARGE",
+              message: "Файл слишком большой (максимум 5 МБ).",
+            })
+          )
+        );
+      }
+
+      if (
+        typeof fastifyErr?.statusCode === "number" &&
+        fastifyErr.statusCode >= 400 &&
+        fastifyErr.statusCode < 500
+      ) {
+        return reply.code(fastifyErr.statusCode).send(
+          toApiErrorResponse(
+            new AppError({
+              statusCode: fastifyErr.statusCode,
+              code: fastifyErr.code ?? "BAD_REQUEST",
+              message: fastifyErr.message ?? "Некорректный запрос.",
+            })
+          )
+        );
+      }
+
+      app.log.error(err);
+      return reply.code(500).send(
+        toApiErrorResponse(
+          new AppError({
+            statusCode: 500,
+            code: "INTERNAL_ERROR",
+            message: "Что-то пошло не так на сервере. Попробуй ещё раз.",
+            retryable: true,
+          })
+        )
+      );
+    });
+
+    await app.register(healthRoutes);
+    await app.register(themesRoutes);
+    await app.register(authRoutes);
+
+    if (options.extraPlugins) {
+      for (const plugin of options.extraPlugins) {
+        await app.register(plugin);
+      }
+    }
+
+    return app;
+  } catch (err) {
+    if (!dbClosed) {
+      dbClosed = true;
+      db.close();
+    }
+    throw err;
+  }
+}
