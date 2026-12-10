@@ -4,9 +4,9 @@ import { EngineSandbox } from "./engine/EngineSandbox.tsx";
 import { AuthProvider } from "./features/auth/AuthContext.tsx";
 import { AuthScreen } from "./features/auth/AuthScreen.tsx";
 import { CatalogScreen } from "./features/catalog/CatalogScreen.tsx";
+import { PlayPage } from "./features/catalog/PlayPage.tsx";
 import { CreatorScreen } from "./features/creator/CreatorScreen.tsx";
 import { EditorScreen } from "./features/editor/EditorScreen.tsx";
-import { PlayScreen } from "./features/editor/PlayScreen.tsx";
 import { ProfileScreen } from "./features/profile/ProfileScreen.tsx";
 
 export function App() {
@@ -20,7 +20,7 @@ export function App() {
             <Route path="/games" element={<CatalogScreen />} />
             <Route path="/create" element={<CreatorScreen />} />
             <Route path="/editor/:id" element={<EditorScreen />} />
-            <Route path="/play/:id" element={<PlayScreen />} />
+            <Route path="/play/:id" element={<PlayPage />} />
             <Route path="/profile" element={<ProfileScreen />} />
             <Route path="/sandbox" element={<EngineSandbox />} />
             <Route path="*" element={<Navigate to="/create" replace />} />
