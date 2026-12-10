@@ -1,0 +1,156 @@
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { ApiClientError, apiClient, setAuthToken } from "../../api/client.ts";
+import { shareGameLink } from "../catalog/shareLink.ts";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const FEATURES_DIR = path.resolve(__dirname, "..");
+
+function collectFeatureFiles(dir: string): string[] {
+  const files: string[] = [];
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      files.push(...collectFeatureFiles(full));
+    } else if (/\.(ts|tsx)$/.test(entry.name)) {
+      files.push(full);
+    }
+  }
+  return files;
+}
+
+describe("T9 Roblox Catalog, /play/:id & Profile/My Games", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    setAuthToken(null);
+  });
+
+  it("contains zero Unicode emojis and zero backdrop-filter in catalog and profile modules", () => {
+    const targets = [
+      ...collectFeatureFiles(path.join(FEATURES_DIR, "catalog")),
+      ...collectFeatureFiles(path.join(FEATURES_DIR, "profile")),
+    ];
+    const emojiRegex = /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u;
+
+    expect(targets.length).toBeGreaterThanOrEqual(4);
+    for (const file of targets) {
+      const content = fs.readFileSync(file, "utf-8");
+      expect(emojiRegex.test(content), `Found emoji in ${file}`).toBe(false);
+      expect(/backdrop-filter\s*:/i.test(content), `Found backdrop-filter in ${file}`).toBe(false);
+    }
+  });
+
+  it("shareGameLink uses Web Share API, falls back to clipboard, and handles unsupported", async () => {
+    const shareMock = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal("navigator", { share: shareMock });
+
+    const resShare = await shareGameLink({
+      title: "Космический прыжок",
+      url: "https://kids.local/play/g1",
+    });
+    expect(resShare).toBe("shared");
+    expect(shareMock).toHaveBeenCalledTimes(1);
+
+    const writeTextMock = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal("navigator", { clipboard: { writeText: writeTextMock } });
+
+    const resCopy = await shareGameLink({
+      title: "Космический прыжок",
+      url: "https://kids.local/play/g1",
+    });
+    expect(resCopy).toBe("copied");
+    expect(writeTextMock).toHaveBeenCalledWith("https://kids.local/play/g1");
+
+    vi.stubGlobal("navigator", {});
+    const resUnsupported = await shareGameLink({
+      title: "Космический прыжок",
+      url: "https://kids.local/play/g1",
+    });
+    expect(resUnsupported).toBe("unsupported");
+  });
+
+  it("serializes getCatalog query params and calls recordPlay / toggleLike", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ items: [], total: 0 }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        })
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ playsCount: 7 }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        })
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ likesCount: 4, likedByMe: true }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        })
+      );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const catalogRes = await apiClient.getCatalog({
+      sort: "popular",
+      theme: "space",
+      q: "робот",
+      limit: 6,
+    });
+    expect(catalogRes.total).toBe(0);
+    const catalogUrl = String(fetchMock.mock.calls[0][0]);
+    expect(catalogUrl).toContain("/api/catalog?");
+    expect(catalogUrl).toContain("sort=popular");
+    expect(catalogUrl).toContain("theme=space");
+    expect(catalogUrl).toContain("limit=6");
+
+    const playRes = await apiClient.recordPlay("g-123");
+    expect(playRes.playsCount).toBe(7);
+    expect(String(fetchMock.mock.calls[1][0])).toBe("/api/catalog/g-123/play");
+
+    const likeRes = await apiClient.toggleLike("g-123");
+    expect(likeRes).toEqual({ likesCount: 4, likedByMe: true });
+    expect(String(fetchMock.mock.calls[2][0])).toBe("/api/catalog/g-123/like");
+  });
+
+  it("extracts 422 MODERATION_REJECTED violations when publishGame fails", async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          error: {
+            code: "MODERATION_REJECTED",
+            message: "В игре найдены недопустимые контакты или ссылки.",
+            retryable: false,
+            violations: [
+              {
+                type: "contact",
+                field: "npc.hintText",
+                reason: "Номер телефона запрещён",
+              },
+            ],
+          },
+        }),
+        { status: 422, headers: { "Content-Type": "application/json" } }
+      )
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    let caught: unknown;
+    try {
+      await apiClient.publishGame("draft-99");
+    } catch (err) {
+      caught = err;
+    }
+
+    expect(caught).toBeInstanceOf(ApiClientError);
+    const apiErr = caught as ApiClientError;
+    expect(apiErr.status).toBe(422);
+    expect(apiErr.code).toBe("MODERATION_REJECTED");
+    expect(apiErr.violations).toHaveLength(1);
+    expect(apiErr.violations?.[0].field).toBe("npc.hintText");
+  });
+});
