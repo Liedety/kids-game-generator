@@ -1,0 +1,218 @@
+import type { FastifyPluginAsync } from "fastify";
+import {
+  CatalogQuerySchema,
+  type CatalogResponse,
+  type CatalogSort,
+  type LikeToggleResponse,
+  type PlayCounterResponse,
+} from "@kids-game/shared";
+import { AppError } from "../errors.js";
+import { mapGameRowToCatalogItem, type GameJoinRow } from "./gamesCatalog.js";
+
+function escapeSqlLikePattern(value: string): string {
+  return value.replace(/[\\%_]/g, "\\$&");
+}
+
+function getOrderByClause(sort: CatalogSort): string {
+  switch (sort) {
+    case "popular":
+      return "g.plays_count DESC, g.likes_count DESC, g.published_at DESC";
+    case "top_rated":
+      return "g.likes_count DESC, g.plays_count DESC, g.published_at DESC";
+    case "newest":
+    default:
+      return "g.published_at DESC, g.created_at DESC";
+  }
+}
+
+export const catalogRoutes: FastifyPluginAsync = async (app) => {
+  const incrementPlayStmt = app.ctx.db.prepare<[string]>(
+    `UPDATE games
+     SET plays_count = plays_count + 1
+     WHERE id = ? AND status = 'published'`
+  );
+
+  const getPlaysCountStmt = app.ctx.db.prepare<[string], { plays_count: number }>(
+    `SELECT plays_count FROM games WHERE id = ? AND status = 'published'`
+  );
+
+  const findPublishedGameStmt = app.ctx.db.prepare<[string], { id: string }>(
+    `SELECT id FROM games WHERE id = ? AND status = 'published'`
+  );
+
+  const findLikeStmt = app.ctx.db.prepare<[string, string], { game_id: string }>(
+    `SELECT game_id FROM game_likes WHERE game_id = ? AND user_id = ?`
+  );
+
+  const insertLikeStmt = app.ctx.db.prepare<[string, string, string]>(
+    `INSERT INTO game_likes (game_id, user_id, created_at) VALUES (?, ?, ?)`
+  );
+
+  const deleteLikeStmt = app.ctx.db.prepare<[string, string]>(
+    `DELETE FROM game_likes WHERE game_id = ? AND user_id = ?`
+  );
+
+  const syncLikesCountStmt = app.ctx.db.prepare<[string, string]>(
+    `UPDATE games
+     SET likes_count = (SELECT COUNT(*) FROM game_likes WHERE game_id = ?)
+     WHERE id = ?`
+  );
+
+  const getLikesCountStmt = app.ctx.db.prepare<[string], { likes_count: number }>(
+    `SELECT likes_count FROM games WHERE id = ?`
+  );
+
+  app.get(
+    "/api/catalog",
+    { preHandler: [app.ctx.optionalAuth] },
+    async (request): Promise<CatalogResponse> => {
+      const query = CatalogQuerySchema.parse(request.query ?? {});
+      const viewerId = request.user?.id ?? "";
+
+      const whereClauses: string[] = ["g.status = 'published'"];
+      const filterParams: unknown[] = [];
+
+      if (query.theme && query.theme.length > 0) {
+        whereClauses.push("g.theme_id = ?");
+        filterParams.push(query.theme);
+      }
+
+      if (query.q && query.q.length > 0) {
+        const pattern = `%${escapeSqlLikePattern(query.q.trim().toLowerCase())}%`;
+        whereClauses.push(
+          `(
+            u_lower(g.title) LIKE ? ESCAPE '\\'
+            OR u_lower(g.summary) LIKE ? ESCAPE '\\'
+            OR u_lower(u.nickname) LIKE ? ESCAPE '\\'
+            OR u_lower(COALESCE(json_extract(g.definition_json, '$.hero.name'), '')) LIKE ? ESCAPE '\\'
+          )`
+        );
+        filterParams.push(pattern, pattern, pattern, pattern);
+      }
+
+      const whereSql = whereClauses.join(" AND ");
+      const orderBySql = getOrderByClause(query.sort);
+
+      const countRow = app.ctx.db
+        .prepare<unknown[], { total: number }>(
+          `SELECT COUNT(*) AS total
+           FROM games g
+           JOIN users u ON u.id = g.author_id
+           WHERE ${whereSql}`
+        )
+        .get(...filterParams);
+
+      const rows = app.ctx.db
+        .prepare<unknown[], GameJoinRow>(
+          `SELECT
+             g.id,
+             g.author_id,
+             u.nickname AS author_nickname,
+             g.status,
+             g.version,
+             g.theme_id,
+             g.mode,
+             g.title,
+             g.summary,
+             g.definition_json,
+             g.last_change_summary,
+             g.plays_count,
+             g.likes_count,
+             EXISTS (
+               SELECT 1 FROM game_likes gl
+               WHERE gl.game_id = g.id AND gl.user_id = ?
+             ) AS liked_by_me,
+             g.created_at,
+             g.updated_at,
+             g.published_at
+           FROM games g
+           JOIN users u ON u.id = g.author_id
+           WHERE ${whereSql}
+           ORDER BY ${orderBySql}
+           LIMIT ? OFFSET ?`
+        )
+        .all(viewerId, ...filterParams, query.limit, query.offset);
+
+      return {
+        items: rows.map(mapGameRowToCatalogItem),
+        total: countRow?.total ?? 0,
+      };
+    }
+  );
+
+  app.post<{ Params: { id: string } }>(
+    "/api/catalog/:id/play",
+    async (request): Promise<PlayCounterResponse> => {
+      const updateResult = incrementPlayStmt.run(request.params.id);
+      if (updateResult.changes === 0) {
+        throw new AppError({
+          statusCode: 404,
+          code: "GAME_NOT_FOUND",
+          message: "Опубликованная игра не найдена.",
+        });
+      }
+
+      const row = getPlaysCountStmt.get(request.params.id);
+      if (!row) {
+        throw new AppError({
+          statusCode: 404,
+          code: "GAME_NOT_FOUND",
+          message: "Опубликованная игра не найдена.",
+        });
+      }
+
+      return {
+        playsCount: row.plays_count,
+      };
+    }
+  );
+
+  app.post<{ Params: { id: string } }>(
+    "/api/catalog/:id/like",
+    { preHandler: [app.ctx.requireAuth] },
+    async (request): Promise<LikeToggleResponse> => {
+      if (!request.user) {
+        throw new AppError({
+          statusCode: 401,
+          code: "UNAUTHORIZED",
+          message: "Войди по никнейму, чтобы поставить лайк игре.",
+        });
+      }
+
+      const userId = request.user.id;
+      const gameId = request.params.id;
+      const nowIso = app.ctx.now().toISOString();
+
+      const toggleTx = app.ctx.db.transaction((): LikeToggleResponse => {
+        const game = findPublishedGameStmt.get(gameId);
+        if (!game) {
+          throw new AppError({
+            statusCode: 404,
+            code: "GAME_NOT_FOUND",
+            message: "Опубликованная игра не найдена.",
+          });
+        }
+
+        const existingLike = findLikeStmt.get(gameId, userId);
+        let likedByMe: boolean;
+        if (existingLike) {
+          deleteLikeStmt.run(gameId, userId);
+          likedByMe = false;
+        } else {
+          insertLikeStmt.run(gameId, userId, nowIso);
+          likedByMe = true;
+        }
+
+        syncLikesCountStmt.run(gameId, gameId);
+        const updated = getLikesCountStmt.get(gameId);
+
+        return {
+          likesCount: updated?.likes_count ?? 0,
+          likedByMe,
+        };
+      });
+
+      return toggleTx();
+    }
+  );
+};

@@ -1,0 +1,297 @@
+import type { FastifyPluginAsync } from "fastify";
+import {
+  GameDefinitionSchema,
+  type CatalogItem,
+  type GameMode,
+  type GameRecord,
+  type GameResponse,
+  type GameStatus,
+  type ModerationViolation,
+  type MyGamesResponse,
+} from "@kids-game/shared";
+import { AppError } from "../errors.js";
+import { EMOJI_REGEX } from "../services/themeLoader.js";
+
+export interface GameJoinRow {
+  id: string;
+  author_id: string;
+  author_nickname: string;
+  status: GameStatus;
+  version: number;
+  theme_id: string;
+  mode: GameMode;
+  title: string;
+  summary: string;
+  definition_json: string;
+  last_change_summary: string | null;
+  plays_count: number;
+  likes_count: number;
+  liked_by_me: number;
+  created_at: string;
+  updated_at: string;
+  published_at: string | null;
+}
+
+export function mapGameRowToRecord(row: GameJoinRow): GameRecord {
+  const parsed = GameDefinitionSchema.parse(JSON.parse(row.definition_json));
+  return {
+    id: row.id,
+    authorId: row.author_id,
+    authorNickname: row.author_nickname,
+    status: row.status,
+    version: row.version,
+    themeId: row.theme_id,
+    mode: row.mode,
+    title: row.title,
+    summary: row.summary,
+    definition: parsed,
+    lastChangeSummary: row.last_change_summary,
+    playsCount: row.plays_count,
+    likesCount: row.likes_count,
+    likedByMe: Boolean(row.liked_by_me),
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    publishedAt: row.published_at,
+  };
+}
+
+export function mapGameRowToCatalogItem(row: GameJoinRow): CatalogItem {
+  const parsed = GameDefinitionSchema.parse(JSON.parse(row.definition_json));
+  return {
+    id: row.id,
+    authorNickname: row.author_nickname,
+    themeId: row.theme_id,
+    mode: row.mode,
+    title: row.title,
+    summary: row.summary,
+    heroSprite: parsed.hero.sprite,
+    heroColor: parsed.hero.color,
+    palette: parsed.palette,
+    version: row.version,
+    playsCount: row.plays_count,
+    likesCount: row.likes_count,
+    likedByMe: Boolean(row.liked_by_me),
+    publishedAt: row.published_at ?? row.created_at,
+  };
+}
+
+const GAME_SELECT_SQL = `
+  SELECT
+    g.id,
+    g.author_id,
+    u.nickname AS author_nickname,
+    g.status,
+    g.version,
+    g.theme_id,
+    g.mode,
+    g.title,
+    g.summary,
+    g.definition_json,
+    g.last_change_summary,
+    g.plays_count,
+    g.likes_count,
+    EXISTS (
+      SELECT 1 FROM game_likes gl
+      WHERE gl.game_id = g.id AND gl.user_id = ?
+    ) AS liked_by_me,
+    g.created_at,
+    g.updated_at,
+    g.published_at
+  FROM games g
+  JOIN users u ON u.id = g.author_id
+`;
+
+export const gamesCatalogRoutes: FastifyPluginAsync = async (app) => {
+  const findMineStmt = app.ctx.db.prepare<[string, string], GameJoinRow>(
+    `${GAME_SELECT_SQL}
+     WHERE g.author_id = ?
+     ORDER BY g.updated_at DESC, g.created_at DESC`
+  );
+
+  const findByIdStmt = app.ctx.db.prepare<[string, string], GameJoinRow>(
+    `${GAME_SELECT_SQL}
+     WHERE g.id = ?`
+  );
+
+  const publishGameStmt = app.ctx.db.prepare<[string, string, string]>(
+    `UPDATE games
+     SET status = 'published',
+         published_at = COALESCE(published_at, ?),
+         updated_at = ?
+     WHERE id = ?`
+  );
+
+  app.get(
+    "/api/games/mine",
+    { preHandler: [app.ctx.requireAuth] },
+    async (request): Promise<MyGamesResponse> => {
+      if (!request.user) {
+        throw new AppError({
+          statusCode: 401,
+          code: "UNAUTHORIZED",
+          message: "Войди по никнейму, чтобы увидеть свои игры.",
+        });
+      }
+
+      const rows = findMineStmt.all(request.user.id, request.user.id);
+      return {
+        games: rows.map(mapGameRowToRecord),
+      };
+    }
+  );
+
+  app.get<{ Params: { id: string } }>(
+    "/api/games/:id",
+    { preHandler: [app.ctx.optionalAuth] },
+    async (request): Promise<GameResponse> => {
+      const viewerId = request.user?.id ?? "";
+      const row = findByIdStmt.get(viewerId, request.params.id);
+
+      if (!row) {
+        throw new AppError({
+          statusCode: 404,
+          code: "GAME_NOT_FOUND",
+          message: "Игра не найдена.",
+        });
+      }
+
+      if (
+        row.status === "draft" &&
+        (!request.user || request.user.id !== row.author_id)
+      ) {
+        throw new AppError({
+          statusCode: 403,
+          code: "FORBIDDEN",
+          message: "Черновик игры может просматривать только её автор.",
+        });
+      }
+
+      return {
+        game: mapGameRowToRecord(row),
+      };
+    }
+  );
+
+  app.post<{ Params: { id: string } }>(
+    "/api/games/:id/publish",
+    { preHandler: [app.ctx.requireAuth] },
+    async (request): Promise<GameResponse> => {
+      if (!request.user) {
+        throw new AppError({
+          statusCode: 401,
+          code: "UNAUTHORIZED",
+          message: "Войди по никнейму, чтобы опубликовать игру.",
+        });
+      }
+
+      const row = findByIdStmt.get(request.user.id, request.params.id);
+      if (!row) {
+        throw new AppError({
+          statusCode: 404,
+          code: "GAME_NOT_FOUND",
+          message: "Игра не найдена.",
+        });
+      }
+
+      if (row.author_id !== request.user.id) {
+        throw new AppError({
+          statusCode: 403,
+          code: "FORBIDDEN",
+          message: "Опубликовать игру может только её автор.",
+        });
+      }
+
+      let rawDefinition: unknown;
+      try {
+        rawDefinition = JSON.parse(row.definition_json);
+      } catch {
+        throw new AppError({
+          statusCode: 422,
+          code: "MODERATION_REJECTED",
+          message: "Игра не прошла проверку структуры перед публикацией.",
+          violations: [
+            {
+              type: "invalid_schema",
+              field: "definition",
+              reason: "Некорректный JSON описания игры",
+            },
+          ],
+        });
+      }
+
+      const schemaResult = GameDefinitionSchema.safeParse(rawDefinition);
+      if (!schemaResult.success) {
+        const schemaViolations: ModerationViolation[] =
+          schemaResult.error.issues.map((issue) => ({
+            type: "invalid_schema",
+            field:
+              issue.path.length > 0 ? issue.path.join(".") : "definition",
+            reason: issue.message,
+          }));
+
+        throw new AppError({
+          statusCode: 422,
+          code: "MODERATION_REJECTED",
+          message: "Игра не прошла проверку структуры перед публикацией.",
+          violations: schemaViolations,
+        });
+      }
+
+      const definition = schemaResult.data;
+      const violations: ModerationViolation[] = [];
+
+      const deepCheck = app.ctx.moderationService.deepModerateJson(definition);
+      violations.push(...deepCheck.violations);
+
+      if (row.title !== definition.title) {
+        violations.push(
+          ...app.ctx.moderationService.moderateText(row.title, "title").violations
+        );
+      }
+      if (row.summary !== definition.summary) {
+        violations.push(
+          ...app.ctx.moderationService.moderateText(row.summary, "summary")
+            .violations
+        );
+      }
+
+      if (
+        EMOJI_REGEX.test(JSON.stringify(definition)) ||
+        EMOJI_REGEX.test(row.title) ||
+        EMOJI_REGEX.test(row.summary)
+      ) {
+        violations.push({
+          type: "invalid_schema",
+          field: "definition",
+          reason: "Эмодзи в описании и текстах игры запрещены",
+        });
+      }
+
+      if (violations.length > 0) {
+        throw new AppError({
+          statusCode: 422,
+          code: "MODERATION_REJECTED",
+          message:
+            "Игра не прошла проверку безопасности перед публикацией. Убери контакты, ссылки и запрещённые слова.",
+          violations,
+        });
+      }
+
+      const nowIso = app.ctx.now().toISOString();
+      publishGameStmt.run(nowIso, nowIso, row.id);
+
+      const updatedRow = findByIdStmt.get(request.user.id, row.id);
+      if (!updatedRow) {
+        throw new AppError({
+          statusCode: 404,
+          code: "GAME_NOT_FOUND",
+          message: "Игра не найдена.",
+        });
+      }
+
+      return {
+        game: mapGameRowToRecord(updatedRow),
+      };
+    }
+  );
+};

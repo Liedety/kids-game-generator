@@ -11,8 +11,11 @@ import { ZodError } from "zod";
 import type { UserProfile } from "@kids-game/shared";
 import { loadConfig, type AppConfig } from "./config.js";
 import { createDbClient, type SqliteDatabase } from "./db/client.js";
+import { seedSampleGames } from "./db/seed.js";
 import { AppError, toApiErrorResponse } from "./errors.js";
 import { authRoutes } from "./routes/auth.js";
+import { catalogRoutes } from "./routes/catalog.js";
+import { gamesCatalogRoutes } from "./routes/gamesCatalog.js";
 import { healthRoutes } from "./routes/health.js";
 import { themesRoutes } from "./routes/themes.js";
 import { createAuthService, type AuthService } from "./services/authService.js";
@@ -33,12 +36,14 @@ export interface AppContext {
   authService: AuthService;
   requireAuth: preHandlerHookHandler;
   optionalAuth: preHandlerHookHandler;
+  now: () => Date;
 }
 
 export interface BuildAppOptions {
   config?: Partial<AppConfig>;
   logger?: boolean;
   now?: () => Date;
+  seed?: boolean;
   extraPlugins?: FastifyPluginAsync[];
 }
 
@@ -77,14 +82,19 @@ export async function buildApp(
     },
   };
 
+  const now = options.now ?? (() => new Date());
   const db = createDbClient(config.databasePath);
   let dbClosed = false;
 
   try {
+    if (options.seed !== false) {
+      seedSampleGames(db);
+    }
+
     const themeLoader = createThemeLoader(config.themesDir);
     const moderationService = createModerationService(config.bannedWordsPath);
     const authService = createAuthService(db, moderationService, {
-      now: options.now,
+      now,
     });
 
     const optionalAuth: preHandlerHookHandler = async (request) => {
@@ -128,6 +138,7 @@ export async function buildApp(
       authService,
       requireAuth,
       optionalAuth,
+      now,
     };
 
     app.decorate("ctx", ctx);
@@ -256,6 +267,8 @@ export async function buildApp(
     await app.register(healthRoutes);
     await app.register(themesRoutes);
     await app.register(authRoutes);
+    await app.register(gamesCatalogRoutes);
+    await app.register(catalogRoutes);
 
     if (options.extraPlugins) {
       for (const plugin of options.extraPlugins) {
