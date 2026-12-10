@@ -15,10 +15,13 @@ import { seedSampleGames } from "./db/seed.js";
 import { AppError, toApiErrorResponse } from "./errors.js";
 import { authRoutes } from "./routes/auth.js";
 import { catalogRoutes } from "./routes/catalog.js";
+import { gamesAiRoutes } from "./routes/gamesAi.js";
 import { gamesCatalogRoutes } from "./routes/gamesCatalog.js";
 import { healthRoutes } from "./routes/health.js";
 import { themesRoutes } from "./routes/themes.js";
+import { voiceRoutes } from "./routes/voice.js";
 import { createAuthService, type AuthService } from "./services/authService.js";
+import { LlmClient, LlmError } from "./services/llmClient.js";
 import {
   createModerationService,
   type ModerationService,
@@ -27,6 +30,10 @@ import {
   createThemeLoader,
   type ThemeLoader,
 } from "./services/themeLoader.js";
+import {
+  createVoiceService,
+  type VoiceService,
+} from "./services/voiceService.js";
 
 export interface AppContext {
   config: AppConfig;
@@ -34,6 +41,8 @@ export interface AppContext {
   themeLoader: ThemeLoader;
   moderationService: ModerationService;
   authService: AuthService;
+  llmClient: LlmClient;
+  voiceService: VoiceService;
   requireAuth: preHandlerHookHandler;
   optionalAuth: preHandlerHookHandler;
   now: () => Date;
@@ -45,6 +54,10 @@ export interface BuildAppOptions {
   now?: () => Date;
   seed?: boolean;
   extraPlugins?: FastifyPluginAsync[];
+  llmClient?: LlmClient;
+  voiceService?: VoiceService;
+  llmFetch?: typeof fetch;
+  sttFetch?: typeof fetch;
 }
 
 declare module "fastify" {
@@ -96,6 +109,26 @@ export async function buildApp(
     const authService = createAuthService(db, moderationService, {
       now,
     });
+    const llmClient =
+      options.llmClient ??
+      new LlmClient({
+        baseUrl: config.llm.baseUrl,
+        apiKey: config.llm.apiKey,
+        model: config.llm.model,
+        timeoutMs: config.llm.timeoutMs,
+        maxRetries: config.llm.maxRetries,
+        allowTestHeaders: config.allowTestHeaders,
+        fetchImpl: options.llmFetch,
+      });
+    const voiceService =
+      options.voiceService ??
+      createVoiceService({
+        sttConfig: config.stt,
+        llmClient,
+        themeLoader,
+        moderationService,
+        fetchImpl: options.sttFetch,
+      });
 
     const optionalAuth: preHandlerHookHandler = async (request) => {
       const token = extractBearerToken(request);
@@ -136,6 +169,8 @@ export async function buildApp(
       themeLoader,
       moderationService,
       authService,
+      llmClient,
+      voiceService,
       requireAuth,
       optionalAuth,
       now,
@@ -199,6 +234,21 @@ export async function buildApp(
     app.setErrorHandler((err, _request, reply) => {
       if (err instanceof AppError) {
         return reply.code(err.statusCode).send(toApiErrorResponse(err));
+      }
+
+      if (err instanceof LlmError) {
+        const statusCode =
+          err.code === "LLM_TIMEOUT" ? 504 : (err.statusCode ?? 502);
+        return reply.code(statusCode).send(
+          toApiErrorResponse(
+            new AppError({
+              statusCode,
+              code: err.code,
+              message: err.message,
+              retryable: err.retryable,
+            })
+          )
+        );
       }
 
       if (err instanceof ZodError) {
@@ -269,6 +319,8 @@ export async function buildApp(
     await app.register(authRoutes);
     await app.register(gamesCatalogRoutes);
     await app.register(catalogRoutes);
+    await app.register(gamesAiRoutes);
+    await app.register(voiceRoutes);
 
     if (options.extraPlugins) {
       for (const plugin of options.extraPlugins) {

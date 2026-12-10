@@ -1,0 +1,46 @@
+import type { FastifyPluginAsync } from "fastify";
+import type { VoiceParseIdeaResponse } from "@kids-game/shared";
+import { AppError } from "../errors.js";
+
+export const voiceRoutes: FastifyPluginAsync = async (app) => {
+  app.post(
+    "/api/voice/parse-idea",
+    {
+      preHandler: [app.ctx.requireAuth],
+      config: {
+        rateLimit: {
+          max: 10,
+          timeWindow: "5 minutes",
+        },
+      },
+    },
+    async (request): Promise<VoiceParseIdeaResponse> => {
+      if (!request.user) {
+        throw new AppError({
+          statusCode: 401,
+          code: "UNAUTHORIZED",
+          message: "Войди по никнейму, чтобы использовать голосовой ввод.",
+        });
+      }
+
+      const file = await request.file();
+      if (!file) {
+        throw new AppError({
+          statusCode: 400,
+          code: "AUDIO_REQUIRED",
+          message: "Прикрепи аудиофайл в поле audio.",
+        });
+      }
+
+      const buffer = await file.toBuffer();
+      return app.ctx.voiceService.parseIdeaFromAudio(
+        {
+          buffer,
+          filename: file.filename,
+          mimetype: file.mimetype,
+        },
+        { headers: request.headers }
+      );
+    }
+  );
+};

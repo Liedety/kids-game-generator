@@ -1,0 +1,259 @@
+import {
+  type VoiceParseIdeaResponse,
+  VoiceParseIdeaResponseSchema,
+} from "@kids-game/shared";
+import type { SttConfig } from "../config.js";
+import { AppError } from "../errors.js";
+import { isLocalOllamaUrl, LlmClient } from "./llmClient.js";
+import type { ModerationService } from "./moderationService.js";
+import { stripEmojis } from "./passabilityValidators.js";
+import type { ThemeLoader } from "./themeLoader.js";
+
+export const MAX_AUDIO_BYTES = 5 * 1024 * 1024;
+
+export interface AudioUploadInput {
+  buffer: Buffer;
+  filename?: string;
+  mimetype?: string;
+}
+
+export interface VoiceParseOptions {
+  headers?: Record<string, string | string[] | undefined>;
+}
+
+export interface VoiceService {
+  transcribeAudio(audio: AudioUploadInput): Promise<string>;
+  parseIdeaFromAudio(
+    audio: AudioUploadInput,
+    options?: VoiceParseOptions
+  ): Promise<VoiceParseIdeaResponse>;
+}
+
+export interface CreateVoiceServiceDeps {
+  sttConfig: SttConfig;
+  llmClient: LlmClient;
+  themeLoader: ThemeLoader;
+  moderationService: ModerationService;
+  fetchImpl?: typeof fetch;
+}
+
+function isAbortOrTimeout(err: unknown): boolean {
+  if (!(err instanceof Error)) return false;
+  return (
+    err.name === "TimeoutError" ||
+    err.name === "AbortError" ||
+    /timed?\s*out|abort/i.test(err.message)
+  );
+}
+
+function normalizeNullableString(value: unknown, maxLen: number): string | null {
+  if (typeof value !== "string") return null;
+  const cleaned = stripEmojis(value).trim();
+  if (!cleaned) return null;
+  return cleaned.slice(0, maxLen);
+}
+
+export function createVoiceService(deps: CreateVoiceServiceDeps): VoiceService {
+  const fetchImpl = deps.fetchImpl ?? globalThis.fetch;
+  const baseUrl = deps.sttConfig.baseUrl.replace(/\/+$/, "");
+
+  async function transcribeAudio(audio: AudioUploadInput): Promise<string> {
+    if (!audio.buffer || audio.buffer.byteLength === 0) {
+      throw new AppError({
+        statusCode: 400,
+        code: "EMPTY_AUDIO",
+        message: "Аудиофайл пустой. Попробуй записать голос ещё раз.",
+      });
+    }
+
+    if (audio.buffer.byteLength > MAX_AUDIO_BYTES) {
+      throw new AppError({
+        statusCode: 413,
+        code: "FILE_TOO_LARGE",
+        message: "Аудио слишком большое (максимум 5 МБ).",
+      });
+    }
+
+    const apiKey = deps.sttConfig.apiKey.trim();
+    if (!apiKey && !isLocalOllamaUrl(baseUrl)) {
+      throw new AppError({
+        statusCode: 502,
+        code: "STT_CONFIG_ERROR",
+        message: "Голосовой сервис не настроен (отсутствует STT_API_KEY).",
+        retryable: true,
+      });
+    }
+
+    const formData = new FormData();
+    const blob = new Blob([new Uint8Array(audio.buffer)], {
+      type: audio.mimetype || "audio/webm",
+    });
+    formData.append("file", blob, audio.filename || "idea.webm");
+    formData.append("model", deps.sttConfig.model);
+    formData.append("language", "ru");
+
+    const headers: Record<string, string> = {};
+    if (apiKey) {
+      headers.Authorization = `Bearer ${apiKey}`;
+    }
+
+    let response: Response;
+    try {
+      response = await fetchImpl(`${baseUrl}/audio/transcriptions`, {
+        method: "POST",
+        headers,
+        body: formData,
+        signal: AbortSignal.timeout(deps.sttConfig.timeoutMs),
+      });
+    } catch (err) {
+      if (isAbortOrTimeout(err)) {
+        throw new AppError({
+          statusCode: 504,
+          code: "STT_TIMEOUT",
+          message: "Распознавание речи заняло слишком много времени. Попробуй ещё раз.",
+          retryable: true,
+          cause: err,
+        });
+      }
+      throw new AppError({
+        statusCode: 502,
+        code: "STT_UNAVAILABLE",
+        message: "Не удалось связаться с сервисом распознавания речи.",
+        retryable: true,
+        cause: err,
+      });
+    }
+
+    if (!response.ok) {
+      throw new AppError({
+        statusCode: 502,
+        code: "STT_UNAVAILABLE",
+        message: `Ошибка сервиса распознавания речи (HTTP ${response.status}).`,
+        retryable: response.status === 429 || response.status >= 500,
+      });
+    }
+
+    const contentType = response.headers.get("content-type") ?? "";
+    let rawText = "";
+    if (contentType.includes("application/json")) {
+      const data = (await response.json()) as { text?: unknown };
+      rawText = typeof data.text === "string" ? data.text : "";
+    } else {
+      const bodyText = await response.text();
+      try {
+        const parsed = JSON.parse(bodyText) as { text?: unknown };
+        rawText = typeof parsed.text === "string" ? parsed.text : bodyText;
+      } catch {
+        rawText = bodyText;
+      }
+    }
+
+    const transcript = stripEmojis(rawText).trim();
+    if (!transcript) {
+      throw new AppError({
+        statusCode: 400,
+        code: "EMPTY_TRANSCRIPT",
+        message: "Не удалось расслышать слова на записи. Попробуй сказать чуть громче.",
+      });
+    }
+
+    return transcript;
+  }
+
+  async function parseIdeaFromAudio(
+    audio: AudioUploadInput,
+    options?: VoiceParseOptions
+  ): Promise<VoiceParseIdeaResponse> {
+    const transcript = await transcribeAudio(audio);
+
+    const transcriptModeration = deps.moderationService.moderateText(
+      transcript,
+      "transcript"
+    );
+    if (!transcriptModeration.ok) {
+      throw new AppError({
+        statusCode: 422,
+        code: "MODERATION_REJECTED",
+        message: "В голосовой идее есть недопустимые слова или контакты.",
+        violations: transcriptModeration.violations,
+      });
+    }
+
+    const themes = deps.themeLoader.getThemes();
+    const knownThemeIds = new Set(themes.map((t) => t.id));
+    const themesHint = themes
+      .map((t) => `${t.id} (${t.title}: ${t.description})`)
+      .join("; ");
+
+    const extracted = await deps.llmClient.chatJson<Record<string, unknown>>(
+      [
+        {
+          role: "system",
+          content: [
+            "Ты помогаешь ребёнку 6–13 лет превратить голосовую фразу в параметры 2D-игры.",
+            "Извлеки из текста JSON-объект:",
+            '{ "themeId": string | null, "customTheme": string | null, "hero": string | null, "goal": string | null }',
+            "",
+            `Доступные themeId: ${themesHint || "нет"}`,
+            "Правила:",
+            "1. Если идея подходит под одну из доступных тем, укажи её точный id в themeId и null в customTheme.",
+            "2. Если не подходит ни под одну, поставь themeId = null и кратко опиши тему в customTheme.",
+            "3. Язык русский, СТРОГО БЕЗ ЭМОДЗИ.",
+            "4. Верни только JSON.",
+          ].join("\n"),
+        },
+        {
+          role: "user",
+          content: `Расшифровка голоса: ${transcript}`,
+        },
+      ],
+      {
+        expectJson: true,
+        headers: options?.headers,
+      }
+    );
+
+    const rawThemeId = normalizeNullableString(extracted.themeId, 40);
+    let themeId: string | null = null;
+    let customTheme = normalizeNullableString(extracted.customTheme, 80);
+
+    if (rawThemeId) {
+      if (knownThemeIds.has(rawThemeId)) {
+        themeId = rawThemeId;
+      } else if (!customTheme) {
+        customTheme = rawThemeId;
+      }
+    }
+
+    const hero = normalizeNullableString(extracted.hero, 60);
+    const goal = normalizeNullableString(extracted.goal, 180);
+
+    const fieldsModeration = deps.moderationService.moderateFields({
+      customTheme,
+      hero,
+      goal,
+    });
+    if (!fieldsModeration.ok) {
+      throw new AppError({
+        statusCode: 422,
+        code: "MODERATION_REJECTED",
+        message: "Некоторые слова из идеи не подходят для детской игры.",
+        violations: fieldsModeration.violations,
+      });
+    }
+
+    return VoiceParseIdeaResponseSchema.parse({
+      transcript,
+      themeId,
+      customTheme,
+      hero,
+      goal,
+      rawIdea: transcript,
+    });
+  }
+
+  return {
+    transcribeAudio,
+    parseIdeaFromAudio,
+  };
+}
