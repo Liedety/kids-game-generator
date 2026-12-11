@@ -23,7 +23,7 @@ import {
   getApiBaseUrl,
   setApiBaseUrl,
 } from "../../api/client.ts";
-import { ClayCover } from "../../components/ClayCover.tsx";
+import { CartridgeCover } from "../../components/CartridgeCover.tsx";
 import { TactileButton } from "../../components/TactileButton.tsx";
 import { useAuth } from "../auth/AuthContext.tsx";
 import { TransferQrModal } from "../auth/TransferQrModal.tsx";
@@ -343,23 +343,15 @@ export function ProfileScreen() {
                     }}
                   >
                     <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
-                      <div
-                        className="clay-pillow"
-                        style={{
-                          backgroundColor: item.definition.accentColor,
-                          borderRadius: "16px",
-                          padding: "6px",
-                          flexShrink: 0,
-                        }}
-                      >
-                        <ClayCover
-                          coverArt={item.definition.coverArt}
-                          genre={item.definition.genre}
-                          accentColor={item.definition.accentColor}
-                          title={item.title}
-                          size={50}
-                        />
-                      </div>
+                        <div style={{ width: "64px", flexShrink: 0, borderRadius: "8px", overflow: "hidden", border: "2px solid rgba(0,0,0,0.45)" }}>
+                          <CartridgeCover
+                            subgenre={item.definition.subgenre}
+                            heroSprite={item.definition.hero.sprite}
+                            palette={item.definition.palette}
+                            accentColor={item.definition.accentColor}
+                            title={item.title}
+                          />
+                        </div>
 
                       <div style={{ minWidth: 0, flex: 1 }}>
                         <div style={{ fontWeight: 800, fontSize: "15.5px" }}>

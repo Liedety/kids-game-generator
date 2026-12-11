@@ -3,10 +3,8 @@ import { type GameDefinition, SAMPLE_GAMES } from "@kids-game/shared";
 import { LlmClient, LlmError, extractJsonFromText } from "../services/llmClient.js";
 import {
   stripEmojis,
-  validateAndSanitizeHtmlGame,
-  validateHtmlCodeSecurity,
-  validateHtmlCodeSyntax,
-} from "../services/htmlGameValidator.js";
+  validateAndSanitizePlatformerGame,
+} from "../services/platformerValidator.js";
 import { generateGame } from "../services/gameGenerator.js";
 import { reviseGame } from "../services/gameReviser.js";
 
@@ -174,46 +172,37 @@ describe("LlmClient", () => {
   });
 });
 
-describe("htmlGameValidator", () => {
-  it("passes all 4 clean SAMPLE_GAMES without errors", () => {
+describe("platformerValidator", () => {
+  it("passes all 4 clean SAMPLE_GAMES and adds safe support if missing under spawn", () => {
     for (const sample of SAMPLE_GAMES) {
-      expect(validateHtmlCodeSecurity(sample.htmlCode)).toEqual([]);
-      expect(validateHtmlCodeSyntax(sample.htmlCode)).toBeNull();
-      const sanitized = validateAndSanitizeHtmlGame(sample);
-      expect(sanitized.mode).toBe("html5");
+      const sanitized = validateAndSanitizePlatformerGame(sample);
+      expect(sanitized.mode).toBe("platformer");
+      expect(sanitized.level.platforms.length).toBeGreaterThanOrEqual(5);
     }
+
+    const floatingSpawn = structuredClone(SAMPLE_GAMES[0]);
+    floatingSpawn.level.platforms = [
+      { x: 420, y: 120, w: 60, h: 12, kind: "solid" },
+    ];
+    floatingSpawn.level.spawn = { x: 20, y: 40 };
+    const fixed = validateAndSanitizePlatformerGame(floatingSpawn);
+    expect(fixed.level.platforms.length).toBeGreaterThanOrEqual(3);
   });
 
-  it("detects external URLs, forbidden APIs, missing canvas/script, and JS syntax errors", () => {
-    const secErrs = validateHtmlCodeSecurity(
-      '<canvas></canvas><script>fetch("https://evil.com/x"); eval("1");</script>'
-    );
-    expect(secErrs.length).toBeGreaterThanOrEqual(2);
-
-    const noScript = validateHtmlCodeSecurity("<canvas></canvas><p>Hi</p>");
-    expect(noScript.some((v) => v.type === "invalid_schema")).toBe(true);
-
-    const syntaxErr = validateHtmlCodeSyntax(
-      "<canvas></canvas><script>function broken( { return 1; }</script>"
-    );
-    expect(syntaxErr).toContain("Синтаксическая ошибка");
-  });
-
-  it("strips emojis cleanly while preserving multiline JS comments and newlines", () => {
+  it("strips emojis cleanly across hero name, title, and summary", () => {
     const sample = structuredClone(SAMPLE_GAMES[0]);
     sample.title = "Супер Кот 🚀";
-    sample.htmlCode =
-      "<canvas id='c'></canvas>\n<script>\n// комментарий 🎉\nconst x = 1;\n</script>";
+    sample.hero.name = "Кот 🎉";
 
-    const clean = validateAndSanitizeHtmlGame(sample);
+    const clean = validateAndSanitizePlatformerGame(sample);
     expect(clean.title).toBe("Супер Кот");
-    expect(EMOJI_CHECK.test(clean.htmlCode)).toBe(false);
-    expect(clean.htmlCode).toContain("\nconst x = 1;\n");
+    expect(clean.hero.name).toBe("Кот");
+    expect(EMOJI_CHECK.test(JSON.stringify(clean))).toBe(false);
   });
 });
 
 describe("gameGenerator", () => {
-  it("generates valid HTML5 games and strips emojis", async () => {
+  it("generates valid platformer games and strips emojis", async () => {
     for (const sample of SAMPLE_GAMES) {
       const withEmoji = structuredClone(sample);
       withEmoji.title = `${sample.title} 🚀🔥`;
@@ -228,17 +217,17 @@ describe("gameGenerator", () => {
       });
 
       const generated = await generateGame(
-        { freeIdea: "Весёлая игра для детей" },
+        { freeIdea: "Весёлый платформер для детей" },
         client
       );
 
-      expect(generated.mode).toBe("html5");
-      expect(generated.htmlCode).toContain("<canvas");
+      expect(generated.mode).toBe("platformer");
+      expect(generated.level.platforms.length).toBeGreaterThanOrEqual(1);
       expect(EMOJI_CHECK.test(JSON.stringify(generated))).toBe(false);
     }
   });
 
-  it("retries broken JSON, Zod errors, and JS syntax errors and succeeds", async () => {
+  it("retries broken JSON and Zod schema errors and succeeds", async () => {
     const sample = structuredClone(SAMPLE_GAMES[0]);
     let attempt = 0;
     const fetchMock = vi.fn(async () => {
@@ -250,7 +239,7 @@ describe("gameGenerator", () => {
         return makeOpenAiResponse(
           JSON.stringify({
             ...sample,
-            htmlCode: "<canvas></canvas><script>function broken( {</script>" + " ".repeat(80),
+            level: { ...sample.level, platforms: [] },
           })
         );
       }
@@ -320,7 +309,7 @@ describe("gameReviser", () => {
     expect(res.definition.title).toBe("Турбо Кот и Пицца");
     expect(res.changeSummary).toBe("Сложность повышена до hard");
     expect(EMOJI_CHECK.test(JSON.stringify(res))).toBe(false);
-    expect(v1.difficulty).toBe("normal");
+    expect(v1.difficulty).toBe("easy");
   });
 
   it("preserves v1 and throws retryable LlmError when LLM fails", async () => {

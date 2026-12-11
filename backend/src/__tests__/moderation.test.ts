@@ -28,33 +28,23 @@ describe("moderationService (ФТ-6)", () => {
     }
 
     for (const sample of SAMPLE_GAMES) {
-      const res = moderation.moderateHtmlGame(sample);
+      const res = moderation.moderateGameDefinition(sample);
       expect(res.ok, `Expected sample ${sample.title} to pass`).toBe(true);
       expect(res.violations).toEqual([]);
     }
   });
 
-  it("allows clean CSS @media / @keyframes and numeric JS without false positives, while catching hidden contacts/links/profanity inside htmlCode", () => {
-    const cleanCssGame = structuredClone(SAMPLE_GAMES[0]);
-    cleanCssGame.htmlCode = cleanCssGame.htmlCode.replace(
-      "</style>",
-      "@keyframes bob { 0%{transform:translateY(0)} } @media (max-width:600px){ body{margin:0} }\n</style>"
-    );
-    cleanCssGame.htmlCode = cleanCssGame.htmlCode.replace(
-      "const items = []",
-      "const bigNumber = 100000; const items = []"
-    );
-    expect(moderation.moderateHtmlGame(cleanCssGame).ok).toBe(true);
+  it("catches contacts/links/profanity hidden inside hero name or controlsHint in GameDefinition", () => {
+    const cleanGame = structuredClone(SAMPLE_GAMES[0]);
+    expect(moderation.moderateGameDefinition(cleanGame).ok).toBe(true);
 
     const unsafeGame = structuredClone(SAMPLE_GAMES[1]);
-    unsafeGame.htmlCode = unsafeGame.htmlCode.replace(
-      "Ой, кочка!",
-      "Пиши в t.me/secret_chat или +7 999 123-45-67"
-    );
-    const res = moderation.moderateHtmlGame(unsafeGame);
+    unsafeGame.hero.name = "t.me/secret_chat";
+    unsafeGame.controlsHint = "Звони +7 999 123-45-67";
+    const res = moderation.moderateGameDefinition(unsafeGame);
     expect(res.ok).toBe(false);
     expect(
-      res.violations.some((v) => v.type === "contact" && v.field === "htmlCode")
+      res.violations.some((v) => v.type === "contact")
     ).toBe(true);
   });
 

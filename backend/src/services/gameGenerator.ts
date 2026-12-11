@@ -1,5 +1,10 @@
 import {
   COVER_ART_IDS,
+  ENEMY_SPRITES,
+  GOAL_SPRITES,
+  HERO_SPRITES,
+  ITEM_SPRITES,
+  PLATFORM_KINDS,
   type GameDefinition,
   GameDefinitionSchema,
   type GenerateGameRequest,
@@ -7,8 +12,8 @@ import {
 import { LlmClient, LlmError, type LlmMessage } from "./llmClient.js";
 import {
   stripEmojisDeep,
-  validateAndSanitizeHtmlGame,
-} from "./htmlGameValidator.js";
+  validateAndSanitizePlatformerGame,
+} from "./platformerValidator.js";
 
 export interface GenerateGameOptions {
   maxRetries?: number;
@@ -20,43 +25,44 @@ const VALID_COVER_ARTS = new Set<string>(COVER_ART_IDS);
 
 export function buildGameGeneratorSystemPrompt(): string {
   return [
-    "Ты — талантливый разработчик весёлых мобильных мини-игр на HTML5 Canvas для детей 6–13 лет.",
-    "Твоя задача — придумать ОРИГИНАЛЬНУЮ, захватывающую игру ровно по идее ребёнка и вернуть ОДИН валидный JSON-объект GameDefinition без лишнего текста вокруг.",
+    "Ты — геймдизайнер 2D пиксель-платформеров для детей 6–13 лет в стиле Game Boy Color.",
+    "Твоя задача — превратить идею ребёнка в увлекательный, полностью проходимый модульный 2D платформер и вернуть СТРОГО ОДИН валидный JSON-объект GameDefinition без пояснений вокруг.",
     "",
-    "ФОРМАТ JSON-ОТВЕТА:",
-    "{",
-    '  "mode": "html5",',
-    '  "title": "Короткое весёлое название (2–4 слова на русском)",',
-    '  "summary": "Понятное описание игры в 1 предложении на русском",',
-    '  "genre": "Жанр одним-двумя словами (напр.: Ловилка, Раннер, Головоломка, Башня, Гонки, Защита, Прыгалка, Кликер)",',
-    '  "themeId": "custom или themeId из запроса",',
-    '  "accentColor": "#RRGGBB яркий конфетный цвет карточки",',
-    '  "controlsHint": "Короткая подсказка управления на русском",',
-    '  "difficulty": "easy | normal | hard",',
-    '  "htmlCode": "<!doctype html>...полностью автономная HTML5 Canvas игра..."',
-    "}",
+    "ДОСТУПНЫЕ ПОДЖАНРЫ (выбери лучший под идею ребёнка):",
+    "- classic: горизонтальное приключение (width 480..720, height 144), сбор монет, враги, флаг.",
+    "- obby: полоса препятствий над лавой/шипами (width 560..800, height 144), чекпоинты, исчезающие и движущиеся плитки, телепорты.",
+    "- jumper: вертикальный подъём вверх (width 160, height 380..560), спаун внизу (y=height-32), цель на самом верху (y=24..34), пружины bounce.",
+    "- runner: автобег слева направо (width 760..1000, height 120), прыжки через ямы и врагов, ускоряющие ленты и пружины.",
     "",
-    "ТРЕБОВАНИЯ К htmlCode (ОБЯЗАТЕЛЬНО):",
-    "1. Чистый автономный HTML5-документ с <canvas> на весь экран (window.innerWidth x window.innerHeight + window.addEventListener('resize', ...) + учёт devicePixelRatio).",
-    "2. Никаких внешних ссылок, CDN, картинок по URL, шрифтов по URL, fetch/XMLHttpRequest/WebSocket/iframe/eval/localStorage/alert/prompt.",
-    "3. ПОЛНЫЙ ЗАПРЕТ ЭМОДЗИ (ZERO EMOJIS): нигде в текстах, заголовках и htmlCode не используй символы эмодзи! Рисуй персонажей, еду, звёзды, сердечки, препятствия и взрывы красивыми формами Canvas 2D (ctx.arc, ctx.roundRect, градиенты, тени, частицы).",
-    "4. Дружелюбный дизайн: плавная анимация на requestAnimationFrame(dt), приятная графика, всплывающие +1 очко, частицы при сборе/попадании, понятный HUD (счёт и сердечки/время) на русском и кнопка/тап «Ещё раз» после проигрыша или победы.",
-    "5. Двойное управление: сенсорный экран/мышь (pointerdown / pointermove) И клавиатура (стрелки / WASD / Пробел), чтобы удобно игралось и на телефоне, и на компьютере. Добавь css touch-action: none; на canvas.",
-    "6. Звуки: вызывай встроенный синтезатор window.GameKit?.sfx('jump'|'coin'|'pop'|'hit'|'win'|'lose'|'tap') и window.GameKit?.reportScore?.(score) — не пиши лишний тяжёлый аудиокод с нуля.",
-    "7. Сразу в бой: игра должна запускаться сразу (или с одной огромной кнопки «ИГРАТЬ» по центру) без скучных текстовых меню.",
-    "8. Безопасность для детей 6–13 лет: никакой крови, жестокости, мата, контактов, ссылок или телефонов.",
+    "ДОСТУПНЫЕ СПРАЙТЫ:",
+    `- hero.sprite: ${HERO_SPRITES.join(", ")}`,
+    `- enemies[].sprite: ${ENEMY_SPRITES.join(", ")} (behavior: patrol | jumper | flyer)`,
+    `- level.itemSprite: ${ITEM_SPRITES.join(", ")}`,
+    `- level.goal.sprite: ${GOAL_SPRITES.join(", ")}`,
+    `- platforms[].kind: ${PLATFORM_KINDS.join(", ")} (solid, bounce [bounceForce 190..250], moving [moveAxis x|y, moveRange 20..50, moveSpeed 18..36], disappearing, ice, conveyor [conveyorSpeed -40..40], hazard)`,
+    "",
+    "ПРАВИЛА ПРОХОДИМОСТИ (КАМЕРА 160x120):",
+    "1. Высота героя ~9px. Обычный прыжок поднимает до ~35px и перелетает яму ~55px (с двойным прыжком ~68px вверх).",
+    "2. Никаких невозможных прыжков: делай шаги между платформами <= 45px по X и <= 30px по Y (для vertical jumper — шаг по Y от 26px до 34px).",
+    "3. Обязательно ставь твёрдую платформу прямо под level.spawn (y = spawn.y + 11..14) и под level.goal.",
+    "4. Цвета (palette.sky/ground/platform/accent/hazard и accentColor) — матовые ретро-оттенки #RRGGBB (избегай кислотного неона).",
+    "5. ПОЛНЫЙ ЗАПРЕТ ЭМОДЗИ (ZERO EMOJIS): нигде в полях не используй эмодзи.",
+    "6. Безопасность для детей: никакой жестокости, контактов, ссылок или телефонов.",
+    "",
+    "СХЕМА JSON:",
+    '{ "mode":"platformer", "subgenre":"classic|obby|jumper|runner", "title":"...", "summary":"...", "genre":"...", "themeId":"...", "accentColor":"#RRGGBB", "controlsHint":"...", "difficulty":"easy|normal|hard", "palette":{"sky":"#...","ground":"#...","platform":"#...","accent":"#...","hazard":"#..."}, "hero":{"name":"...","sprite":"cat","color":"#...","speed":76,"jumpForce":156,"gravity":325,"maxJumps":2,"dashEnabled":true}, "level":{"width":560,"height":144,"spawn":{"x":18,"y":104},"goal":{"x":520,"y":68,"sprite":"flag"},"itemSprite":"coin","platforms":[...],"enemies":[...],"coins":[...],"checkpoints":[...],"teleports":[...]} }',
   ].join("\n");
 }
 
 function buildUserPrompt(input: GenerateGameRequest): string {
-  const parts: string[] = ["Создай оригинальную HTML5 Canvas игру по запросу ребёнка:"];
+  const parts: string[] = ["Создай модульный 2D пиксель-платформер по идее ребёнка:"];
   if (input.freeIdea) parts.push(`- Главная идея ребёнка: ${input.freeIdea}`);
   if (input.customTheme) parts.push(`- Мир / тема: ${input.customTheme}`);
   if (input.themeId && input.themeId !== "custom") parts.push(`- themeId: ${input.themeId}`);
   if (input.hero) parts.push(`- Главный герой: ${input.hero}`);
   if (input.goal) parts.push(`- Цель игры: ${input.goal}`);
   parts.push(
-    "Помни: никаких эмодзи, никаких внешних ссылок, игра должна сразу отлично работать на мобильном и ПК. Верни строго один JSON-объект."
+    "Сделай интересный, сбалансированный уровень с 8–16 платформами, монетами, врагами и чекпоинтами. Верни строго ОДИН JSON-объект без эмодзи."
   );
   return parts.join("\n");
 }
@@ -88,7 +94,7 @@ export async function generateGame(
       const rawJson = await llmClient.chatJson<unknown>(messages, {
         expectJson: true,
         disableReasoning: true,
-        maxTokens: 12000,
+        maxTokens: 6000,
         temperature: 0.65,
         simulateError: options?.simulateError,
         headers: options?.headers,
@@ -97,7 +103,7 @@ export async function generateGame(
       const sanitized = stripEmojisDeep(rawJson);
       if (sanitized && typeof sanitized === "object" && !Array.isArray(sanitized)) {
         const obj = sanitized as Record<string, unknown>;
-        if (!obj.mode) obj.mode = "html5";
+        obj.mode = "platformer";
         if (input.coverArt) {
           obj.coverArt = input.coverArt;
         } else if (
@@ -115,7 +121,7 @@ export async function generateGame(
         const errSummary = formatZodIssues(parsed.error.issues);
         lastError = new LlmError(
           "LLM_SCHEMA_VALIDATION",
-          `Сгенерированная игра не прошла проверку схемы: ${errSummary}`,
+          `Сгенерированный платформер не прошёл проверку схемы: ${errSummary}`,
           true,
           502
         );
@@ -126,27 +132,24 @@ export async function generateGame(
           });
           messages.push({
             role: "user",
-            content: `Исправь JSON по ошибкам схемы Zod и верни строго один корректный JSON без эмодзи: ${errSummary}`,
+            content: `Исправь JSON по ошибкам схемы Zod и верни строго один корректный JSON GameDefinition (mode="platformer") без эмодзи: ${errSummary}`,
           });
           continue;
         }
         throw lastError;
       }
 
-      return validateAndSanitizeHtmlGame(parsed.data);
+      return validateAndSanitizePlatformerGame(parsed.data);
     } catch (err) {
       if (
         err instanceof LlmError &&
-        (err.code === "LLM_INVALID_JSON" ||
-          err.code === "LLM_EMPTY_RESPONSE" ||
-          err.code === "LLM_HTML_SYNTAX_ERROR" ||
-          err.code === "LLM_SECURITY_VALIDATION")
+        (err.code === "LLM_INVALID_JSON" || err.code === "LLM_EMPTY_RESPONSE")
       ) {
         lastError = err;
         if (attempt < maxRetries) {
           messages.push({
             role: "user",
-            content: `Предыдущий ответ содержит ошибку (${err.message}). Исправь код и верни строго один валидный JSON GameDefinition с чистым рабочим JS внутри <script> и без внешних ссылок.`,
+            content: `Предыдущий ответ содержит ошибку (${err.message}). Верни строго один валидный JSON GameDefinition для 2D платформера без пояснений вокруг.`,
           });
           continue;
         }
@@ -160,7 +163,7 @@ export async function generateGame(
     lastError ??
     new LlmError(
       "LLM_GENERATION_FAILED",
-      "Не удалось сгенерировать игру.",
+      "Не удалось сгенерировать платформер.",
       true,
       502
     )

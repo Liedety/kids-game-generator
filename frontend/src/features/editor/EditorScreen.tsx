@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import type { GameRecord, VoiceParseIdeaResponse } from "@kids-game/shared";
 import {
   AlertCircle,
@@ -8,13 +8,13 @@ import {
   Globe,
   Mic,
   RefreshCw,
+  Send,
   Square,
 } from "lucide-react";
 import { Link, useLocation, useParams } from "react-router-dom";
 import { ApiClientError, apiClient } from "../../api/client.ts";
-import { getClayInkColor } from "../../components/ClayCover.tsx";
 import { TactileButton } from "../../components/TactileButton.tsx";
-import { HtmlGameStage } from "../../engine/HtmlGameStage.tsx";
+import { PlatformerStage } from "../../engine/PlatformerStage.tsx";
 import { useVoiceRecorder } from "../../hooks/useVoiceRecorder.ts";
 
 export function EditorScreen() {
@@ -42,6 +42,8 @@ export function EditorScreen() {
     message: string;
     violations?: string[];
   } | null>(null);
+
+  const autoApplyVoiceRef = useRef(false);
 
   const fetchGame = useCallback(async () => {
     if (!id) return;
@@ -71,7 +73,7 @@ export function EditorScreen() {
       const cleaned = text.trim();
       if (cleaned.length < 2) {
         setReviseError({
-          message: "Напиши или скажи, что поменять (например: «быстрее» или «добавь босса»).",
+          message: "Скажи или напиши, что поменять.",
           retryable: false,
         });
         return;
@@ -99,7 +101,7 @@ export function EditorScreen() {
           });
         } else {
           setReviseError({
-            message: `Не удалось обновить игру. Версия v${game.version} сохранена.`,
+            message: `Не удалось обновить. Версия v${game.version} сохранена.`,
             retryable: true,
           });
         }
@@ -110,11 +112,18 @@ export function EditorScreen() {
     [game]
   );
 
-  const handleVoiceEdit = useCallback((parsed: VoiceParseIdeaResponse) => {
-    const text = parsed.rawIdea || parsed.transcript;
-    setInstruction(text);
-    setReviseError(null);
-  }, []);
+  const handleVoiceEdit = useCallback(
+    (parsed: VoiceParseIdeaResponse) => {
+      const text = (parsed.rawIdea || parsed.transcript).trim();
+      setInstruction(text);
+      setReviseError(null);
+      if (autoApplyVoiceRef.current && text.length >= 2) {
+        autoApplyVoiceRef.current = false;
+        void applyRevision(text);
+      }
+    },
+    [applyRevision]
+  );
 
   const voice = useVoiceRecorder({
     themes: [],
@@ -127,15 +136,6 @@ export function EditorScreen() {
       void applyRevision(instruction);
     }
   };
-
-  const handleFixRuntimeError = useCallback(
-    (errMsg: string) => {
-      const fixPrompt = `Почини ошибку выполнения в игре: ${errMsg.slice(0, 180)}`;
-      setInstruction(fixPrompt);
-      void applyRevision(fixPrompt);
-    },
-    [applyRevision]
-  );
 
   const handlePublish = async () => {
     if (!game) return;
@@ -163,8 +163,8 @@ export function EditorScreen() {
 
   if (loading) {
     return (
-      <div className="clay-card" style={{ textAlign: "center", color: "var(--clay-muted)", fontWeight: 700 }}>
-        Открываем игру...
+      <div className="clay-card" style={{ textAlign: "center", fontWeight: 700 }}>
+        Загрузка...
       </div>
     );
   }
@@ -179,53 +179,31 @@ export function EditorScreen() {
             <span>Повторить</span>
           </TactileButton>
           <Link to="/create" className="clay-btn clay-btn--coral clay-btn--sm">
-            Создать новую
+            Создать
           </Link>
         </div>
       </div>
     );
   }
 
-  const badgeBg = game.definition.accentColor;
-  const badgeFg = getClayInkColor(badgeBg);
-
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
-      {/* Clean Top Bar: Back · Title + vN · Publish */}
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          gap: "10px",
-          flexWrap: "wrap",
-        }}
-      >
-        <div style={{ display: "flex", alignItems: "center", gap: "10px", minWidth: 0 }}>
-          <Link to="/create" className="clay-icon-btn" aria-label="Назад к созданию">
+    <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+      {/* Compact Top Bar: Back · Title vN · Publish */}
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: "8px", minWidth: 0 }}>
+          <Link to="/games" className="clay-icon-btn" aria-label="Назад к играм">
             <ArrowLeft size={16} />
           </Link>
-
-          <div style={{ display: "flex", alignItems: "center", gap: "8px", minWidth: 0, flexWrap: "wrap" }}>
-            <h1 style={{ margin: 0, fontSize: "18px" }}>{game.title}</h1>
-            <span
-              className="clay-mono"
-              style={{
-                padding: "3px 9px",
-                borderRadius: "999px",
-                fontSize: "11.5px",
-                fontWeight: 800,
-                backgroundColor: badgeBg,
-                color: badgeFg,
-              }}
-            >
-              v{game.version}
-            </span>
+          <div style={{ minWidth: 0, display: "flex", alignItems: "center", gap: "6px" }}>
+            <h1 style={{ margin: 0, fontSize: "16px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+              {game.title}
+            </h1>
+            <span className="clay-pill clay-pill--sm gbc-mono">v{game.version}</span>
           </div>
         </div>
 
         <TactileButton
-          variant={game.status === "published" ? "mint" : "sky"}
+          variant={game.status === "published" ? "mint" : "butter"}
           size="sm"
           loading={publishing}
           onClick={() => void handlePublish()}
@@ -235,59 +213,58 @@ export function EditorScreen() {
         </TactileButton>
       </div>
 
-      {/* Full-Focus HTML5 Stage */}
-      <HtmlGameStage
-        key={`${game.id}-v${game.version}`}
-        game={game.definition}
-        onFixWithAi={handleFixRuntimeError}
-        fixing={revising}
-      />
+      {/* Modular 2D Pixel-Art GBC Console */}
+      <PlatformerStage game={game.definition} bootKey={`${game.id}-v${game.version}`} />
 
-      {/* Compact 1-Line Quick AI Edit Bar */}
-      <form
-        onSubmit={handleReviseSubmit}
-        style={{ display: "flex", alignItems: "center", gap: "8px" }}
-      >
+      {/* Compact AI Revise Bar (Text + Mic + Apply) */}
+      <form onSubmit={handleReviseSubmit} style={{ display: "flex", alignItems: "center", gap: "8px" }}>
         <input
           type="text"
           className="clay-input"
           maxLength={280}
           disabled={revising}
-          placeholder="Что поменять? (быстрее, босс, ещё бонусов...)"
+          placeholder="Что поменять в игре?"
           value={instruction}
           onChange={(e) => {
             setInstruction(e.target.value);
             if (reviseError) setReviseError(null);
           }}
-          aria-label="Что изменить в игре"
-          style={{ flex: 1, minHeight: "44px", borderRadius: "20px" }}
+          aria-label="Что поменять в игре"
+          style={{ flex: 1, minHeight: "42px" }}
         />
 
         <button
           type="button"
           disabled={revising}
-          onClick={() =>
-            voice.status === "recording" ? voice.stopRecording() : void voice.startRecording()
-          }
+          onClick={() => {
+            if (voice.status === "recording") {
+              autoApplyVoiceRef.current = true;
+              voice.stopRecording();
+            } else {
+              void voice.startRecording();
+            }
+          }}
           className="clay-icon-btn"
           aria-label="Надиктовать правку"
           style={{
-            width: "44px",
-            height: "44px",
-            backgroundColor: voice.status === "recording" ? "var(--clay-mint)" : "var(--clay-card)",
-            color: voice.status === "recording" ? "var(--clay-mint-fg)" : "var(--clay-text)",
+            width: "42px",
+            height: "42px",
+            backgroundColor: voice.status === "recording" ? "var(--gbc-ab-bg)" : "var(--gbc-card)",
+            color: voice.status === "recording" ? "var(--gbc-ab-fg)" : "var(--gbc-text)",
           }}
         >
-          {voice.status === "recording" ? <Square size={15} fill="currentColor" /> : <Mic size={16} />}
+          {voice.status === "recording" ? <Square size={14} fill="currentColor" /> : <Mic size={16} />}
         </button>
 
         <TactileButton
           type="submit"
-          variant="coral"
+          variant="butter"
+          size="sm"
           loading={revising}
-          style={{ minHeight: "44px", borderRadius: "20px", padding: "0 18px" }}
+          style={{ minHeight: "42px", padding: "0 14px" }}
         >
-          {revising ? "Меняю..." : "ИИ"}
+          {revising ? <RefreshCw size={15} /> : <Send size={15} />}
+          <span>{revising ? "..." : "Изменить"}</span>
         </TactileButton>
       </form>
 
@@ -295,32 +272,20 @@ export function EditorScreen() {
 
       {reviseSuccess && (
         <div className="clay-alert clay-alert--success" style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-          <CheckCircle2 size={16} color="var(--clay-mint)" />
+          <CheckCircle2 size={15} color="var(--gbc-mint)" />
           <span>{reviseSuccess}</span>
         </div>
       )}
 
       {reviseError && (
-        <div className="clay-alert clay-alert--error" style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+        <div className="clay-alert clay-alert--error" style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
           <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-            <AlertCircle size={16} color="var(--clay-coral)" />
+            <AlertCircle size={15} color="var(--gbc-danger)" />
             <span>{reviseError.message}</span>
           </div>
-          {reviseError.violations && reviseError.violations.length > 0 && (
-            <ul style={{ margin: 0, paddingLeft: "18px", fontSize: "12px" }}>
-              {reviseError.violations.map((reason, idx) => (
-                <li key={idx}>{reason}</li>
-              ))}
-            </ul>
-          )}
           {reviseError.retryable && (
             <div>
-              <TactileButton
-                variant="coral"
-                size="sm"
-                loading={revising}
-                onClick={() => void applyRevision(instruction)}
-              >
+              <TactileButton variant="coral" size="sm" loading={revising} onClick={() => void applyRevision(instruction)}>
                 <RefreshCw size={13} />
                 <span>Повторить</span>
               </TactileButton>
@@ -330,16 +295,7 @@ export function EditorScreen() {
       )}
 
       {publishError && (
-        <div className="clay-alert clay-alert--error" style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
-          <div>{publishError.message}</div>
-          {publishError.violations && publishError.violations.length > 0 && (
-            <ul style={{ margin: 0, paddingLeft: "18px", fontSize: "12px" }}>
-              {publishError.violations.map((reason, idx) => (
-                <li key={idx}>{reason}</li>
-              ))}
-            </ul>
-          )}
-        </div>
+        <div className="clay-alert clay-alert--error">{publishError.message}</div>
       )}
     </div>
   );

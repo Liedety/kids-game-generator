@@ -1,67 +1,20 @@
 import {
   useCallback,
   useEffect,
+  useRef,
   useState,
   type FormEvent,
 } from "react";
-import type { CoverArtId, VoiceParseIdeaResponse } from "@kids-game/shared";
+import type { VoiceParseIdeaResponse } from "@kids-game/shared";
 import { AlertCircle, ArrowRight, Mic, RefreshCw, Square } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { ApiClientError, apiClient } from "../../api/client.ts";
 import { TactileButton } from "../../components/TactileButton.tsx";
+import { drawPixelSprite, HERO_MATRICES, ITEM_MATRICES } from "../../engine/pixelSprites.ts";
 import { useVoiceRecorder } from "../../hooks/useVoiceRecorder.ts";
 import { useAuth } from "../auth/AuthContext.tsx";
 
 const PENDING_IDEA_KEY = "kg_pending_creator_idea";
-
-interface StarterIdea {
-  id: CoverArtId;
-  title: string;
-  artSrc: string;
-  bg: string;
-  fg: string;
-  tiltClass: string;
-  prompt: string;
-}
-
-const STARTER_IDEAS: StarterIdea[] = [
-  {
-    id: "catPizza",
-    title: "Кот и пицца",
-    artSrc: "/art/catPizza.webp",
-    bg: "#F2C960",
-    fg: "#2B2110",
-    tiltClass: "clay-starter-card--tilt-left",
-    prompt: "Весёлая игра где рыжий кот бегает и ловит падающие кусочки пиццы и уворачивается от брокколи",
-  },
-  {
-    id: "dino",
-    title: "Дино-скейт",
-    artSrc: "/art/dino.webp",
-    bg: "#43BB8B",
-    fg: "#0F261D",
-    tiltClass: "clay-starter-card--tilt-right",
-    prompt: "Раннер где зелёный динозавр едет на скейте, прыгает через конусы и собирает звёзды",
-  },
-  {
-    id: "tower",
-    title: "Башня блоков",
-    artSrc: "/art/tower.webp",
-    bg: "#50B7F9",
-    fg: "#0E2233",
-    tiltClass: "clay-starter-card--tilt-right",
-    prompt: "Игра где нужно сбрасывать качающиеся цветные блоки и строить высокую башню до облаков",
-  },
-  {
-    id: "castle",
-    title: "Снежки в замке",
-    artSrc: "/art/castle.webp",
-    bg: "#F18D4F",
-    fg: "#2D180A",
-    tiltClass: "clay-starter-card--tilt-left",
-    prompt: "Защита уютного замка: кидай снежки по весёлым снеговикам, которые идут к воротам",
-  },
-];
 
 export function CreatorScreen() {
   const { user } = useAuth();
@@ -79,18 +32,6 @@ export function CreatorScreen() {
     }
     return "";
   });
-  const [selectedCover, setSelectedCover] = useState<CoverArtId | undefined>(() => {
-    try {
-      const saved = sessionStorage.getItem(PENDING_IDEA_KEY);
-      if (saved) {
-        const parsed = JSON.parse(saved) as { coverArt?: CoverArtId };
-        return parsed.coverArt;
-      }
-    } catch {
-      // Ignore storage errors
-    }
-    return undefined;
-  });
 
   const [generating, setGenerating] = useState(false);
   const [error, setError] = useState<{
@@ -99,24 +40,15 @@ export function CreatorScreen() {
     violations?: string[];
   } | null>(null);
 
-  const handleVoiceParsed = useCallback((parsed: VoiceParseIdeaResponse) => {
-    const text = parsed.rawIdea || parsed.transcript;
-    setIdea(text);
-    setSelectedCover(undefined);
-    setError(null);
-  }, []);
-
-  const voice = useVoiceRecorder({
-    themes: [],
-    onParsed: handleVoiceParsed,
-  });
+  const miniCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const autoSubmitVoiceRef = useRef(false);
 
   const launchGeneration = useCallback(
-    async (textValue: string, coverArt?: CoverArtId) => {
+    async (textValue: string) => {
       const cleaned = textValue.trim();
       if (cleaned.length < 3) {
         setError({
-          message: "Расскажи голосом, напиши идею или нажми на любую карточку ниже!",
+          message: "Скажи или напиши идею для игры.",
           retryable: false,
         });
         return;
@@ -126,7 +58,7 @@ export function CreatorScreen() {
         try {
           sessionStorage.setItem(
             PENDING_IDEA_KEY,
-            JSON.stringify({ idea: cleaned, coverArt })
+            JSON.stringify({ idea: cleaned })
           );
         } catch {
           // Ignore storage errors
@@ -140,7 +72,6 @@ export function CreatorScreen() {
       try {
         const res = await apiClient.generateGame({
           freeIdea: cleaned,
-          coverArt,
         });
         try {
           sessionStorage.removeItem(PENDING_IDEA_KEY);
@@ -157,7 +88,7 @@ export function CreatorScreen() {
           });
         } else {
           setError({
-            message: "Не получилось собрать игру сейчас. Нажми «Повторить»!",
+            message: "Не получилось собрать игру сейчас. Попробуй ещё раз.",
             retryable: true,
           });
         }
@@ -168,7 +99,24 @@ export function CreatorScreen() {
     [navigate, user]
   );
 
-  // Clean up restored pending draft only when user edits or submits
+  const handleVoiceParsed = useCallback(
+    (parsed: VoiceParseIdeaResponse) => {
+      const text = (parsed.rawIdea || parsed.transcript).trim();
+      setIdea(text);
+      setError(null);
+      if (autoSubmitVoiceRef.current && text.length >= 3) {
+        autoSubmitVoiceRef.current = false;
+        void launchGeneration(text);
+      }
+    },
+    [launchGeneration]
+  );
+
+  const voice = useVoiceRecorder({
+    themes: [],
+    onParsed: handleVoiceParsed,
+  });
+
   useEffect(() => {
     if (user && idea) {
       try {
@@ -179,139 +127,169 @@ export function CreatorScreen() {
     }
   }, [user, idea]);
 
+  const isListening = voice.status === "recording";
+  const isVoiceBusy = voice.status === "processing";
+
+  // Live animated pixel-art toy screen inside top GBC bezel (zero text clutter)
+  useEffect(() => {
+    let rafId = 0;
+    let startTs = 0;
+
+    const drawMini = (ts: number) => {
+      if (!startTs) startTs = ts;
+      const t = (ts - startTs) / 1000;
+      const canvas = miniCanvasRef.current;
+      const ctx = canvas?.getContext("2d");
+
+      if (ctx) {
+        ctx.imageSmoothingEnabled = false;
+        ctx.fillStyle = "#15363D";
+        ctx.fillRect(0, 0, 128, 56);
+
+        // Pixel clouds
+        ctx.fillStyle = "rgba(255,255,255,0.22)";
+        const cx1 = Math.floor(118 - ((t * 14) % 140));
+        const cx2 = Math.floor(170 - ((t * 10) % 160));
+        ctx.fillRect(cx1, 8, 18, 4);
+        ctx.fillRect(cx1 + 4, 6, 10, 2);
+        ctx.fillRect(cx2, 15, 16, 4);
+
+        // Ground & step ledge
+        ctx.fillStyle = "#487857";
+        ctx.fillRect(0, 44, 128, 12);
+        ctx.fillStyle = "rgba(255,255,255,0.18)";
+        ctx.fillRect(0, 44, 128, 1);
+        ctx.fillStyle = "#B87E40";
+        ctx.fillRect(72, 33, 28, 4);
+
+        // Hopping hero speed & height respond to mic/generation state
+        const speed = generating ? 5.5 : isListening ? 4.4 : 2.6;
+        const hopAmp = isListening ? 11 : 8;
+        const hopY = Math.abs(Math.sin(t * speed)) * hopAmp;
+        const heroX = generating ? 24 + ((t * 48) % 72) : 28 + Math.sin(t * 1.1) * 14;
+        const heroY = 36 - hopY;
+
+        drawPixelSprite(
+          ctx,
+          HERO_MATRICES.cat,
+          heroX,
+          heroY,
+          "#E5B24C",
+          "#D9A414",
+          Math.cos(t * 1.1) < 0 && !generating,
+          1
+        );
+
+        // Floating star collectible
+        const starY = 21 + Math.round(Math.sin(t * 3) * 2);
+        drawPixelSprite(ctx, ITEM_MATRICES.star, 82, starY, "#D9A414", "#FFF4C2", false, 1);
+
+        // Minimal progress pixels while generating
+        if (generating || isVoiceBusy) {
+          ctx.fillStyle = "rgba(0,0,0,0.55)";
+          ctx.fillRect(24, 48, 80, 4);
+          const fillW = Math.floor(((t * 60) % 76) + 4);
+          ctx.fillStyle = "#D9A414";
+          ctx.fillRect(25, 49, fillW, 2);
+        }
+      }
+
+      rafId = window.requestAnimationFrame(drawMini);
+    };
+
+    rafId = window.requestAnimationFrame(drawMini);
+    return () => window.cancelAnimationFrame(rafId);
+  }, [generating, isListening, isVoiceBusy]);
+
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
     if (generating) return;
-    void launchGeneration(idea, selectedCover);
-  };
-
-  const handleStarterPick = (starter: StarterIdea) => {
-    if (generating) return;
-    setIdea(starter.prompt);
-    setSelectedCover(starter.id);
-    void launchGeneration(starter.prompt, starter.id);
+    void launchGeneration(idea);
   };
 
   const handleMicToggle = () => {
-    if (generating) return;
-    if (voice.status === "recording") {
+    if (generating || isVoiceBusy) return;
+    if (isListening) {
+      autoSubmitVoiceRef.current = true;
       voice.stopRecording();
     } else {
+      setError(null);
       void voice.startRecording();
     }
   };
 
-  const isListening = voice.status === "recording";
-  const isVoiceBusy = voice.status === "processing";
-
-  let mascotSpeech = "Скажи голосом любую игру или выбери карточку!";
-  if (generating) {
-    mascotSpeech = "Леплю уровни, рисую героев и настраиваю звуки...";
-  } else if (isListening) {
-    mascotSpeech = "Слушаю! Расскажи, какая будет игра...";
-  } else if (isVoiceBusy) {
-    mascotSpeech = "Распознаю твою идею...";
-  } else if (error) {
-    mascotSpeech = error.message;
-  } else if (voice.error) {
-    mascotSpeech = voice.error;
-  }
-
   return (
-    <div className="clay-creator">
-      {/* Mascot + Speech Bubble Row */}
-      <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
-        <div
-          className="clay-pillow"
-          style={{
-            width: "64px",
-            height: "64px",
-            borderRadius: "999px",
-            overflow: "hidden",
-            flexShrink: 0,
-            border: "2px solid rgba(255, 255, 255, 0.28)",
-            transform: isListening || generating ? "scale(1.06)" : "scale(1)",
-            transition: "transform 180ms ease",
-          }}
-        >
-          <img
-            src="/art/mascot.webp"
-            alt="Помощник ИгроДела"
-            style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
+    <div className="gbc-creator">
+      {/* Playful Animated Pixel Mini Toy Bezel */}
+      <div className="gbc-mini-toy" aria-hidden="true">
+        <div className="gbc-mini-toy-row">
+          <span className="gbc-power-led" />
+          <canvas
+            ref={miniCanvasRef}
+            width={128}
+            height={56}
+            className="gbc-mini-canvas"
           />
         </div>
+      </div>
 
-        <div
-          className="clay-pillow"
-          style={{
-            flex: 1,
-            backgroundColor: error || voice.error ? "rgba(255, 94, 126, 0.2)" : "var(--clay-card)",
-            border: error || voice.error ? "1px solid rgba(255, 94, 126, 0.5)" : "1px solid var(--clay-border)",
-            borderRadius: "20px",
-            padding: "11px 14px",
-            fontSize: "13.5px",
-            fontWeight: 800,
-            lineHeight: 1.35,
-            color: "var(--clay-text)",
-          }}
-        >
-          {mascotSpeech}
+      {/* Centered Giant Round Tactile Microphone Button */}
+      <div className="gbc-mic-stage">
+        <div className="gbc-mic-wrap">
+          {isListening && <span className="gbc-mic-ring" />}
+          <button
+            type="button"
+            onClick={handleMicToggle}
+            disabled={generating || isVoiceBusy}
+            aria-label={isListening ? "Остановить запись" : "Нажать и рассказать идею"}
+            className={`big-mic-btn ${isListening ? "is-active" : ""}`}
+          >
+            {isListening ? (
+              <Square size={40} fill="currentColor" />
+            ) : (
+              <Mic size={48} strokeWidth={2.2} />
+            )}
+          </button>
+        </div>
+
+        <div className="gbc-wave-row">
+          {(isListening || generating || isVoiceBusy) &&
+            [0, 120, 240, 120, 0].map((delay, idx) => (
+              <span
+                key={idx}
+                className="gbc-wave-bar"
+                style={{ animationDelay: `${delay}ms` }}
+              />
+            ))}
         </div>
       </div>
 
-      {/* Giant Squishy Clay Mic Pill */}
-      <div style={{ display: "flex", justifyContent: "center" }}>
-        <button
-          type="button"
-          onClick={handleMicToggle}
-          disabled={generating || isVoiceBusy}
-          className="clay-btn clay-btn--lg"
-          style={{
-            backgroundColor: isListening ? "var(--clay-mint)" : "var(--clay-coral)",
-            color: isListening ? "var(--clay-mint-fg)" : "var(--clay-coral-fg)",
-            padding: "14px 28px",
-            borderRadius: "28px",
-            minHeight: "54px",
-            fontSize: "16px",
-          }}
-        >
-          {isListening ? <Square size={18} fill="currentColor" /> : <Mic size={20} />}
-          <span>
-            {isListening
-              ? "Готово!"
-              : isVoiceBusy
-                ? "Распознаю..."
-                : "Нажми и расскажи"}
-          </span>
-        </button>
-      </div>
-
-      {/* Detailed Violations / Retry Alert if Needed */}
-      {error && (error.retryable || (error.violations && error.violations.length > 0)) && (
+      {/* Inline Error / Retry Alert Only When Needed */}
+      {(error || voice.error) && (
         <div
           className="clay-alert clay-alert--error"
           style={{ display: "flex", flexDirection: "column", gap: "8px" }}
         >
           <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-            <AlertCircle size={16} color="var(--clay-coral)" />
-            <span>Попробуем ещё раз?</span>
+            <AlertCircle size={15} color="var(--gbc-danger)" />
+            <span>{error?.message ?? voice.error}</span>
           </div>
-          {error.violations && error.violations.length > 0 && (
-            <ul style={{ margin: 0, paddingLeft: "18px", fontSize: "12.5px" }}>
+          {error?.violations && error.violations.length > 0 && (
+            <ul style={{ margin: 0, paddingLeft: "18px", fontSize: "12px" }}>
               {error.violations.map((reason, idx) => (
                 <li key={idx}>{reason}</li>
               ))}
             </ul>
           )}
-          {error.retryable && (
+          {error?.retryable && (
             <div>
               <TactileButton
                 variant="coral"
                 size="sm"
                 loading={generating}
-                onClick={() => void launchGeneration(idea, selectedCover)}
+                onClick={() => void launchGeneration(idea)}
               >
-                <RefreshCw size={14} />
+                <RefreshCw size={13} />
                 <span>Повторить</span>
               </TactileButton>
             </div>
@@ -319,82 +297,32 @@ export function CreatorScreen() {
         </div>
       )}
 
-      {/* 2x2 Tilted 3D Clay Starter Cards */}
-      <div className="clay-starter-grid">
-        {STARTER_IDEAS.map((starter) => (
-          <button
-            key={starter.id}
-            type="button"
-            disabled={generating}
-            onClick={() => handleStarterPick(starter)}
-            className={`clay-starter-card ${starter.tiltClass}`}
-            style={{ backgroundColor: starter.bg }}
-          >
-            <img
-              src={starter.artSrc}
-              alt={starter.title}
-              style={{
-                width: "92px",
-                height: "92px",
-                objectFit: "contain",
-                borderRadius: "16px",
-                display: "block",
-              }}
-            />
-            <span
-              style={{
-                marginTop: "6px",
-                fontWeight: 900,
-                fontSize: "13.5px",
-                color: starter.fg,
-                lineHeight: 1.2,
-              }}
-            >
-              {starter.title}
-            </span>
-          </button>
-        ))}
-      </div>
-
-      {/* Single Recessed Prompt Well + Mint Circle Send Arrow */}
+      {/* Clean Single-Line Text Input + Send Button */}
       <form
         onSubmit={handleSubmit}
-        style={{ display: "flex", alignItems: "center", gap: "10px" }}
+        style={{ display: "flex", alignItems: "center", gap: "8px" }}
       >
         <input
           type="text"
           className="clay-input"
-          placeholder="Напиши свою игру..."
+          placeholder="Напиши идею..."
           maxLength={320}
           disabled={generating}
           value={idea}
           onChange={(e) => {
             setIdea(e.target.value);
-            if (selectedCover) setSelectedCover(undefined);
             if (error) setError(null);
           }}
-          aria-label="Опиши свою игру"
-          style={{ flex: 1, minHeight: "46px", borderRadius: "22px" }}
+          aria-label="Идея игры"
+          style={{ flex: 1, minHeight: "46px" }}
         />
 
         <button
           type="submit"
           disabled={generating}
           aria-label="Создать игру"
-          className="clay-pillow"
-          style={{
-            width: "46px",
-            height: "46px",
-            borderRadius: "999px",
-            border: "none",
-            backgroundColor: "var(--clay-mint)",
-            color: "var(--clay-mint-fg)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            flexShrink: 0,
-            cursor: generating ? "wait" : "pointer",
-          }}
+          className="clay-btn clay-btn--butter"
+          style={{ width: "46px", height: "46px", padding: 0, flexShrink: 0 }}
         >
           {generating ? (
             <RefreshCw size={18} />

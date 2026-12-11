@@ -24,7 +24,7 @@ function insertDraftGame(
     title?: string;
     summary?: string;
     themeId?: string;
-    mode?: "html5";
+    mode?: "platformer";
     playsCount?: number;
     likesCount?: number;
     createdAt?: string;
@@ -49,7 +49,7 @@ function insertDraftGame(
       overrides.status ?? "draft",
       1,
       overrides.themeId ?? defRecord.themeId ?? "space",
-      overrides.mode ?? defRecord.mode ?? "html5",
+      overrides.mode ?? defRecord.mode ?? "platformer",
       overrides.title ?? defRecord.title ?? "Тестовая игра",
       overrides.summary ?? defRecord.summary ?? "Описание тестовой игры",
       JSON.stringify(definition),
@@ -64,8 +64,8 @@ function insertDraftGame(
   return id;
 }
 
-describe("seed, publish HTML5 moderation, and Roblox catalog API (T4)", () => {
-  it("idempotently seeds 4 starter HTML5 SAMPLE_GAMES", async () => {
+describe("seed, publish platformer moderation, and catalog API (T4)", () => {
+  it("idempotently seeds 4 starter platformer SAMPLE_GAMES", async () => {
     const app = await buildApp({
       config: { databasePath: ":memory:" },
       seed: false,
@@ -87,7 +87,10 @@ describe("seed, publish HTML5 moderation, and Roblox catalog API (T4)", () => {
       expect(catalog.total).toBe(4);
       expect(catalog.items).toHaveLength(4);
       expect(new Set(catalog.items.map((item) => item.mode))).toEqual(
-        new Set(["html5"])
+        new Set(["platformer"])
+      );
+      expect(new Set(catalog.items.map((item) => item.subgenre))).toEqual(
+        new Set(["classic", "obby", "jumper", "runner"])
       );
       expect(new Set(catalog.items.map((item) => item.coverArt))).toEqual(
         new Set(["catPizza", "dino", "tower", "castle"])
@@ -212,10 +215,7 @@ describe("seed, publish HTML5 moderation, and Roblox catalog API (T4)", () => {
 
       const unsafeGame = structuredClone(SAMPLE_GAMES[1]);
       unsafeGame.summary = "Открывай https://bad-link.ru и получи приз";
-      unsafeGame.htmlCode = unsafeGame.htmlCode.replace(
-        "Ой, кочка!",
-        "Пиши на t.me/secret_chat или +7 999 123-45-67!"
-      );
+      unsafeGame.hero.name = "t.me/secret_chat";
 
       const unsafeId = insertDraftGame(app, playerA.user.id, unsafeGame, {
         id: "unsafe-draft-1",
@@ -244,7 +244,7 @@ describe("seed, publish HTML5 moderation, and Roblox catalog API (T4)", () => {
           }),
           expect.objectContaining({
             type: "contact",
-            field: "htmlCode",
+            field: "hero.name",
           }),
         ])
       );
@@ -259,7 +259,7 @@ describe("seed, publish HTML5 moderation, and Roblox catalog API (T4)", () => {
       const badSchemaId = insertDraftGame(
         app,
         playerA.user.id,
-        { title: "Сломанная", mode: "html5", htmlCode: "short" },
+        { title: "Сломанная", mode: "platformer", level: { platforms: [] } },
         { id: "bad-schema-draft" }
       );
       const badSchemaRes = await app.inject({
@@ -343,7 +343,7 @@ describe("seed, publish HTML5 moderation, and Roblox catalog API (T4)", () => {
       for (let i = 0; i < 3; i += 1) {
         const playRes = await app.inject({
           method: "POST",
-          url: "/api/catalog/sample-game-2-dino/play",
+          url: "/api/catalog/sample-game-4-dino/play",
         });
         expect(playRes.statusCode).toBe(200);
         expect(PlayCounterResponseSchema.parse(playRes.json()).playsCount).toBe(
@@ -387,7 +387,7 @@ describe("seed, publish HTML5 moderation, and Roblox catalog API (T4)", () => {
         url: "/api/catalog?sort=popular",
       });
       const popular = CatalogResponseSchema.parse(popularRes.json());
-      expect(popular.items[0].id).toBe("sample-game-2-dino");
+      expect(popular.items[0].id).toBe("sample-game-4-dino");
 
       const topRatedB = await app.inject({
         method: "GET",
@@ -413,7 +413,7 @@ describe("seed, publish HTML5 moderation, and Roblox catalog API (T4)", () => {
       });
       const themeCatalog = CatalogResponseSchema.parse(themeRes.json());
       expect(themeCatalog.total).toBe(1);
-      expect(themeCatalog.items[0].id).toBe("sample-game-4-castle");
+      expect(themeCatalog.items[0].id).toBe("sample-game-2-castle");
 
       const searchRes = await app.inject({
         method: "GET",
@@ -421,7 +421,7 @@ describe("seed, publish HTML5 moderation, and Roblox catalog API (T4)", () => {
       });
       const searchCatalog = CatalogResponseSchema.parse(searchRes.json());
       expect(searchCatalog.total).toBe(1);
-      expect(searchCatalog.items[0].id).toBe("sample-game-2-dino");
+      expect(searchCatalog.items[0].id).toBe("sample-game-4-dino");
 
       const pageRes = await app.inject({
         method: "GET",

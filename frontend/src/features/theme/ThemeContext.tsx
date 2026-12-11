@@ -39,7 +39,7 @@ function applyDocumentTheme(theme: ColorTheme): void {
   document.documentElement.dataset.theme = theme;
   const meta = document.querySelector('meta[name="theme-color"]');
   if (meta) {
-    meta.setAttribute("content", theme === "light" ? "#FFF7EE" : "#201C26");
+    meta.setAttribute("content", theme === "light" ? "#008088" : "#12262A");
   }
 }
 

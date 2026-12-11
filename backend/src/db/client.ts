@@ -36,14 +36,14 @@ export function createDbClient(databasePath: string): SqliteDatabase {
       typeof value === "string" ? value.trim().toLowerCase() : ""
   );
 
-  // Migrate legacy pre-HTML5 games table while preserving users, sessions, and transfer_codes
+  // Migrate legacy pre-platformer games table while preserving users, sessions, and transfer_codes
   const existingGamesTable = db
     .prepare<[], { sql: string | null }>(
       "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'games'"
     )
     .get();
 
-  if (existingGamesTable?.sql && existingGamesTable.sql.includes("'platformer'")) {
+  if (existingGamesTable?.sql && !existingGamesTable.sql.includes("'platformer'")) {
     const migrateLegacy = db.transaction(() => {
       db.exec("DROP TABLE IF EXISTS game_likes; DROP TABLE IF EXISTS games;");
     });

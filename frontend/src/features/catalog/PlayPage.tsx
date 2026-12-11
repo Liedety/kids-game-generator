@@ -1,11 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { GameRecord } from "@kids-game/shared";
-import { ArrowLeft, Check, Heart, Play, Share2, Sliders } from "lucide-react";
+import { ArrowLeft, Check, Globe, Heart, Play, Share2, Sliders } from "lucide-react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { ApiClientError, apiClient } from "../../api/client.ts";
-import { getClayInkColor } from "../../components/ClayCover.tsx";
 import { TactileButton } from "../../components/TactileButton.tsx";
-import { HtmlGameStage } from "../../engine/HtmlGameStage.tsx";
+import { PlatformerStage } from "../../engine/PlatformerStage.tsx";
 import { useAuth } from "../auth/AuthContext.tsx";
 import { shareGameLink } from "./shareLink.ts";
 
@@ -18,6 +17,7 @@ export function PlayPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [liking, setLiking] = useState(false);
+  const [publishing, setPublishing] = useState(false);
   const [shareFeedback, setShareFeedback] = useState<string | null>(null);
   const playRecordedRef = useRef<string | null>(null);
 
@@ -78,6 +78,19 @@ export function PlayPage() {
     }
   };
 
+  const handlePublish = async () => {
+    if (!game) return;
+    setPublishing(true);
+    try {
+      const res = await apiClient.publishGame(game.id);
+      setGame(res.game);
+    } catch {
+      // Ignore transient error here; Editor shows full validation feedback
+    } finally {
+      setPublishing(false);
+    }
+  };
+
   const handleShare = async () => {
     if (!game) return;
     const url =
@@ -89,16 +102,16 @@ export function PlayPage() {
       text: game.summary,
       url,
     });
-    if (outcome === "shared") setShareFeedback("Отправлено");
+    if (outcome === "shared") setShareFeedback("Готово");
     else if (outcome === "copied") setShareFeedback("Скопировано");
-    else setShareFeedback("Ссылка готова");
-    window.setTimeout(() => setShareFeedback(null), 2500);
+    else setShareFeedback("Ссылка");
+    window.setTimeout(() => setShareFeedback(null), 2200);
   };
 
   if (loading) {
     return (
-      <div className="clay-card" style={{ textAlign: "center", color: "var(--clay-muted)", fontWeight: 700 }}>
-        Загружаем игру...
+      <div className="clay-card" style={{ textAlign: "center", fontWeight: 700, color: "var(--gbc-muted)" }}>
+        Загрузка...
       </div>
     );
   }
@@ -112,61 +125,46 @@ export function PlayPage() {
         <div>{error ?? "Игра не найдена."}</div>
         <Link to="/games" className="clay-btn clay-btn--sky clay-btn--sm" style={{ alignSelf: "flex-start" }}>
           <ArrowLeft size={14} />
-          <span>Назад к играм</span>
+          <span>К играм</span>
         </Link>
       </div>
     );
   }
 
   const isAuthor = user?.id === game.authorId;
-  const badgeBg = game.definition.accentColor;
-  const badgeFg = getClayInkColor(badgeBg);
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
-      {/* Clean Top Clay Bar */}
+    <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+      {/* Clean Top Bar: Back · Title + Author · Like / Share / Edit / Publish */}
       <div
         style={{
           display: "flex",
           alignItems: "center",
           justifyContent: "space-between",
-          gap: "10px",
+          gap: "8px",
           flexWrap: "wrap",
         }}
       >
-        <div style={{ display: "flex", alignItems: "center", gap: "10px", minWidth: 0 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: "8px", minWidth: 0 }}>
           <Link to="/games" className="clay-icon-btn" aria-label="Назад к играм">
             <ArrowLeft size={16} />
           </Link>
 
           <div style={{ minWidth: 0 }}>
-            <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
-              <h1 style={{ margin: 0, fontSize: "18px" }}>{game.title}</h1>
-              <span
-                className="clay-mono"
-                style={{
-                  padding: "2px 8px",
-                  borderRadius: "999px",
-                  fontSize: "11px",
-                  fontWeight: 800,
-                  backgroundColor: badgeBg,
-                  color: badgeFg,
-                }}
-              >
-                v{game.version}
-              </span>
+            <div style={{ fontSize: "15.5px", fontWeight: 900, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+              {game.title}
             </div>
-            <div style={{ fontSize: "12px", color: "var(--clay-muted)", fontWeight: 700, display: "flex", alignItems: "center", gap: "8px" }}>
+            <div style={{ fontSize: "11px", color: "var(--gbc-muted)", fontWeight: 700, display: "flex", alignItems: "center", gap: "6px" }}>
               <span>@{game.authorNickname}</span>
-              <span style={{ display: "inline-flex", alignItems: "center", gap: "3px" }}>
-                <Play size={11} />
+              <span className="gbc-mono" style={{ display: "inline-flex", alignItems: "center", gap: "3px" }}>
+                <Play size={10} />
                 {game.playsCount}
               </span>
             </div>
           </div>
         </div>
 
-        <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
           {game.status === "published" && (
             <>
               <TactileButton
@@ -175,8 +173,8 @@ export function PlayPage() {
                 loading={liking}
                 onClick={() => void handleToggleLike()}
               >
-                <Heart size={14} fill={game.likedByMe ? "#FFFFFF" : "none"} />
-                <span className="clay-mono">{game.likesCount}</span>
+                <Heart size={13} fill={game.likedByMe ? "#FFFFFF" : "none"} />
+                <span className="gbc-mono">{game.likesCount}</span>
               </TactileButton>
 
               <TactileButton
@@ -184,27 +182,40 @@ export function PlayPage() {
                 size="sm"
                 onClick={() => void handleShare()}
               >
-                {shareFeedback ? <Check size={14} /> : <Share2 size={14} />}
-                <span>{shareFeedback ?? "Поделиться"}</span>
+                {shareFeedback ? <Check size={13} /> : <Share2 size={13} />}
               </TactileButton>
             </>
           )}
 
           {isAuthor && (
-            <Link
-              to={`/editor/${game.id}`}
-              state={{ game }}
-              className="clay-btn clay-btn--butter clay-btn--sm"
-            >
-              <Sliders size={14} />
-              <span>Изменить</span>
-            </Link>
+            <>
+              <Link
+                to={`/editor/${game.id}`}
+                state={{ game }}
+                className="clay-btn clay-btn--neutral clay-btn--sm"
+              >
+                <Sliders size={13} />
+                <span>Править</span>
+              </Link>
+
+              {game.status !== "published" && (
+                <TactileButton
+                  variant="butter"
+                  size="sm"
+                  loading={publishing}
+                  onClick={() => void handlePublish()}
+                >
+                  <Globe size={13} />
+                  <span>Выложить</span>
+                </TactileButton>
+              )}
+            </>
           )}
         </div>
       </div>
 
-      {/* Full-Focus HTML5 Sandboxed Stage */}
-      <HtmlGameStage key={`${game.id}-v${game.version}`} game={game.definition} />
+      {/* Modular 2D Pixel-Art GBC Console */}
+      <PlatformerStage game={game.definition} bootKey={`${game.id}-v${game.version}`} />
     </div>
   );
 }

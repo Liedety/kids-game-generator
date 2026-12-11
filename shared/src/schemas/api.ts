@@ -4,8 +4,9 @@ import {
   DifficultySchema,
   GameDefinitionSchema,
   GameModeSchema,
+  PlatformerSubgenreSchema,
 } from "./game.js";
-import { HexColorSchema } from "./sprites.js";
+import { HexColorSchema, HeroSpriteSchema, WorldPaletteSchema } from "./sprites.js";
 import { ThemeConfigSchema } from "./theme.js";
 
 // --- Ошибки и модерация ---
@@ -158,10 +159,13 @@ export const CatalogItemSchema = z.object({
   authorNickname: z.string(),
   themeId: z.string(),
   mode: GameModeSchema,
+  subgenre: PlatformerSubgenreSchema.default("classic"),
   title: z.string(),
   summary: z.string(),
   genre: z.string(),
   accentColor: HexColorSchema,
+  heroSprite: HeroSpriteSchema.default("cat"),
+  palette: WorldPaletteSchema.optional(),
   coverArt: CoverArtIdSchema.nullable().optional(),
   version: z.number().int().min(1),
   playsCount: z.number().int().min(0),

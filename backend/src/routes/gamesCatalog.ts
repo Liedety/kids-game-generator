@@ -62,10 +62,13 @@ export function mapGameRowToCatalogItem(row: GameJoinRow): CatalogItem {
     authorNickname: row.author_nickname,
     themeId: row.theme_id,
     mode: row.mode,
+    subgenre: parsed.subgenre,
     title: row.title,
     summary: row.summary,
     genre: parsed.genre,
     accentColor: parsed.accentColor,
+    heroSprite: parsed.hero.sprite,
+    palette: parsed.palette,
     coverArt: parsed.coverArt ?? null,
     version: row.version,
     playsCount: row.plays_count,
@@ -240,8 +243,8 @@ export const gamesCatalogRoutes: FastifyPluginAsync = async (app) => {
       const definition = schemaResult.data;
       const violations: ModerationViolation[] = [];
 
-      const htmlCheck = app.ctx.moderationService.moderateHtmlGame(definition);
-      violations.push(...htmlCheck.violations);
+      const defCheck = app.ctx.moderationService.moderateGameDefinition(definition);
+      violations.push(...defCheck.violations);
 
       if (row.title !== definition.title) {
         violations.push(

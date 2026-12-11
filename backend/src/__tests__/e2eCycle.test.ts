@@ -177,7 +177,7 @@ describe("E2E full user cycle, resilience, themes, and deployment configs (T11)"
     const generated = GameResponseSchema.parse(genRes.json()).game;
     expect(generated.version).toBe(1);
     expect(generated.status).toBe("draft");
-    expect(generated.mode).toBe("html5");
+    expect(generated.mode).toBe("platformer");
     expect(generated.authorNickname).toBe("АлисаКосмо");
 
     const authorReadDraft = await app.inject({

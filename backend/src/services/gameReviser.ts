@@ -9,8 +9,8 @@ import { LlmClient, LlmError, type LlmMessage } from "./llmClient.js";
 import {
   stripEmojis,
   stripEmojisDeep,
-  validateAndSanitizeHtmlGame,
-} from "./htmlGameValidator.js";
+  validateAndSanitizePlatformerGame,
+} from "./platformerValidator.js";
 
 export interface ReviseGameResult {
   definition: GameDefinition;
@@ -32,17 +32,16 @@ const VALID_COVER_ARTS = new Set<string>(COVER_ART_IDS);
 
 function buildReviserSystemPrompt(): string {
   return [
-    "Ты — ИИ-редактор HTML5 Canvas игр для детей 6–13 лет.",
-    "Тебе передают текущую игру GameDefinition (включая её рабочий htmlCode) и просьбу ребёнка по улучшению.",
-    "Точечно доработай htmlCode и поля игры так, чтобы она осталась полностью рабочей и весёлой, сохранив всё хорошее, что не просили убирать.",
+    "Ты — ИИ-редактор модульных 2D пиксель-платформеров для детей 6–13 лет.",
+    "Тебе передают текущий платформер GameDefinition (mode='platformer') и просьбу ребёнка по изменению (например: добавить батуты, врагов, сменить героя, переключить поджанр или усложнить уровень).",
+    "Точечно обнови JSON уровня, героя, палитры или параметров так, чтобы уровень остался полностью проходимым (шаги между платформами <= 45px по X и <= 30px по Y).",
     "Верни СТРОГО один JSON-объект:",
-    '{ "definition": <GameDefinition>, "changeSummary": "<1 короткое дружелюбное предложение о том, что изменилось, на русском>" }',
+    '{ "definition": <GameDefinition>, "changeSummary": "<1 короткое предложение на русском о том, что изменилось>" }',
     "",
     "ПРАВИЛА:",
-    "1. Возраст 6–13 лет: никакой жестокости, контактов, внешних ссылок, fetch/localStorage/eval.",
-    "2. СТРОГИЙ ЗАПРЕТ ЭМОДЗИ (ZERO EMOJIS): никаких эмодзи ни в тексте, ни в htmlCode.",
-    "3. Сохраняй адаптивность canvas, touch + клавиатуру и вызовы window.GameKit?.sfx(...).",
-    "4. Верни строго валидный JSON с рабочим JS без синтаксических ошибок.",
+    "1. Возраст 6–13 лет: никакой жестокости, контактов или ссылок.",
+    "2. СТРОГИЙ ЗАПРЕТ ЭМОДЗИ (ZERO EMOJIS): никаких эмодзи ни в тексте, ни в полях.",
+    "3. Сохраняй mode: 'platformer' и валидные спрайты/механики движка.",
   ].join("\n");
 }
 
@@ -94,7 +93,7 @@ export async function reviseGame(
       const rawJson = await llmClient.chatJson<unknown>(messages, {
         expectJson: true,
         disableReasoning: true,
-        maxTokens: 12000,
+        maxTokens: 6000,
         temperature: 0.45,
         simulateError: options?.simulateError,
         headers: options?.headers,
@@ -111,7 +110,7 @@ export async function reviseGame(
       const sanitizedDef = stripEmojisDeep(candidateDefRaw);
       if (sanitizedDef && typeof sanitizedDef === "object" && !Array.isArray(sanitizedDef)) {
         const obj = sanitizedDef as Record<string, unknown>;
-        if (!obj.mode) obj.mode = "html5";
+        obj.mode = "platformer";
         if (obj.coverArt === undefined && snapshot.coverArt) {
           obj.coverArt = snapshot.coverArt;
         } else if (
@@ -129,7 +128,7 @@ export async function reviseGame(
         const errSummary = formatZodIssues(parsedDef.error.issues);
         lastError = new LlmError(
           "LLM_SCHEMA_VALIDATION",
-          `Обновлённая игра не прошла проверку схемы: ${errSummary}`,
+          `Обновлённый платформер не прошёл проверку схемы: ${errSummary}`,
           true,
           502
         );
@@ -147,7 +146,7 @@ export async function reviseGame(
         throw lastError;
       }
 
-      const cleanDef = validateAndSanitizeHtmlGame(parsedDef.data);
+      const cleanDef = validateAndSanitizePlatformerGame(parsedDef.data);
       const cleanSummary = stripEmojis(rawSummary) || "Игра обновлена";
 
       return {
@@ -157,16 +156,13 @@ export async function reviseGame(
     } catch (err) {
       if (err instanceof LlmError) {
         if (
-          (err.code === "LLM_INVALID_JSON" ||
-            err.code === "LLM_EMPTY_RESPONSE" ||
-            err.code === "LLM_HTML_SYNTAX_ERROR" ||
-            err.code === "LLM_SECURITY_VALIDATION") &&
+          (err.code === "LLM_INVALID_JSON" || err.code === "LLM_EMPTY_RESPONSE") &&
           attempt < maxRetries
         ) {
           lastError = err;
           messages.push({
             role: "user",
-            content: `Ошибка в обновлённом коде (${err.message}). Исправь и верни строго JSON { "definition": <GameDefinition>, "changeSummary": "..." }.`,
+            content: `Ошибка в обновлённом JSON (${err.message}). Исправь и верни строго JSON { "definition": <GameDefinition>, "changeSummary": "..." }.`,
           });
           continue;
         }
