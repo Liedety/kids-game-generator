@@ -711,6 +711,8 @@ export function stepPlatformer(
         state.px = tp.targetX;
         state.py = tp.targetY;
         state.vy = -40;
+        state.grounded = false;
+        state.standingPlatIndex = null;
         state.teleportCooldownT = 0.65;
         addBurst(state, state.px + 4, state.py + 4, tp.color ?? "#50B7F9", 6);
         sfxOut.push("teleport");
@@ -1462,13 +1464,16 @@ export function renderPlatformerFrame(
   }
 
   // Coins / Collectibles
-  const itemMatrix = ITEM_MATRICES[level.itemSprite] ?? ITEM_MATRICES.coin;
+  const defaultItemMatrix = ITEM_MATRICES[level.itemSprite] ?? ITEM_MATRICES.coin;
   for (let i = 0; i < state.coinPositions.length; i += 1) {
     if (state.coinsGot[i]) continue;
     const c = state.coinPositions[i];
     const rx = Math.round(c.x - 4 - cx);
     const ry = Math.round(c.y - 4 - cy + bob);
     if (rx < -10 || rx > VIEW_W + 10 || ry < -10 || ry > VIEW_H + 10) continue;
+    const coinSprite = level.coins[i]?.sprite;
+    const itemMatrix =
+      (coinSprite ? ITEM_MATRICES[coinSprite] : undefined) ?? defaultItemMatrix;
     drawPixelSprite(ctx, itemMatrix, rx, ry, palette.accent, "#FFF4C2", false, 1);
   }
 

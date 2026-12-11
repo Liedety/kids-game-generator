@@ -196,6 +196,7 @@ describe("platformerValidator", () => {
     }
 
     const floatingSpawn = structuredClone(SAMPLE_GAMES[0]);
+    delete floatingSpawn.levels;
     floatingSpawn.level.platforms = [
       { x: 420, y: 120, w: 60, h: 12, kind: "solid" },
     ];
@@ -310,6 +311,80 @@ describe("platformerValidator", () => {
 
     const fixed = validateAndSanitizePlatformerGame(jumper);
     expect(fixed.level.platforms).toHaveLength(2);
+  });
+
+  it("strips emoji-only level.name, prevents switch-bridge teleport false positives, respects 60-platform cap, and preserves edited levels[]", () => {
+    // 1. Emoji-only level.name must be completely removed
+    const emojiNameGame = JSON.parse(JSON.stringify(SAMPLE_GAMES[0])) as GameDefinition;
+    emojiNameGame.levels![0].name = "\u{1F31F}\u{2728}";
+    const cleanEmoji = validateAndSanitizePlatformerGame(emojiNameGame);
+    expect(cleanEmoji.level.name).toBeUndefined();
+    expect(EMOJI_CHECK.test(JSON.stringify(cleanEmoji))).toBe(false);
+
+    // 2. Switch whose bridge is 420px away must NOT fool BFS into skipping stepping stones
+    const distantBridge = JSON.parse(JSON.stringify(SAMPLE_GAMES[0])) as GameDefinition;
+    delete distantBridge.levels;
+    distantBridge.level = {
+      width: 600,
+      height: 144,
+      spawn: { x: 20, y: 108 },
+      goal: { x: 510, y: 108, sprite: "flag" },
+      itemSprite: "coin",
+      platforms: [
+        { x: 0, y: 120, w: 70, h: 24, kind: "solid" },
+        { x: 480, y: 120, w: 70, h: 24, kind: "solid" },
+      ],
+      enemies: [],
+      coins: [],
+      checkpoints: [],
+      teleports: [],
+      switches: [{ x: 40, y: 112, bridgeX: 460, bridgeY: 120, bridgeW: 44 }],
+    };
+    const bridged = validateAndSanitizePlatformerGame(distantBridge);
+    expect(bridged.level.platforms.length).toBeGreaterThan(2);
+
+    // 3. 60-platform level with unreachable goal still gets goal pad & stepping stones within cap
+    const fullPlats = JSON.parse(JSON.stringify(SAMPLE_GAMES[0])) as GameDefinition;
+    delete fullPlats.levels;
+    fullPlats.level = {
+      width: 600,
+      height: 144,
+      spawn: { x: 20, y: 108 },
+      goal: { x: 550, y: 108, sprite: "flag" },
+      itemSprite: "coin",
+      platforms: Array.from({ length: 60 }, (_, i) => ({
+        x: 10 + (i % 5) * 12,
+        y: 120,
+        w: 10,
+        h: 8,
+        kind: "solid" as const,
+      })),
+      enemies: [],
+      coins: [],
+      checkpoints: [],
+      teleports: [],
+    };
+    const fixedCap = validateAndSanitizePlatformerGame(fullPlats);
+    expect(fixedCap.level.platforms.length).toBeLessThanOrEqual(60);
+    const maxPlatRight = Math.max(
+      ...fixedCap.level.platforms.map((p) => p.x + p.w)
+    );
+    expect(maxPlatRight).toBeGreaterThanOrEqual(550);
+
+    // 4. Editing levels[0] without updating legacy level preserves all 3 levels and syncs level = levels[0]
+    const editedMulti = JSON.parse(JSON.stringify(SAMPLE_GAMES[0])) as GameDefinition;
+    const origCount = editedMulti.levels![0].platforms.length;
+    editedMulti.levels![0].platforms.push({
+      x: 100,
+      y: 80,
+      w: 30,
+      h: 8,
+      kind: "solid",
+    });
+    const synced = validateAndSanitizePlatformerGame(editedMulti);
+    expect(synced.levels).toHaveLength(3);
+    expect(synced.level.platforms.length).toBe(origCount + 1);
+    expect(synced.level).toEqual(synced.levels![0]);
   });
 });
 

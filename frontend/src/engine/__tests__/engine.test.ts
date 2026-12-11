@@ -1,7 +1,13 @@
-import { SAMPLE_GAMES, type GameDefinition } from "@kids-game/shared";
+import {
+  BIOME_TYPES,
+  SAMPLE_GAMES,
+  WEATHER_TYPES,
+  type GameDefinition,
+} from "@kids-game/shared";
 import { describe, expect, it } from "vitest";
 import {
   createPlatformerState,
+  renderPlatformerFrame,
   stepPlatformer,
   type PlatformerInput,
 } from "../platformerCore.ts";
@@ -33,6 +39,7 @@ describe("Modular 2D Pixel-Art Platformer Engine", () => {
   it("supports double jump, dash, bounce pad, conveyor, checkpoint respawn, teleport, enemy stomp, and win", () => {
     const testGame: GameDefinition = {
       ...structuredClone(SAMPLE_GAMES[0]),
+      levels: undefined,
       subgenre: "obby",
       hero: {
         name: "Тест",
@@ -366,5 +373,64 @@ describe("Modular 2D Pixel-Art Platformer Engine", () => {
     const sfxWin = stepPlatformer(st, v2Game, IDLE_INPUT, 0.016);
     expect(sfxWin).toContain("win");
     expect(st.won).toBe(true);
+  });
+
+  it("renders all 8 biomes, 5 weather effects, boss HP bar, level transition, and win overlays with finite coordinates", () => {
+    const drawCalls: Array<{ x: number; y: number; w: number; h: number }> = [];
+    const textCalls: string[] = [];
+    const mockCtx = {
+      fillStyle: "",
+      strokeStyle: "",
+      lineWidth: 1,
+      font: "",
+      textAlign: "left",
+      fillRect(x: number, y: number, w: number, h: number) {
+        drawCalls.push({ x, y, w, h });
+      },
+      strokeRect(x: number, y: number, w: number, h: number) {
+        drawCalls.push({ x, y, w, h });
+      },
+      fillText(text: string) {
+        textCalls.push(text);
+      },
+    } as unknown as CanvasRenderingContext2D;
+
+    // Render all 4 sample games across all 3 levels (covers all 8 biomes, 5 weathers, keys, switches, power-ups, bosses)
+    for (const game of SAMPLE_GAMES) {
+      for (let lvlIdx = 0; lvlIdx < (game.levels?.length ?? 1); lvlIdx += 1) {
+        const st = createPlatformerState(game, lvlIdx);
+        renderPlatformerFrame(mockCtx, st, game, 1200);
+      }
+    }
+
+    // Explicitly cover every biome and weather enum value + overlays
+    const base = structuredClone(SAMPLE_GAMES[0]);
+    for (let i = 0; i < BIOME_TYPES.length; i += 1) {
+      const clone = structuredClone(base);
+      clone.levels![0].biome = BIOME_TYPES[i];
+      clone.levels![0].weather = WEATHER_TYPES[i % WEATHER_TYPES.length];
+      clone.level = clone.levels![0];
+      const st = createPlatformerState(clone, 0);
+      st.shieldActive = true;
+      st.superJumpT = 5;
+      st.magnetT = 5;
+      st.speedT = 5;
+      if (i === 0) st.levelTransitionT = 1.0;
+      if (i === 1) st.won = true;
+      renderPlatformerFrame(mockCtx, st, clone, 2400);
+    }
+
+    expect(drawCalls.length).toBeGreaterThan(500);
+    expect(
+      drawCalls.every(
+        (c) =>
+          Number.isFinite(c.x) &&
+          Number.isFinite(c.y) &&
+          Number.isFinite(c.w) &&
+          Number.isFinite(c.h)
+      )
+    ).toBe(true);
+    expect(textCalls.some((t) => t.includes("УРОВЕНЬ 2/3"))).toBe(true);
+    expect(textCalls.some((t) => t.includes("ПОБЕДА!"))).toBe(true);
   });
 });

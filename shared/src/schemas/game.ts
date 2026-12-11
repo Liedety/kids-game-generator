@@ -211,22 +211,9 @@ export const GameDefinitionSchema = z.preprocess((raw) => {
 
 export type GameDefinition = z.infer<typeof GameDefinitionSchema>;
 
-function levelsMatchHeader(a: LevelDef, b: LevelDef): boolean {
-  return (
-    a === b ||
-    (a.width === b.width &&
-      a.height === b.height &&
-      a.spawn.x === b.spawn.x &&
-      a.spawn.y === b.spawn.y &&
-      a.goal.x === b.goal.x &&
-      a.goal.y === b.goal.y &&
-      a.platforms.length === b.platforms.length)
-  );
-}
-
-/** Returns all levels of a game, falling back to `[def.level]` for legacy or overridden single-level definitions. */
+/** Returns all levels of a game, falling back to `[def.level]` for legacy single-level definitions. */
 export function getGameLevels(def: GameDefinition): LevelDef[] {
-  if (def.levels && def.levels.length > 0 && levelsMatchHeader(def.level, def.levels[0])) {
+  if (def.levels && def.levels.length > 0) {
     return def.levels;
   }
   return [def.level];

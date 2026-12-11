@@ -375,7 +375,7 @@ function runReachabilityBfs(
       }
     }
 
-    // 3. Switch -> bridge activation
+    // 3. Switch -> bridge activation (adds solid bridge; only visited if reachable from an already-visited platform)
     for (let s = 0; s < switches.length; s += 1) {
       if (activatedSwitches.has(s)) continue;
       const sw = switches[s];
@@ -390,8 +390,13 @@ function runReachabilityBfs(
         };
         const newIdx = solidMap.length;
         solidMap.push({ origIndex: -1 - s, bounds: bridgeBounds });
-        visited.add(newIdx);
-        queue.push(newIdx);
+        for (const vIdx of visited) {
+          if (canJumpBetween(solidMap[vIdx].bounds, bridgeBounds, phys, wrapWidth)) {
+            visited.add(newIdx);
+            queue.push(newIdx);
+            break;
+          }
+        }
       }
     }
   }
@@ -400,6 +405,51 @@ function runReachabilityBfs(
     visitedIndices: visited,
     bounds: solidMap.map((s) => s.bounds),
   };
+}
+
+function isCriticalSupport(
+  p: PlatformTile,
+  spawn: { x: number; y: number },
+  goal: { x: number; y: number }
+): boolean {
+  if (p.kind === "hazard") return false;
+  const nearSpawn =
+    spawn.x + 4 >= p.x - 4 &&
+    spawn.x + 4 <= p.x + p.w + 4 &&
+    p.y >= spawn.y + 2 &&
+    p.y <= spawn.y + 36;
+  const nearGoal =
+    goal.x + 4 >= p.x - 4 &&
+    goal.x + 4 <= p.x + p.w + 4 &&
+    p.y >= goal.y + 2 &&
+    p.y <= goal.y + 36;
+  return nearSpawn || nearGoal;
+}
+
+/** Evicts a non-critical platform (preferring hazards, then redundant tiles) so critical pads/stepping stones fit within the 60-platform cap. */
+function makeRoomForPlatform(
+  platforms: PlatformTile[],
+  spawn: { x: number; y: number },
+  goal: { x: number; y: number },
+  protectedSet?: Set<PlatformTile>
+): boolean {
+  if (platforms.length < 60) return true;
+  // 1. Prefer removing a hazard platform
+  for (let i = platforms.length - 1; i >= 0; i -= 1) {
+    if (platforms[i].kind === "hazard") {
+      platforms.splice(i, 1);
+      return true;
+    }
+  }
+  // 2. Otherwise remove a non-critical, non-protected platform
+  for (let i = platforms.length - 1; i >= 0; i -= 1) {
+    const p = platforms[i];
+    if (protectedSet?.has(p)) continue;
+    if (isCriticalSupport(p, spawn, goal)) continue;
+    platforms.splice(i, 1);
+    return true;
+  }
+  return false;
 }
 
 /** Ensures spawn -> all keys, switches, and goal are reachable via BFS; inserts stepping stones if needed. */
@@ -419,8 +469,10 @@ function ensureReachability(
 
   const maxStepX = Math.max(26, Math.min(42, Math.floor((phys.speed * phys.baseAirTime * 0.48))));
   const maxStepY = Math.max(18, Math.min(28, Math.floor(phys.hMulti * 0.48)));
+  const maxPasses = Math.max(8, targets.length + 2);
+  const insertedStones = new Set<PlatformTile>();
 
-  for (let pass = 0; pass < 8; pass += 1) {
+  for (let pass = 0; pass < maxPasses; pass += 1) {
     const { visitedIndices, bounds } = runReachabilityBfs(
       platforms,
       level,
@@ -441,7 +493,6 @@ function ensureReachability(
         canReachPointFromPlatform(b, target.x, target.y, phys, wrapWidth)
       );
       if (reachable) continue;
-      if (platforms.length >= 60) break;
 
       // Find closest visited platform to this unreachable target
       let bestFrom = visitedBounds[0];
@@ -471,7 +522,7 @@ function ensureReachability(
         Math.ceil(Math.abs(dy) / maxStepY)
       );
 
-      for (let s = 1; s <= steps && platforms.length < 60; s += 1) {
+      for (let s = 1; s <= steps; s += 1) {
         const t = s / steps;
         const sx = clamp(Math.round(bestAx + dx * t - 16), 0, Math.max(0, level.width - 34));
         const sy = clamp(Math.round(bestAy + dy * t), 20, level.height - 10);
@@ -483,18 +534,23 @@ function ensureReachability(
             Math.abs(p.y - sy) < 8
         );
         if (!duplicate) {
-          platforms.push({
+          if (!makeRoomForPlatform(platforms, level.spawn, level.goal, insertedStones)) {
+            break;
+          }
+          const stone: PlatformTile = {
             x: sx,
             y: sy,
             w: 34,
             h: 7,
             kind: "solid",
-          });
+          };
+          platforms.push(stone);
+          insertedStones.add(stone);
           insertedAny = true;
         }
       }
       // Re-run BFS right after bridging one target so subsequent targets benefit
-      break;
+      if (insertedAny) break;
     }
 
     if (!insertedAny) break;
@@ -567,7 +623,11 @@ function sanitizeLevel(
   platforms = clearHazardsNearPoint(platforms, spawnX, spawnY, 18, 14);
   platforms = clearHazardsNearPoint(platforms, goalX, goalY, 14, 12);
 
+  const spawnPt = { x: spawnX, y: spawnY };
+  const goalPt = { x: goalX, y: goalY };
+
   if (!hasSolidSupportUnder(platforms, spawnX, spawnY)) {
+    makeRoomForPlatform(platforms, spawnPt, goalPt);
     const padX = clamp(spawnX - 18, 0, Math.max(0, width - 48));
     const padY = clamp(spawnY + 11, 20, height - 10);
     platforms.unshift({
@@ -580,6 +640,7 @@ function sanitizeLevel(
   }
 
   if (!hasSolidSupportUnder(platforms, goalX, goalY)) {
+    makeRoomForPlatform(platforms, spawnPt, goalPt);
     const padX = clamp(goalX - 18, 0, Math.max(0, width - 48));
     const padY = clamp(goalY + 12, 20, height - 10);
     platforms.push({
@@ -709,7 +770,18 @@ function sanitizeLevel(
         width,
         height
       );
-      boss = { ...boss, x: snapped.x, y: snapped.y };
+      let safeRange = boss.range;
+      if (snapped.plat) {
+        const leftRoom = Math.max(0, snapped.x - snapped.plat.x);
+        const rightRoom = Math.max(
+          0,
+          snapped.plat.x + snapped.plat.w - (snapped.x + 16)
+        );
+        if (leftRoom >= 16 && rightRoom >= 16) {
+          safeRange = clamp(boss.range, 16, Math.min(leftRoom, rightRoom));
+        }
+      }
+      boss = { ...boss, x: snapped.x, y: snapped.y, range: safeRange };
     } else {
       boss = { ...boss, x: bx, y: by };
     }
@@ -731,10 +803,11 @@ function sanitizeLevel(
     subgenre
   );
 
-  const cleanName = level.name ? stripEmojis(level.name) || undefined : undefined;
+  const { name: origName, ...restLevel } = level;
+  const cleanName = origName ? stripEmojis(origName) || undefined : undefined;
 
   return {
-    ...level,
+    ...restLevel,
     ...(cleanName !== undefined ? { name: cleanName } : {}),
     width,
     height,

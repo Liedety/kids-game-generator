@@ -43,6 +43,18 @@ export function seedSampleGames(db: SqliteDatabase): SeedResult {
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   );
 
+  const selectExistingStmt = db.prepare<[string, string]>(
+    "SELECT definition_json FROM games WHERE id = ? AND author_id = ?"
+  );
+
+  const updateGameStmt = db.prepare<
+    [string, string, string, string, string, string]
+  >(
+    `UPDATE games
+     SET theme_id = ?, title = ?, summary = ?, definition_json = ?
+     WHERE id = ? AND author_id = ?`
+  );
+
   const runSeed = db.transaction((): SeedResult => {
     insertAuthorStmt.run(
       SYSTEM_AUTHOR_ID,
@@ -55,6 +67,7 @@ export function seedSampleGames(db: SqliteDatabase): SeedResult {
     for (let i = 0; i < SAMPLE_GAMES.length; i += 1) {
       const def = GameDefinitionSchema.parse(SAMPLE_GAMES[i]);
       const gameId = `sample-game-${i + 1}-${def.coverArt ?? def.subgenre}`;
+      const serialized = JSON.stringify(def);
       const publishedAt = new Date(
         SEED_BASE_TIME_MS + i * 60 * 60 * 1000
       ).toISOString();
@@ -68,7 +81,7 @@ export function seedSampleGames(db: SqliteDatabase): SeedResult {
         def.mode,
         def.title,
         def.summary,
-        JSON.stringify(def),
+        serialized,
         null,
         0,
         0,
@@ -77,7 +90,23 @@ export function seedSampleGames(db: SqliteDatabase): SeedResult {
         publishedAt
       );
 
-      seededCount += info.changes;
+      if (info.changes > 0) {
+        seededCount += info.changes;
+      } else {
+        const existing = selectExistingStmt.get(gameId, SYSTEM_AUTHOR_ID) as
+          | { definition_json: string }
+          | undefined;
+        if (existing && existing.definition_json !== serialized) {
+          updateGameStmt.run(
+            def.themeId,
+            def.title,
+            def.summary,
+            serialized,
+            gameId,
+            SYSTEM_AUTHOR_ID
+          );
+        }
+      }
     }
 
     return {
