@@ -1,19 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
-import {
-  type ArcadeGame,
-  type GameDefinition,
-  type PlatformerGame,
-  SAMPLE_GAMES,
-  type TopDownGame,
-} from "@kids-game/shared";
+import { type GameDefinition, SAMPLE_GAMES } from "@kids-game/shared";
 import { LlmClient, LlmError, extractJsonFromText } from "../services/llmClient.js";
 import {
   stripEmojis,
-  validateAndFixArcadeLevel,
-  validateAndFixGame,
-  validateAndFixPlatformerLevel,
-  validateAndFixTopDownLevel,
-} from "../services/passabilityValidators.js";
+  validateAndSanitizeHtmlGame,
+  validateHtmlCodeSecurity,
+  validateHtmlCodeSyntax,
+} from "../services/htmlGameValidator.js";
 import { generateGame } from "../services/gameGenerator.js";
 import { reviseGame } from "../services/gameReviser.js";
 
@@ -119,7 +112,6 @@ describe("LlmClient", () => {
       fetchImpl: fetchMock as typeof fetch,
     });
 
-    // Header ignored when allowTestHeaders is false
     const okRes = await gatedClient.chatJson([{ role: "user", content: "hi" }], {
       headers: { "x-simulate-llm-error": "timeout" },
     });
@@ -149,111 +141,83 @@ describe("LlmClient", () => {
       LlmError
     );
   });
+
+  it("sends reasoning:{enabled:false} on OpenRouter when disableReasoning:true and omits it for local Ollama", async () => {
+    let seenBodies: Array<Record<string, unknown>> = [];
+    const fetchMock = vi.fn(async (_url: unknown, init?: RequestInit) => {
+      seenBodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+      return makeOpenAiResponse('{"ok": true}');
+    });
+
+    const openRouterClient = new LlmClient({
+      baseUrl: "https://openrouter.ai/api/v1",
+      apiKey: "secret",
+      model: "deepseek/deepseek-v4.1-flash",
+      fetchImpl: fetchMock as typeof fetch,
+    });
+    await openRouterClient.chatJson([{ role: "user", content: "hi" }], {
+      disableReasoning: true,
+    });
+
+    const ollamaClient = new LlmClient({
+      baseUrl: "http://localhost:11434/v1",
+      apiKey: "",
+      model: "qwen2.5:7b-instruct",
+      fetchImpl: fetchMock as typeof fetch,
+    });
+    await ollamaClient.chatJson([{ role: "user", content: "hi" }], {
+      disableReasoning: true,
+    });
+
+    expect(seenBodies[0].reasoning).toEqual({ enabled: false });
+    expect(seenBodies[1].reasoning).toBeUndefined();
+  });
 });
 
-describe("passabilityValidators", () => {
-  it("fixes unreachable platformer gap by inserting stepping-stone platform without mutating input", () => {
-    const basePlatformer = structuredClone(
-      SAMPLE_GAMES.find((g) => g.mode === "platformer")!
-    ) as PlatformerGame;
-    const level = structuredClone(basePlatformer.levels[0]);
-    // Keep only spawn platform and a very distant goal platform
-    level.platforms = [
-      { x: 20, y: 460, w: 200, h: 28, kind: "solid" },
-      { x: 1000, y: 200, w: 200, h: 28, kind: "solid" },
-      { x: 1100, y: 180, w: 120, h: 24, kind: "solid" },
-    ];
-    level.goal = { x: 1120, y: 140, sprite: "rocket" };
-    // Add hazard right on spawn to verify safe zone cleanup
-    level.hazards = [{ x: 50, y: 445, w: 40, h: 18, kind: "spike" }];
-
-    const beforeCount = level.platforms.length;
-    const fixed = validateAndFixPlatformerLevel(level);
-
-    expect(level.platforms.length).toBe(beforeCount); // input immutable
-    expect(fixed.platforms.length).toBeGreaterThan(beforeCount);
-    expect(fixed.hazards.length).toBe(0);
+describe("htmlGameValidator", () => {
+  it("passes all 4 clean SAMPLE_GAMES without errors", () => {
+    for (const sample of SAMPLE_GAMES) {
+      expect(validateHtmlCodeSecurity(sample.htmlCode)).toEqual([]);
+      expect(validateHtmlCodeSyntax(sample.htmlCode)).toBeNull();
+      const sanitized = validateAndSanitizeHtmlGame(sample);
+      expect(sanitized.mode).toBe("html5");
+    }
   });
 
-  it("clears topdown entity cells and carves BFS path through walls to keys and exit", () => {
-    const baseTopdown = structuredClone(
-      SAMPLE_GAMES.find((g) => g.mode === "topdown")!
-    ) as TopDownGame;
-    const level = structuredClone(baseTopdown.levels[0]);
-    level.cols = 10;
-    level.rows = 10;
-    level.spawn = { col: 1, row: 1 };
-    level.exit = { col: 8, row: 8, sprite: "portal" };
-    level.keys = [{ id: "k1", col: 8, row: 1, sprite: "key" }];
-    level.bonuses = [{ id: "b1", col: 1, row: 8, sprite: "star" }];
-    level.npc = { col: 5, row: 5, name: "Сова", hintText: "Ищи ключи" };
-    // Completely walled-off grid with walls even under spawn/exit/keys
-    level.grid = Array.from({ length: 10 }, () => "##########");
+  it("detects external URLs, forbidden APIs, missing canvas/script, and JS syntax errors", () => {
+    const secErrs = validateHtmlCodeSecurity(
+      '<canvas></canvas><script>fetch("https://evil.com/x"); eval("1");</script>'
+    );
+    expect(secErrs.length).toBeGreaterThanOrEqual(2);
 
-    const fixed = validateAndFixTopDownLevel(level);
+    const noScript = validateHtmlCodeSecurity("<canvas></canvas><p>Hi</p>");
+    expect(noScript.some((v) => v.type === "invalid_schema")).toBe(true);
 
-    expect(fixed.grid[1][1]).toBe(".");
-    expect(fixed.grid[8][8]).toBe(".");
-    expect(fixed.grid[1][8]).toBe(".");
-    expect(fixed.grid[8][1]).toBe(".");
-    expect(fixed.grid[5][5]).toBe(".");
-
-    // Verify BFS reachability from spawn to key and exit
-    const bfs = (targetCol: number, targetRow: number): boolean => {
-      const seen = new Set<string>(["1,1"]);
-      const q: Array<[number, number]> = [[1, 1]];
-      while (q.length > 0) {
-        const [c, r] = q.shift()!;
-        if (c === targetCol && r === targetRow) return true;
-        for (const [dc, dr] of [
-          [1, 0],
-          [-1, 0],
-          [0, 1],
-          [0, -1],
-        ]) {
-          const nc = c + dc;
-          const nr = r + dr;
-          if (nc < 0 || nc >= 10 || nr < 0 || nr >= 10) continue;
-          if (fixed.grid[nr][nc] !== ".") continue;
-          const key = `${nc},${nr}`;
-          if (!seen.has(key)) {
-            seen.add(key);
-            q.push([nc, nr]);
-          }
-        }
-      }
-      return false;
-    };
-
-    expect(bfs(8, 1)).toBe(true);
-    expect(bfs(8, 8)).toBe(true);
+    const syntaxErr = validateHtmlCodeSyntax(
+      "<canvas></canvas><script>function broken( { return 1; }</script>"
+    );
+    expect(syntaxErr).toContain("Синтаксическая ошибка");
   });
 
-  it("clamps arcade speeds and adjusts unreachable targetScore", () => {
-    const baseArcade = structuredClone(
-      SAMPLE_GAMES.find((g) => g.mode === "arcade")!
-    ) as ArcadeGame;
-    const level = structuredClone(baseArcade.levels[0]);
-    level.durationSec = 15;
-    level.targetScore = 30;
-    level.goodObject.points = 1;
-    level.enemyWaves = [
-      { sprite: "ufo", count: 2, speed: 9.5, hp: 1, isBoss: false },
-    ];
+  it("strips emojis cleanly while preserving multiline JS comments and newlines", () => {
+    const sample = structuredClone(SAMPLE_GAMES[0]);
+    sample.title = "Супер Кот 🚀";
+    sample.htmlCode =
+      "<canvas id='c'></canvas>\n<script>\n// комментарий 🎉\nconst x = 1;\n</script>";
 
-    const fixed = validateAndFixArcadeLevel(level);
-    expect(fixed.enemyWaves[0].speed).toBe(6);
-    expect(fixed.targetScore).toBeLessThanOrEqual(20);
-    expect(fixed.targetScore).toBeGreaterThanOrEqual(5);
+    const clean = validateAndSanitizeHtmlGame(sample);
+    expect(clean.title).toBe("Супер Кот");
+    expect(EMOJI_CHECK.test(clean.htmlCode)).toBe(false);
+    expect(clean.htmlCode).toContain("\nconst x = 1;\n");
   });
 });
 
 describe("gameGenerator", () => {
-  it("generates all 3 modes (platformer, topdown, arcade) and strips emojis", async () => {
+  it("generates valid HTML5 games and strips emojis", async () => {
     for (const sample of SAMPLE_GAMES) {
       const withEmoji = structuredClone(sample);
       withEmoji.title = `${sample.title} 🚀🔥`;
-      withEmoji.goalText = `${sample.goalText} ✨`;
+      withEmoji.summary = `${sample.summary} ✨`;
 
       const fetchMock = vi.fn(async () =>
         makeOpenAiResponse(JSON.stringify(withEmoji))
@@ -268,14 +232,13 @@ describe("gameGenerator", () => {
         client
       );
 
-      expect(generated.mode).toBe(sample.mode);
-      expect(generated.levels.length).toBeGreaterThanOrEqual(1);
-      expect(generated.levels.length).toBeLessThanOrEqual(3);
+      expect(generated.mode).toBe("html5");
+      expect(generated.htmlCode).toContain("<canvas");
       expect(EMOJI_CHECK.test(JSON.stringify(generated))).toBe(false);
     }
   });
 
-  it("retries broken JSON and Zod validation errors and succeeds", async () => {
+  it("retries broken JSON, Zod errors, and JS syntax errors and succeeds", async () => {
     const sample = structuredClone(SAMPLE_GAMES[0]);
     let attempt = 0;
     const fetchMock = vi.fn(async () => {
@@ -284,8 +247,12 @@ describe("gameGenerator", () => {
         return makeOpenAiResponse("{broken json");
       }
       if (attempt === 2) {
-        // Valid JSON but fails Zod (title too short)
-        return makeOpenAiResponse(JSON.stringify({ ...sample, title: "A" }));
+        return makeOpenAiResponse(
+          JSON.stringify({
+            ...sample,
+            htmlCode: "<canvas></canvas><script>function broken( {</script>" + " ".repeat(80),
+          })
+        );
       }
       return makeOpenAiResponse(JSON.stringify(sample));
     });
@@ -327,7 +294,7 @@ describe("gameReviser", () => {
     const v1: GameDefinition = structuredClone(SAMPLE_GAMES[0]);
     const v2: GameDefinition = structuredClone(v1);
     v2.difficulty = "hard";
-    v2.title = "Космический турбо-прыжок 🚀";
+    v2.title = "Турбо Кот и Пицца 🚀";
 
     const fetchMock = vi.fn(async () =>
       makeOpenAiResponse(
@@ -350,6 +317,7 @@ describe("gameReviser", () => {
     );
 
     expect(res.definition.difficulty).toBe("hard");
+    expect(res.definition.title).toBe("Турбо Кот и Пицца");
     expect(res.changeSummary).toBe("Сложность повышена до hard");
     expect(EMOJI_CHECK.test(JSON.stringify(res))).toBe(false);
     expect(v1.difficulty).toBe("normal");
@@ -368,7 +336,7 @@ describe("gameReviser", () => {
     });
 
     await expect(
-      reviseGame(v1, { instruction: "Добавь ещё один ключ" }, client)
+      reviseGame(v1, { instruction: "Добавь ещё один бонус" }, client)
     ).rejects.toMatchObject({
       retryable: true,
     });

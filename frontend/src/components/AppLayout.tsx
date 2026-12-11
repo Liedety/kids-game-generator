@@ -1,42 +1,41 @@
 import type { ReactNode } from "react";
-import { Gamepad2, LogIn, Shapes, User } from "lucide-react";
+import { LogIn, Moon, Sun, User } from "lucide-react";
 import { Link } from "react-router-dom";
 import { useAuth } from "../features/auth/AuthContext.tsx";
+import { useColorTheme } from "../features/theme/ThemeContext.tsx";
 import { BottomNav } from "./BottomNav.tsx";
 
 export function AppLayout({ children }: { children: ReactNode }) {
   const { user } = useAuth();
+  const { theme, toggleTheme } = useColorTheme();
 
   return (
-    <div className="kg-shell">
-      <header className="kg-header">
-        <div className="kg-header-inner">
-          <Link to="/games" className="kg-logo">
-            <Gamepad2 size={24} color="#4C97FF" />
-            <span>Фабрика 2D-игр</span>
+    <div className="clay-shell">
+      <header className="clay-header">
+        <div className="clay-header-inner">
+          <Link to="/create" className="clay-logo">
+            <span>ИгроДел</span>
           </Link>
 
           <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-            <Link
-              to="/sandbox"
-              className="kg-badge"
-              title="Песочница 2D-движка"
+            <button
+              type="button"
+              className="clay-icon-btn"
+              onClick={toggleTheme}
+              aria-label={theme === "dark" ? "Включить светлую тему" : "Включить тёмную тему"}
+              title={theme === "dark" ? "Светлая тема" : "Тёмная тема"}
             >
-              <Shapes size={14} color="#FFAB19" />
-              <span>Песочница</span>
-            </Link>
+              {theme === "dark" ? <Sun size={16} /> : <Moon size={16} />}
+            </button>
 
             {user ? (
-              <Link to="/profile" className="kg-badge">
-                <User size={14} color="#38B764" />
+              <Link to="/profile" className="clay-pill">
+                <User size={13} color="var(--clay-mint)" />
                 <span>{user.nickname}</span>
               </Link>
             ) : (
-              <Link
-                to="/auth"
-                className="kg-btn kg-btn--blue kg-btn--sm"
-              >
-                <LogIn size={15} />
+              <Link to="/auth" className="clay-btn clay-btn--coral clay-btn--sm">
+                <LogIn size={14} />
                 <span>Войти</span>
               </Link>
             )}
@@ -44,7 +43,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
         </div>
       </header>
 
-      <main className="kg-main">{children}</main>
+      <main className="clay-main">{children}</main>
 
       <BottomNav />
     </div>

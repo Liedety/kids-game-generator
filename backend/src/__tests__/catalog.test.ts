@@ -24,7 +24,7 @@ function insertDraftGame(
     title?: string;
     summary?: string;
     themeId?: string;
-    mode?: "platformer" | "topdown" | "arcade";
+    mode?: "html5";
     playsCount?: number;
     likesCount?: number;
     createdAt?: string;
@@ -49,7 +49,7 @@ function insertDraftGame(
       overrides.status ?? "draft",
       1,
       overrides.themeId ?? defRecord.themeId ?? "space",
-      overrides.mode ?? defRecord.mode ?? "platformer",
+      overrides.mode ?? defRecord.mode ?? "html5",
       overrides.title ?? defRecord.title ?? "Тестовая игра",
       overrides.summary ?? defRecord.summary ?? "Описание тестовой игры",
       JSON.stringify(definition),
@@ -64,8 +64,8 @@ function insertDraftGame(
   return id;
 }
 
-describe("seed, publish deep moderation, and Roblox catalog API (T4)", () => {
-  it("idempotently seeds 3 starter SAMPLE_GAMES (platformer, topdown, arcade)", async () => {
+describe("seed, publish HTML5 moderation, and Roblox catalog API (T4)", () => {
+  it("idempotently seeds 4 starter HTML5 SAMPLE_GAMES", async () => {
     const app = await buildApp({
       config: { databasePath: ":memory:" },
       seed: false,
@@ -73,7 +73,7 @@ describe("seed, publish deep moderation, and Roblox catalog API (T4)", () => {
 
     try {
       const first = seedSampleGames(app.ctx.db);
-      expect(first.seededCount).toBe(3);
+      expect(first.seededCount).toBe(4);
 
       const second = seedSampleGames(app.ctx.db);
       expect(second.seededCount).toBe(0);
@@ -84,10 +84,13 @@ describe("seed, publish deep moderation, and Roblox catalog API (T4)", () => {
       });
       expect(res.statusCode).toBe(200);
       const catalog = CatalogResponseSchema.parse(res.json());
-      expect(catalog.total).toBe(3);
-      expect(catalog.items).toHaveLength(3);
+      expect(catalog.total).toBe(4);
+      expect(catalog.items).toHaveLength(4);
       expect(new Set(catalog.items.map((item) => item.mode))).toEqual(
-        new Set(["platformer", "topdown", "arcade"])
+        new Set(["html5"])
+      );
+      expect(new Set(catalog.items.map((item) => item.coverArt))).toEqual(
+        new Set(["catPizza", "dino", "tower", "castle"])
       );
       expect(
         catalog.items.every((item) => item.authorNickname === SYSTEM_AUTHOR_NICKNAME)
@@ -134,7 +137,6 @@ describe("seed, publish deep moderation, and Roblox catalog API (T4)", () => {
         }
       );
 
-      // Guest & other player cannot read draft
       const guestDraft = await app.inject({
         method: "GET",
         url: `/api/games/${draftId}`,
@@ -148,7 +150,6 @@ describe("seed, publish deep moderation, and Roblox catalog API (T4)", () => {
       });
       expect(otherDraft.statusCode).toBe(403);
 
-      // Author can read own draft
       const authorDraft = await app.inject({
         method: "GET",
         url: `/api/games/${draftId}`,
@@ -157,7 +158,6 @@ describe("seed, publish deep moderation, and Roblox catalog API (T4)", () => {
       expect(authorDraft.statusCode).toBe(200);
       expect(GameResponseSchema.parse(authorDraft.json()).game.status).toBe("draft");
 
-      // Anyone can read published game
       const guestPub = await app.inject({
         method: "GET",
         url: `/api/games/${pubId}`,
@@ -167,7 +167,6 @@ describe("seed, publish deep moderation, and Roblox catalog API (T4)", () => {
         "published"
       );
 
-      // GET /api/games/mine returns only playerA's draft + published games
       const mineA = await app.inject({
         method: "GET",
         url: "/api/games/mine",
@@ -191,7 +190,7 @@ describe("seed, publish deep moderation, and Roblox catalog API (T4)", () => {
     }
   });
 
-  it("rejects publishing games with nested moderation violations or invalid schema and keeps status as draft", async () => {
+  it("rejects publishing games with HTML/metadata moderation violations or invalid schema and keeps status as draft", async () => {
     const app = await buildApp({
       config: { databasePath: ":memory:" },
     });
@@ -211,20 +210,17 @@ describe("seed, publish deep moderation, and Roblox catalog API (T4)", () => {
       });
       const playerB = AuthSessionResponseSchema.parse(regB.json());
 
-      // Nested NPC hint has phone & link; endings has banned word
       const unsafeGame = structuredClone(SAMPLE_GAMES[1]);
-      if (unsafeGame.mode !== "topdown" || !unsafeGame.levels[0].npc) {
-        throw new Error("Expected topdown sample with NPC");
-      }
-      unsafeGame.levels[0].npc.hintText =
-        "Пиши на t.me/secret_chat или +7 999 123-45-67!";
-      unsafeGame.endings.winText = "Открывай https://bad-link.ru и получи приз";
+      unsafeGame.summary = "Открывай https://bad-link.ru и получи приз";
+      unsafeGame.htmlCode = unsafeGame.htmlCode.replace(
+        "Ой, кочка!",
+        "Пиши на t.me/secret_chat или +7 999 123-45-67!"
+      );
 
       const unsafeId = insertDraftGame(app, playerA.user.id, unsafeGame, {
         id: "unsafe-draft-1",
       });
 
-      // Non-author cannot publish
       const forbiddenPublish = await app.inject({
         method: "POST",
         url: `/api/games/${unsafeId}/publish`,
@@ -232,7 +228,6 @@ describe("seed, publish deep moderation, and Roblox catalog API (T4)", () => {
       });
       expect(forbiddenPublish.statusCode).toBe(403);
 
-      // Author publishing unsafe game gets 422 MODERATION_REJECTED and stays draft
       const rejectRes = await app.inject({
         method: "POST",
         url: `/api/games/${unsafeId}/publish`,
@@ -244,12 +239,12 @@ describe("seed, publish deep moderation, and Roblox catalog API (T4)", () => {
       expect(rejectBody.error.violations).toEqual(
         expect.arrayContaining([
           expect.objectContaining({
-            type: "contact",
-            field: "levels[0].npc.hintText",
+            type: "link",
+            field: "summary",
           }),
           expect.objectContaining({
-            type: "link",
-            field: "endings.winText",
+            type: "contact",
+            field: "htmlCode",
           }),
         ])
       );
@@ -261,11 +256,10 @@ describe("seed, publish deep moderation, and Roblox catalog API (T4)", () => {
         .get(unsafeId);
       expect(stillDraft?.status).toBe("draft");
 
-      // Invalid schema cannot be published
       const badSchemaId = insertDraftGame(
         app,
         playerA.user.id,
-        { title: "Сломанная", mode: "platformer", levels: [] },
+        { title: "Сломанная", mode: "html5", htmlCode: "short" },
         { id: "bad-schema-draft" }
       );
       const badSchemaRes = await app.inject({
@@ -280,7 +274,6 @@ describe("seed, publish deep moderation, and Roblox catalog API (T4)", () => {
         true
       );
 
-      // Clean game publishes cleanly and enters catalog
       const cleanId = insertDraftGame(
         app,
         playerA.user.id,
@@ -302,7 +295,7 @@ describe("seed, publish deep moderation, and Roblox catalog API (T4)", () => {
         url: "/api/catalog",
       });
       const catalog = CatalogResponseSchema.parse(catalogRes.json());
-      expect(catalog.total).toBe(4);
+      expect(catalog.total).toBe(5);
       expect(catalog.items.some((item) => item.id === cleanId)).toBe(true);
     } finally {
       await app.close();
@@ -329,15 +322,12 @@ describe("seed, publish deep moderation, and Roblox catalog API (T4)", () => {
       });
       const playerB = AuthSessionResponseSchema.parse(regB.json());
 
-      // Seeded games: sample-game-1-platformer (space), sample-game-2-topdown (magic-forest), sample-game-3-arcade (pirates)
-      // Unauthenticated like must fail with 401
       const unauthLike = await app.inject({
         method: "POST",
-        url: "/api/catalog/sample-game-1-platformer/like",
+        url: "/api/catalog/sample-game-1-catPizza/like",
       });
       expect(unauthLike.statusCode).toBe(401);
 
-      // Play counter on draft must 404
       const draftId = insertDraftGame(
         app,
         playerA.user.id,
@@ -350,11 +340,10 @@ describe("seed, publish deep moderation, and Roblox catalog API (T4)", () => {
       });
       expect(playDraft.statusCode).toBe(404);
 
-      // Play counter increments on published game
       for (let i = 0; i < 3; i += 1) {
         const playRes = await app.inject({
           method: "POST",
-          url: "/api/catalog/sample-game-2-topdown/play",
+          url: "/api/catalog/sample-game-2-dino/play",
         });
         expect(playRes.statusCode).toBe(200);
         expect(PlayCounterResponseSchema.parse(playRes.json()).playsCount).toBe(
@@ -362,10 +351,9 @@ describe("seed, publish deep moderation, and Roblox catalog API (T4)", () => {
         );
       }
 
-      // Honest 1-like-per-user toggle across two players
       const likeA1 = await app.inject({
         method: "POST",
-        url: "/api/catalog/sample-game-3-arcade/like",
+        url: "/api/catalog/sample-game-3-tower/like",
         headers: { authorization: `Bearer ${playerA.token}` },
       });
       expect(likeA1.statusCode).toBe(200);
@@ -376,7 +364,7 @@ describe("seed, publish deep moderation, and Roblox catalog API (T4)", () => {
 
       const likeB1 = await app.inject({
         method: "POST",
-        url: "/api/catalog/sample-game-3-arcade/like",
+        url: "/api/catalog/sample-game-3-tower/like",
         headers: { authorization: `Bearer ${playerB.token}` },
       });
       expect(LikeToggleResponseSchema.parse(likeB1.json())).toEqual({
@@ -384,10 +372,9 @@ describe("seed, publish deep moderation, and Roblox catalog API (T4)", () => {
         likedByMe: true,
       });
 
-      // PlayerA toggles off
       const likeA2 = await app.inject({
         method: "POST",
-        url: "/api/catalog/sample-game-3-arcade/like",
+        url: "/api/catalog/sample-game-3-tower/like",
         headers: { authorization: `Bearer ${playerA.token}` },
       });
       expect(LikeToggleResponseSchema.parse(likeA2.json())).toEqual({
@@ -395,22 +382,20 @@ describe("seed, publish deep moderation, and Roblox catalog API (T4)", () => {
         likedByMe: false,
       });
 
-      // Verify sort=popular (topdown has 3 plays)
       const popularRes = await app.inject({
         method: "GET",
         url: "/api/catalog?sort=popular",
       });
       const popular = CatalogResponseSchema.parse(popularRes.json());
-      expect(popular.items[0].id).toBe("sample-game-2-topdown");
+      expect(popular.items[0].id).toBe("sample-game-2-dino");
 
-      // Verify sort=top_rated (arcade has 1 like) + likedByMe for playerB vs playerA
       const topRatedB = await app.inject({
         method: "GET",
         url: "/api/catalog?sort=top_rated",
         headers: { authorization: `Bearer ${playerB.token}` },
       });
       const topB = CatalogResponseSchema.parse(topRatedB.json());
-      expect(topB.items[0].id).toBe("sample-game-3-arcade");
+      expect(topB.items[0].id).toBe("sample-game-3-tower");
       expect(topB.items[0].likedByMe).toBe(true);
 
       const topRatedA = await app.inject({
@@ -422,30 +407,28 @@ describe("seed, publish deep moderation, and Roblox catalog API (T4)", () => {
         CatalogResponseSchema.parse(topRatedA.json()).items[0].likedByMe
       ).toBe(false);
 
-      // Filter by theme & Unicode case-insensitive search q
       const themeRes = await app.inject({
         method: "GET",
         url: "/api/catalog?theme=pirates",
       });
       const themeCatalog = CatalogResponseSchema.parse(themeRes.json());
       expect(themeCatalog.total).toBe(1);
-      expect(themeCatalog.items[0].id).toBe("sample-game-3-arcade");
+      expect(themeCatalog.items[0].id).toBe("sample-game-4-castle");
 
       const searchRes = await app.inject({
         method: "GET",
-        url: `/api/catalog?q=${encodeURIComponent("ЛЕСНЫХ")}`,
+        url: `/api/catalog?q=${encodeURIComponent("ДИНО")}`,
       });
       const searchCatalog = CatalogResponseSchema.parse(searchRes.json());
       expect(searchCatalog.total).toBe(1);
-      expect(searchCatalog.items[0].id).toBe("sample-game-2-topdown");
+      expect(searchCatalog.items[0].id).toBe("sample-game-2-dino");
 
-      // Pagination limit & offset preserve accurate total
       const pageRes = await app.inject({
         method: "GET",
         url: "/api/catalog?sort=newest&limit=2&offset=1",
       });
       const pageCatalog = CatalogResponseSchema.parse(pageRes.json());
-      expect(pageCatalog.total).toBe(3);
+      expect(pageCatalog.total).toBe(4);
       expect(pageCatalog.items).toHaveLength(2);
     } finally {
       await app.close();

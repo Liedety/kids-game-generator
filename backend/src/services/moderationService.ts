@@ -1,7 +1,11 @@
 import fs from "node:fs";
 import path from "node:path";
-import type { ModerationViolation } from "@kids-game/shared";
+import type { GameDefinition, ModerationViolation } from "@kids-game/shared";
 import { REPO_ROOT } from "../config.js";
+import {
+  extractModerationStringsFromHtml,
+  validateHtmlCodeSecurity,
+} from "./htmlGameValidator.js";
 
 export interface BannedWordsConfig {
   version?: number;
@@ -21,6 +25,7 @@ export interface ModerationService {
     fields: Record<string, string | undefined | null>
   ): ModerationResult;
   deepModerateJson(value: unknown, rootPath?: string): ModerationResult;
+  moderateHtmlGame(definition: GameDefinition): ModerationResult;
 }
 
 const DEFAULT_BANNED_WORDS_PATH = path.join(
@@ -381,12 +386,48 @@ export function createModerationService(
     };
   }
 
-  function deepModerateJson(value: unknown, rootPath = ""): ModerationResult {
+  function moderateHtmlCode(
+    htmlCode: string,
+    field = "htmlCode"
+  ): ModerationViolation[] {
+    const violations: ModerationViolation[] = [...validateHtmlCodeSecurity(htmlCode)];
+    const seen = new Set<string>(
+      violations.map((v) => `${v.type}:${v.field}:${v.reason}`)
+    );
+
+    const candidates = extractModerationStringsFromHtml(htmlCode);
+    for (const candidate of candidates) {
+      const res = moderateText(candidate, field);
+      for (const v of res.violations) {
+        const key = `${v.type}:${v.field}:${v.reason}`;
+        if (!seen.has(key)) {
+          seen.add(key);
+          violations.push(v);
+        }
+      }
+    }
+
+    return violations;
+  }
+
+  function deepModerateJson(
+    value: unknown,
+    rootPath = "",
+    keyName = ""
+  ): ModerationResult {
     const violations: ModerationViolation[] = [];
     const visited = new WeakSet<object>();
 
-    const walk = (node: unknown, currentPath: string): void => {
+    const walk = (
+      node: unknown,
+      currentPath: string,
+      currentKey: string
+    ): void => {
       if (typeof node === "string") {
+        if (currentKey === "htmlCode") {
+          violations.push(...moderateHtmlCode(node, currentPath || "htmlCode"));
+          return;
+        }
         const trimmed = node.trim();
         if (
           trimmed.length === 0 ||
@@ -407,7 +448,7 @@ export function createModerationService(
         visited.add(node);
         for (let i = 0; i < node.length; i += 1) {
           const nextPath = currentPath ? `${currentPath}[${i}]` : `[${i}]`;
-          walk(node[i], nextPath);
+          walk(node[i], nextPath, "");
         }
         return;
       }
@@ -419,12 +460,29 @@ export function createModerationService(
         visited.add(node);
         for (const [key, child] of Object.entries(node)) {
           const nextPath = currentPath ? `${currentPath}.${key}` : key;
-          walk(child, nextPath);
+          walk(child, nextPath, key);
         }
       }
     };
 
-    walk(value, rootPath);
+    walk(value, rootPath, keyName);
+
+    return {
+      ok: violations.length === 0,
+      violations,
+    };
+  }
+
+  function moderateHtmlGame(definition: GameDefinition): ModerationResult {
+    const violations: ModerationViolation[] = [];
+    const fieldRes = moderateFields({
+      title: definition.title,
+      summary: definition.summary,
+      genre: definition.genre,
+      controlsHint: definition.controlsHint,
+    });
+    violations.push(...fieldRes.violations);
+    violations.push(...moderateHtmlCode(definition.htmlCode, "htmlCode"));
 
     return {
       ok: violations.length === 0,
@@ -437,6 +495,7 @@ export function createModerationService(
     moderateText,
     moderateFields,
     deepModerateJson,
+    moderateHtmlGame,
   };
 }
 
@@ -464,4 +523,10 @@ export function deepModerateJson(
   rootPath = ""
 ): ModerationResult {
   return getDefaultService().deepModerateJson(value, rootPath);
+}
+
+export function moderateHtmlGame(
+  definition: GameDefinition
+): ModerationResult {
+  return getDefaultService().moderateHtmlGame(definition);
 }

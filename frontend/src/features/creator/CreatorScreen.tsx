@@ -1,479 +1,407 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
-import type { ThemeConfig, VoiceParseIdeaResponse } from "@kids-game/shared";
 import {
-  AlertCircle,
-  Flag,
-  LogIn,
-  Mic,
-  RefreshCw,
-  Sparkles,
-  Square,
-  UserCheck,
-  Wand2,
-} from "lucide-react";
+  useCallback,
+  useEffect,
+  useState,
+  type FormEvent,
+} from "react";
+import type { CoverArtId, VoiceParseIdeaResponse } from "@kids-game/shared";
+import { AlertCircle, ArrowRight, Mic, RefreshCw, Square } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { ApiClientError, apiClient } from "../../api/client.ts";
-import { ScratchBlock } from "../../components/ScratchBlock.tsx";
-import { SpriteThumb } from "../../components/SpriteThumb.tsx";
 import { TactileButton } from "../../components/TactileButton.tsx";
-import { ThemeIcon } from "../../components/ThemeIcon.tsx";
 import { useVoiceRecorder } from "../../hooks/useVoiceRecorder.ts";
 import { useAuth } from "../auth/AuthContext.tsx";
+
+const PENDING_IDEA_KEY = "kg_pending_creator_idea";
+
+interface StarterIdea {
+  id: CoverArtId;
+  title: string;
+  artSrc: string;
+  bg: string;
+  fg: string;
+  tiltClass: string;
+  prompt: string;
+}
+
+const STARTER_IDEAS: StarterIdea[] = [
+  {
+    id: "catPizza",
+    title: "Кот и пицца",
+    artSrc: "/art/catPizza.webp",
+    bg: "#F2C960",
+    fg: "#2B2110",
+    tiltClass: "clay-starter-card--tilt-left",
+    prompt: "Весёлая игра где рыжий кот бегает и ловит падающие кусочки пиццы и уворачивается от брокколи",
+  },
+  {
+    id: "dino",
+    title: "Дино-скейт",
+    artSrc: "/art/dino.webp",
+    bg: "#43BB8B",
+    fg: "#0F261D",
+    tiltClass: "clay-starter-card--tilt-right",
+    prompt: "Раннер где зелёный динозавр едет на скейте, прыгает через конусы и собирает звёзды",
+  },
+  {
+    id: "tower",
+    title: "Башня блоков",
+    artSrc: "/art/tower.webp",
+    bg: "#50B7F9",
+    fg: "#0E2233",
+    tiltClass: "clay-starter-card--tilt-right",
+    prompt: "Игра где нужно сбрасывать качающиеся цветные блоки и строить высокую башню до облаков",
+  },
+  {
+    id: "castle",
+    title: "Снежки в замке",
+    artSrc: "/art/castle.webp",
+    bg: "#F18D4F",
+    fg: "#2D180A",
+    tiltClass: "clay-starter-card--tilt-left",
+    prompt: "Защита уютного замка: кидай снежки по весёлым снеговикам, которые идут к воротам",
+  },
+];
 
 export function CreatorScreen() {
   const { user } = useAuth();
   const navigate = useNavigate();
 
-  const [themes, setThemes] = useState<ThemeConfig[]>([]);
-  const [themesLoading, setThemesLoading] = useState(true);
-  const [themesError, setThemesError] = useState<string | null>(null);
-
-  const [selectedThemeId, setSelectedThemeId] = useState<string>("");
-  const [customTheme, setCustomTheme] = useState<string>("");
-  const [hero, setHero] = useState<string>("");
-  const [goal, setGoal] = useState<string>("");
-  const [freeIdea, setFreeIdea] = useState<string>("");
-  const [voiceTranscript, setVoiceTranscript] = useState<string | null>(null);
+  const [idea, setIdea] = useState<string>(() => {
+    try {
+      const saved = sessionStorage.getItem(PENDING_IDEA_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved) as { idea?: string };
+        return parsed.idea ?? "";
+      }
+    } catch {
+      // Ignore storage errors
+    }
+    return "";
+  });
+  const [selectedCover, setSelectedCover] = useState<CoverArtId | undefined>(() => {
+    try {
+      const saved = sessionStorage.getItem(PENDING_IDEA_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved) as { coverArt?: CoverArtId };
+        return parsed.coverArt;
+      }
+    } catch {
+      // Ignore storage errors
+    }
+    return undefined;
+  });
 
   const [generating, setGenerating] = useState(false);
-  const [generateError, setGenerateError] = useState<{
+  const [error, setError] = useState<{
     message: string;
     retryable: boolean;
     violations?: string[];
   } | null>(null);
 
-  const loadThemes = useCallback(async () => {
-    setThemesLoading(true);
-    setThemesError(null);
-    try {
-      const res = await apiClient.getThemes();
-      setThemes(res.themes);
-      if (res.themes.length > 0) {
-        setSelectedThemeId((prev) => prev || res.themes[0].id);
-      }
-    } catch (err) {
-      setThemesError(
-        err instanceof ApiClientError
-          ? err.message
-          : "Не удалось загрузить темы миров."
-      );
-    } finally {
-      setThemesLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    void loadThemes();
-  }, [loadThemes]);
-
-  const activeTheme = useMemo(
-    () => themes.find((t) => t.id === selectedThemeId) ?? themes[0] ?? null,
-    [themes, selectedThemeId]
-  );
-
   const handleVoiceParsed = useCallback((parsed: VoiceParseIdeaResponse) => {
-    setVoiceTranscript(parsed.transcript);
-    if (parsed.themeId) {
-      setSelectedThemeId(parsed.themeId);
-      setCustomTheme("");
-    } else if (parsed.customTheme) {
-      setSelectedThemeId("");
-      setCustomTheme(parsed.customTheme);
-    }
-    if (parsed.hero) {
-      setHero(parsed.hero);
-    }
-    if (parsed.goal) {
-      setGoal(parsed.goal);
-    }
-    if (parsed.rawIdea) {
-      setFreeIdea(parsed.rawIdea);
-    }
+    const text = parsed.rawIdea || parsed.transcript;
+    setIdea(text);
+    setSelectedCover(undefined);
+    setError(null);
   }, []);
 
   const voice = useVoiceRecorder({
-    themes,
+    themes: [],
     onParsed: handleVoiceParsed,
   });
 
-  const handleGenerate = async (e?: FormEvent) => {
-    if (e) e.preventDefault();
-
-    if (!user) {
-      navigate("/auth", { state: { from: "/create" } });
-      return;
-    }
-
-    const payload = {
-      themeId: selectedThemeId || undefined,
-      customTheme: customTheme.trim() || undefined,
-      hero: hero.trim() || undefined,
-      goal: goal.trim() || undefined,
-      freeIdea: freeIdea.trim() || undefined,
-    };
-
-    if (!payload.themeId && !payload.customTheme && !payload.goal && !payload.freeIdea) {
-      setGenerateError({
-        message: "Выбери мир, цель или опиши свою идею перед созданием игры.",
-        retryable: false,
-      });
-      return;
-    }
-
-    setGenerating(true);
-    setGenerateError(null);
-    try {
-      const res = await apiClient.generateGame(payload);
-      navigate(`/editor/${res.game.id}`, { state: { game: res.game } });
-    } catch (err) {
-      if (err instanceof ApiClientError) {
-        setGenerateError({
-          message: err.message,
-          retryable: err.retryable,
-          violations: err.violations?.map((v) => v.reason),
+  const launchGeneration = useCallback(
+    async (textValue: string, coverArt?: CoverArtId) => {
+      const cleaned = textValue.trim();
+      if (cleaned.length < 3) {
+        setError({
+          message: "Расскажи голосом, напиши идею или нажми на любую карточку ниже!",
+          retryable: false,
         });
-      } else {
-        setGenerateError({
-          message: "ИИ-мастерская не ответила. Нажми «Повторить» — идея сохранена.",
-          retryable: true,
-        });
+        return;
       }
-    } finally {
-      setGenerating(false);
+
+      if (!user) {
+        try {
+          sessionStorage.setItem(
+            PENDING_IDEA_KEY,
+            JSON.stringify({ idea: cleaned, coverArt })
+          );
+        } catch {
+          // Ignore storage errors
+        }
+        navigate("/auth", { state: { from: "/create" } });
+        return;
+      }
+
+      setGenerating(true);
+      setError(null);
+      try {
+        const res = await apiClient.generateGame({
+          freeIdea: cleaned,
+          coverArt,
+        });
+        try {
+          sessionStorage.removeItem(PENDING_IDEA_KEY);
+        } catch {
+          // Ignore storage errors
+        }
+        navigate(`/editor/${res.game.id}`, { state: { game: res.game } });
+      } catch (err) {
+        if (err instanceof ApiClientError) {
+          setError({
+            message: err.message,
+            retryable: err.retryable,
+            violations: err.violations?.map((v) => v.reason),
+          });
+        } else {
+          setError({
+            message: "Не получилось собрать игру сейчас. Нажми «Повторить»!",
+            retryable: true,
+          });
+        }
+      } finally {
+        setGenerating(false);
+      }
+    },
+    [navigate, user]
+  );
+
+  // Clean up restored pending draft only when user edits or submits
+  useEffect(() => {
+    if (user && idea) {
+      try {
+        sessionStorage.removeItem(PENDING_IDEA_KEY);
+      } catch {
+        // Ignore storage errors
+      }
+    }
+  }, [user, idea]);
+
+  const handleSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    if (generating) return;
+    void launchGeneration(idea, selectedCover);
+  };
+
+  const handleStarterPick = (starter: StarterIdea) => {
+    if (generating) return;
+    setIdea(starter.prompt);
+    setSelectedCover(starter.id);
+    void launchGeneration(starter.prompt, starter.id);
+  };
+
+  const handleMicToggle = () => {
+    if (generating) return;
+    if (voice.status === "recording") {
+      voice.stopRecording();
+    } else {
+      void voice.startRecording();
     }
   };
 
+  const isListening = voice.status === "recording";
+  const isVoiceBusy = voice.status === "processing";
+
+  let mascotSpeech = "Скажи голосом любую игру или выбери карточку!";
+  if (generating) {
+    mascotSpeech = "Леплю уровни, рисую героев и настраиваю звуки...";
+  } else if (isListening) {
+    mascotSpeech = "Слушаю! Расскажи, какая будет игра...";
+  } else if (isVoiceBusy) {
+    mascotSpeech = "Распознаю твою идею...";
+  } else if (error) {
+    mascotSpeech = error.message;
+  } else if (voice.error) {
+    mascotSpeech = voice.error;
+  }
+
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
-      {!user && (
+    <div className="clay-creator">
+      {/* Mascot + Speech Bubble Row */}
+      <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
         <div
-          className="kg-alert kg-alert--info"
+          className="clay-pillow"
           style={{
-            display: "flex",
-            flexWrap: "wrap",
-            alignItems: "center",
-            justifyContent: "space-between",
-            gap: "10px",
+            width: "64px",
+            height: "64px",
+            borderRadius: "999px",
+            overflow: "hidden",
+            flexShrink: 0,
+            border: "2px solid rgba(255, 255, 255, 0.28)",
+            transform: isListening || generating ? "scale(1.06)" : "scale(1)",
+            transition: "transform 180ms ease",
           }}
         >
-          <span style={{ fontWeight: 700 }}>
-            Чтобы сохранить и запустить созданную игру, войди по никнейму.
+          <img
+            src="/art/mascot.webp"
+            alt="Помощник ИгроДела"
+            style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
+          />
+        </div>
+
+        <div
+          className="clay-pillow"
+          style={{
+            flex: 1,
+            backgroundColor: error || voice.error ? "rgba(255, 94, 126, 0.2)" : "var(--clay-card)",
+            border: error || voice.error ? "1px solid rgba(255, 94, 126, 0.5)" : "1px solid var(--clay-border)",
+            borderRadius: "20px",
+            padding: "11px 14px",
+            fontSize: "13.5px",
+            fontWeight: 800,
+            lineHeight: 1.35,
+            color: "var(--clay-text)",
+          }}
+        >
+          {mascotSpeech}
+        </div>
+      </div>
+
+      {/* Giant Squishy Clay Mic Pill */}
+      <div style={{ display: "flex", justifyContent: "center" }}>
+        <button
+          type="button"
+          onClick={handleMicToggle}
+          disabled={generating || isVoiceBusy}
+          className="clay-btn clay-btn--lg"
+          style={{
+            backgroundColor: isListening ? "var(--clay-mint)" : "var(--clay-coral)",
+            color: isListening ? "var(--clay-mint-fg)" : "var(--clay-coral-fg)",
+            padding: "14px 28px",
+            borderRadius: "28px",
+            minHeight: "54px",
+            fontSize: "16px",
+          }}
+        >
+          {isListening ? <Square size={18} fill="currentColor" /> : <Mic size={20} />}
+          <span>
+            {isListening
+              ? "Готово!"
+              : isVoiceBusy
+                ? "Распознаю..."
+                : "Нажми и расскажи"}
           </span>
-          <TactileButton
-            variant="blue"
-            size="sm"
-            onClick={() => navigate("/auth", { state: { from: "/create" } })}
-          >
-            <LogIn size={16} />
-            <span>Войти в 1 клик</span>
-          </TactileButton>
-        </div>
-      )}
+        </button>
+      </div>
 
-      {/* Voice Idea Bar */}
-      <section
-        className="kg-card"
-        style={{
-          display: "flex",
-          flexDirection: "column",
-          gap: "10px",
-          backgroundColor: "#FFFBEB",
-          borderColor: "#FFAB19",
-        }}
-      >
+      {/* Detailed Violations / Retry Alert if Needed */}
+      {error && (error.retryable || (error.violations && error.violations.length > 0)) && (
         <div
-          style={{
-            display: "flex",
-            flexWrap: "wrap",
-            alignItems: "center",
-            justifyContent: "space-between",
-            gap: "10px",
-          }}
+          className="clay-alert clay-alert--error"
+          style={{ display: "flex", flexDirection: "column", gap: "8px" }}
         >
-          <div>
-            <div style={{ fontWeight: 800, fontSize: "16px" }}>
-              Расскажи идею голосом
-            </div>
-            <div style={{ fontSize: "13px", color: "#64748B" }}>
-              Например: «Робот в космосе собирает кристаллы и летит к ракете»
-            </div>
+          <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+            <AlertCircle size={16} color="var(--clay-coral)" />
+            <span>Попробуем ещё раз?</span>
           </div>
-
-          {voice.status === "recording" ? (
-            <TactileButton variant="coral" onClick={voice.stopRecording}>
-              <Square size={17} />
-              <span>Остановить запись</span>
-            </TactileButton>
-          ) : (
-            <TactileButton
-              variant="amber"
-              loading={voice.status === "processing"}
-              onClick={() => void voice.startRecording()}
-            >
-              <Mic size={18} />
-              <span>
-                {voice.status === "processing" ? "Распознаём..." : "Надиктовать идею"}
-              </span>
-            </TactileButton>
+          {error.violations && error.violations.length > 0 && (
+            <ul style={{ margin: 0, paddingLeft: "18px", fontSize: "12.5px" }}>
+              {error.violations.map((reason, idx) => (
+                <li key={idx}>{reason}</li>
+              ))}
+            </ul>
           )}
-        </div>
-
-        {voice.modeLabel && voice.status !== "idle" && (
-          <div style={{ fontSize: "12px", fontWeight: 700, color: "#D68800" }}>
-            {voice.modeLabel}
-          </div>
-        )}
-
-        {voiceTranscript && (
-          <div className="kg-alert kg-alert--success">
-            <strong>Распознано:</strong> {voiceTranscript}
-          </div>
-        )}
-
-        {voice.error && <div className="kg-alert kg-alert--error">{voice.error}</div>}
-      </section>
-
-      <form
-        onSubmit={handleGenerate}
-        style={{ display: "flex", flexDirection: "column", gap: "14px" }}
-      >
-        {/* Step 1: World / Theme */}
-        <ScratchBlock
-          step={1}
-          tone="blue"
-          title="Мир и атмосфера"
-          subtitle="Выбери готовую тему или придумай свой мир"
-          icon={<Sparkles size={19} />}
-        >
-          {themesLoading && (
-            <div style={{ fontSize: "14px", color: "#64748B" }}>Загружаем темы...</div>
-          )}
-
-          {themesError && (
-            <div className="kg-alert kg-alert--error" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "10px" }}>
-              <span>{themesError}</span>
-              <TactileButton variant="neutral" size="sm" onClick={() => void loadThemes()}>
+          {error.retryable && (
+            <div>
+              <TactileButton
+                variant="coral"
+                size="sm"
+                loading={generating}
+                onClick={() => void launchGeneration(idea, selectedCover)}
+              >
                 <RefreshCw size={14} />
-                <span>Обновить</span>
+                <span>Повторить</span>
               </TactileButton>
             </div>
           )}
+        </div>
+      )}
 
-          {themes.length > 0 && (
-            <div
-              style={{
-                display: "grid",
-                gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))",
-                gap: "8px",
-              }}
-            >
-              {themes.map((theme) => {
-                const active = selectedThemeId === theme.id && !customTheme.trim();
-                return (
-                  <button
-                    key={theme.id}
-                    type="button"
-                    className={`kg-chip ${active ? "kg-chip--active" : ""}`}
-                    onClick={() => {
-                      setSelectedThemeId(theme.id);
-                      setCustomTheme("");
-                    }}
-                    style={{
-                      flexDirection: "column",
-                      alignItems: "flex-start",
-                      gap: "4px",
-                      padding: "10px 12px",
-                    }}
-                  >
-                    <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                      <ThemeIcon iconName={theme.icon} size={18} color={theme.accentColor} />
-                      <span>{theme.title}</span>
-                    </div>
-                    <span style={{ fontSize: "12px", fontWeight: 500, color: "#64748B" }}>
-                      {theme.description}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          )}
-
-          <div>
-            <label
-              htmlFor="custom-theme-input"
-              style={{ display: "block", fontSize: "13px", fontWeight: 700, marginBottom: "6px" }}
-            >
-              Или свой мир:
-            </label>
-            <input
-              id="custom-theme-input"
-              type="text"
-              className="kg-input"
-              placeholder="Например: Подводный город из лего"
-              maxLength={80}
-              value={customTheme}
-              onChange={(e) => {
-                setCustomTheme(e.target.value);
-                if (e.target.value.trim()) {
-                  setSelectedThemeId("");
-                }
-              }}
-            />
-          </div>
-        </ScratchBlock>
-
-        {/* Step 2: Hero */}
-        <ScratchBlock
-          step={2}
-          tone="amber"
-          title="Главный герой"
-          subtitle="Выбери персонажа или напиши своего"
-          icon={<UserCheck size={19} />}
-        >
-          {activeTheme && (
-            <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
-              {activeTheme.suggestedHeroes.map((item) => {
-                const active = hero.trim() === item.name;
-                return (
-                  <button
-                    key={item.name}
-                    type="button"
-                    className={`kg-chip ${active ? "kg-chip--amber-active" : ""}`}
-                    onClick={() => setHero(item.name)}
-                  >
-                    <SpriteThumb spriteId={item.sprite} color={item.color} size={32} />
-                    <span>{item.name}</span>
-                  </button>
-                );
-              })}
-            </div>
-          )}
-
-          <div>
-            <label
-              htmlFor="hero-input"
-              style={{ display: "block", fontSize: "13px", fontWeight: 700, marginBottom: "6px" }}
-            >
-              Имя или вид героя:
-            </label>
-            <input
-              id="hero-input"
-              type="text"
-              className="kg-input"
-              placeholder="Например: Храбрый Робот Бип"
-              maxLength={60}
-              value={hero}
-              onChange={(e) => setHero(e.target.value)}
-            />
-          </div>
-        </ScratchBlock>
-
-        {/* Step 3: Goal & Idea */}
-        <ScratchBlock
-          step={3}
-          tone="emerald"
-          title="Цель и своя идея"
-          subtitle="ИИ сам выберет лучший 2D-режим и построит уровни"
-          icon={<Flag size={19} />}
-        >
-          {activeTheme && (
-            <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
-              {activeTheme.suggestedGoals.map((presetGoal) => {
-                const active = goal.trim() === presetGoal;
-                return (
-                  <button
-                    key={presetGoal}
-                    type="button"
-                    className={`kg-chip ${active ? "kg-chip--emerald-active" : ""}`}
-                    onClick={() => setGoal(presetGoal)}
-                  >
-                    <span>{presetGoal}</span>
-                  </button>
-                );
-              })}
-            </div>
-          )}
-
-          <div>
-            <label
-              htmlFor="goal-input"
-              style={{ display: "block", fontSize: "13px", fontWeight: 700, marginBottom: "6px" }}
-            >
-              Цель игры:
-            </label>
-            <input
-              id="goal-input"
-              type="text"
-              className="kg-input"
-              placeholder="Что нужно сделать для победы?"
-              maxLength={180}
-              value={goal}
-              onChange={(e) => setGoal(e.target.value)}
-            />
-          </div>
-
-          <div>
-            <label
-              htmlFor="free-idea-input"
-              style={{ display: "block", fontSize: "13px", fontWeight: 700, marginBottom: "6px" }}
-            >
-              Свои пожелания (необязательно):
-            </label>
-            <textarea
-              id="free-idea-input"
-              className="kg-textarea"
-              rows={3}
-              maxLength={320}
-              placeholder="Например: добавь пружины, призраков и быстрый второй уровень"
-              value={freeIdea}
-              onChange={(e) => setFreeIdea(e.target.value)}
-            />
-          </div>
-        </ScratchBlock>
-
-        {/* Generation error with Retry */}
-        {generateError && (
-          <div
-            className="kg-alert kg-alert--error"
-            style={{ display: "flex", flexDirection: "column", gap: "10px" }}
+      {/* 2x2 Tilted 3D Clay Starter Cards */}
+      <div className="clay-starter-grid">
+        {STARTER_IDEAS.map((starter) => (
+          <button
+            key={starter.id}
+            type="button"
+            disabled={generating}
+            onClick={() => handleStarterPick(starter)}
+            className={`clay-starter-card ${starter.tiltClass}`}
+            style={{ backgroundColor: starter.bg }}
           >
-            <div style={{ display: "flex", alignItems: "center", gap: "8px", fontWeight: 700 }}>
-              <AlertCircle size={18} color="#BE3030" />
-              <span>{generateError.message}</span>
-            </div>
-            {generateError.violations && generateError.violations.length > 0 && (
-              <ul style={{ margin: 0, paddingLeft: "18px", fontSize: "13px" }}>
-                {generateError.violations.map((reason, idx) => (
-                  <li key={idx}>{reason}</li>
-                ))}
-              </ul>
-            )}
-            {generateError.retryable && (
-              <div>
-                <TactileButton
-                  variant="coral"
-                  size="sm"
-                  loading={generating}
-                  onClick={() => void handleGenerate()}
-                >
-                  <RefreshCw size={15} />
-                  <span>Повторить</span>
-                </TactileButton>
-              </div>
-            )}
-          </div>
-        )}
+            <img
+              src={starter.artSrc}
+              alt={starter.title}
+              style={{
+                width: "92px",
+                height: "92px",
+                objectFit: "contain",
+                borderRadius: "16px",
+                display: "block",
+              }}
+            />
+            <span
+              style={{
+                marginTop: "6px",
+                fontWeight: 900,
+                fontSize: "13.5px",
+                color: starter.fg,
+                lineHeight: 1.2,
+              }}
+            >
+              {starter.title}
+            </span>
+          </button>
+        ))}
+      </div>
 
-        <TactileButton
+      {/* Single Recessed Prompt Well + Mint Circle Send Arrow */}
+      <form
+        onSubmit={handleSubmit}
+        style={{ display: "flex", alignItems: "center", gap: "10px" }}
+      >
+        <input
+          type="text"
+          className="clay-input"
+          placeholder="Напиши свою игру..."
+          maxLength={320}
+          disabled={generating}
+          value={idea}
+          onChange={(e) => {
+            setIdea(e.target.value);
+            if (selectedCover) setSelectedCover(undefined);
+            if (error) setError(null);
+          }}
+          aria-label="Опиши свою игру"
+          style={{ flex: 1, minHeight: "46px", borderRadius: "22px" }}
+        />
+
+        <button
           type="submit"
-          variant="emerald"
-          size="lg"
-          fullWidth
-          loading={generating}
+          disabled={generating}
+          aria-label="Создать игру"
+          className="clay-pillow"
+          style={{
+            width: "46px",
+            height: "46px",
+            borderRadius: "999px",
+            border: "none",
+            backgroundColor: "var(--clay-mint)",
+            color: "var(--clay-mint-fg)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            flexShrink: 0,
+            cursor: generating ? "wait" : "pointer",
+          }}
         >
-          <Wand2 size={20} />
-          <span>{generating ? "Собираем уровни и спрайты..." : "Создать игру"}</span>
-        </TactileButton>
+          {generating ? (
+            <RefreshCw size={18} />
+          ) : (
+            <ArrowRight size={20} strokeWidth={2.6} />
+          )}
+        </button>
       </form>
     </div>
   );

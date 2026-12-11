@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { ArrowRight, KeyRound, QrCode, Sparkles, UserCheck } from "lucide-react";
+import { ArrowRight, Dices, KeyRound, QrCode, UserCheck } from "lucide-react";
 import { useLocation, useNavigate } from "react-router-dom";
 import {
   ApiClientError,
@@ -126,21 +126,21 @@ export function AuthScreen() {
   };
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: "16px", maxWidth: "520px", margin: "0 auto" }}>
       {user && (
-        <div className="kg-alert kg-alert--success" style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
-          <div style={{ display: "flex", alignItems: "center", gap: "8px", fontWeight: 700 }}>
-            <UserCheck size={18} color="#268C48" />
-            <span>Ты уже вошёл как {user.nickname}</span>
+        <div className="clay-alert clay-alert--success" style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: "8px", fontWeight: 800 }}>
+            <UserCheck size={17} color="var(--clay-mint)" />
+            <span>Ты вошёл как {user.nickname}</span>
           </div>
           <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
             <TactileButton
-              variant="emerald"
+              variant="mint"
               size="sm"
               onClick={() => navigate("/create")}
             >
               <span>К созданию игр</span>
-              <ArrowRight size={16} />
+              <ArrowRight size={15} />
             </TactileButton>
             <TactileButton variant="neutral" size="sm" onClick={logout}>
               <span>Сменить игрока</span>
@@ -149,12 +149,11 @@ export function AuthScreen() {
         </div>
       )}
 
-      {/* 1-Step Nickname Card */}
-      <section className="kg-card" style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
+      <section className="clay-card" style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
         <div>
-          <h1 style={{ margin: 0, fontSize: "22px" }}>Добро пожаловать!</h1>
-          <p style={{ margin: "6px 0 0", fontSize: "14px", color: "#64748B" }}>
-            Придумай игровой никнейм без почты и пароля. Не указывай имя, телефон или ссылки.
+          <h1 style={{ margin: 0, fontSize: "21px" }}>Вход по никнейму</h1>
+          <p style={{ margin: "6px 0 0", fontSize: "13.5px", color: "var(--clay-muted)", fontWeight: 700 }}>
+            Без почты и пароля. Не указывай имя, телефон или ссылки.
           </p>
         </div>
 
@@ -165,7 +164,7 @@ export function AuthScreen() {
           <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
             <input
               type="text"
-              className="kg-input"
+              className="clay-input"
               placeholder="Например: КосмоКот42"
               value={nickname}
               minLength={3}
@@ -175,20 +174,20 @@ export function AuthScreen() {
               aria-label="Игровой никнейм"
             />
             <TactileButton
-              variant="amber"
+              variant="butter"
               loading={suggestLoading}
               onClick={() => void handleSuggestNickname()}
             >
-              <Sparkles size={17} />
+              <Dices size={16} />
               <span>Придумать ник</span>
             </TactileButton>
           </div>
 
           {authError && (
-            <div className="kg-alert kg-alert--error" style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
-              <div style={{ fontWeight: 700 }}>{authError}</div>
+            <div className="clay-alert clay-alert--error" style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+              <div>{authError}</div>
               {violations.length > 0 && (
-                <ul style={{ margin: 0, paddingLeft: "18px", fontSize: "13px" }}>
+                <ul style={{ margin: 0, paddingLeft: "18px", fontSize: "12.5px" }}>
                   {violations.map((reason, idx) => (
                     <li key={idx}>{reason}</li>
                   ))}
@@ -196,15 +195,13 @@ export function AuthScreen() {
               )}
               {suggestedNicknames.length > 0 && (
                 <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
-                  <div style={{ fontSize: "13px", fontWeight: 700 }}>
-                    Выбери свободный ник:
-                  </div>
+                  <div style={{ fontSize: "12.5px" }}>Выбери свободный ник:</div>
                   <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
                     {suggestedNicknames.map((alt) => (
                       <button
                         key={alt}
                         type="button"
-                        className="kg-chip"
+                        className="clay-chip"
                         onClick={() => {
                           setNickname(alt);
                           void submitNickname(alt);
@@ -221,19 +218,18 @@ export function AuthScreen() {
 
           <TactileButton
             type="submit"
-            variant="blue"
+            variant="coral"
             size="lg"
             fullWidth
             loading={submitLoading}
           >
             <span>Начать создавать игры</span>
-            <ArrowRight size={18} />
+            <ArrowRight size={17} />
           </TactileButton>
         </form>
       </section>
 
-      {/* Transfer Code Card */}
-      <section className="kg-card" style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+      <section className="clay-card" style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
         <div
           style={{
             display: "flex",
@@ -242,16 +238,16 @@ export function AuthScreen() {
             gap: "10px",
           }}
         >
-          <div style={{ display: "flex", alignItems: "center", gap: "8px", fontWeight: 700 }}>
-            <QrCode size={20} color="#4C97FF" />
-            <span>Уже есть профиль на другом устройстве?</span>
+          <div style={{ display: "flex", alignItems: "center", gap: "8px", fontWeight: 800, fontSize: "14px" }}>
+            <QrCode size={18} color="var(--clay-sky)" />
+            <span>Перенести профиль по коду</span>
           </div>
           <TactileButton
             variant="neutral"
             size="sm"
             onClick={() => setShowTransferForm((prev) => !prev)}
           >
-            {showTransferForm ? "Скрыть" : "Войти по коду"}
+            {showTransferForm ? "Скрыть" : "Ввести код"}
           </TactileButton>
         </div>
 
@@ -260,13 +256,13 @@ export function AuthScreen() {
             onSubmit={handleRedeemTransfer}
             style={{ display: "flex", flexDirection: "column", gap: "10px" }}
           >
-            <p style={{ margin: 0, fontSize: "13px", color: "#64748B" }}>
-              Введи 5-минутный код переноса из раздела «Профиль» или отсканируй QR-код камерой.
+            <p style={{ margin: 0, fontSize: "12.5px", color: "var(--clay-muted)", fontWeight: 700 }}>
+              Введи 5-минутный код переноса из «Профиля» или отсканируй QR-код камерой.
             </p>
             <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
               <input
                 type="text"
-                className="kg-input"
+                className="clay-input clay-mono"
                 placeholder="Код переноса"
                 value={transferCode}
                 onChange={(e) => setTransferCode(e.target.value.toUpperCase())}
@@ -275,16 +271,16 @@ export function AuthScreen() {
               />
               <TactileButton
                 type="submit"
-                variant="emerald"
+                variant="mint"
                 loading={transferLoading}
               >
-                <KeyRound size={17} />
-                <span>Войти по коду</span>
+                <KeyRound size={15} />
+                <span>Войти</span>
               </TactileButton>
             </div>
 
             {transferError && (
-              <div className="kg-alert kg-alert--error">{transferError}</div>
+              <div className="clay-alert clay-alert--error">{transferError}</div>
             )}
           </form>
         )}

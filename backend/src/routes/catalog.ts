@@ -84,7 +84,7 @@ export const catalogRoutes: FastifyPluginAsync = async (app) => {
             u_lower(g.title) LIKE ? ESCAPE '\\'
             OR u_lower(g.summary) LIKE ? ESCAPE '\\'
             OR u_lower(u.nickname) LIKE ? ESCAPE '\\'
-            OR u_lower(COALESCE(json_extract(g.definition_json, '$.hero.name'), '')) LIKE ? ESCAPE '\\'
+            OR u_lower(COALESCE(json_extract(g.definition_json, '$.genre'), '')) LIKE ? ESCAPE '\\'
           )`
         );
         filterParams.push(pattern, pattern, pattern, pattern);

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
-import type { GameMode, GameRecord, ModerationViolation } from "@kids-game/shared";
+import type { GameRecord, ModerationViolation } from "@kids-game/shared";
 import {
   AlertCircle,
   Check,
@@ -7,13 +7,13 @@ import {
   Heart,
   LogIn,
   LogOut,
+  Mic,
   Play,
-  PlusSquare,
   QrCode,
   RefreshCw,
   Server,
   Share2,
-  Sparkles,
+  Sliders,
   User,
 } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
@@ -23,17 +23,11 @@ import {
   getApiBaseUrl,
   setApiBaseUrl,
 } from "../../api/client.ts";
-import { SpriteThumb } from "../../components/SpriteThumb.tsx";
+import { ClayCover } from "../../components/ClayCover.tsx";
 import { TactileButton } from "../../components/TactileButton.tsx";
 import { useAuth } from "../auth/AuthContext.tsx";
 import { TransferQrModal } from "../auth/TransferQrModal.tsx";
 import { shareGameLink } from "../catalog/shareLink.ts";
-
-const MODE_LABELS: Record<GameMode, string> = {
-  platformer: "Платформер",
-  topdown: "Бродилка",
-  arcade: "Аркада",
-};
 
 type MyGamesFilter = "all" | "draft" | "published";
 
@@ -125,7 +119,7 @@ export function ProfileScreen() {
         setPublishErrors((prev) => ({
           ...prev,
           [gameId]: {
-            message: "Не удалось опубликовать игру. Попробуй ещё раз.",
+            message: "Не удалось выложить игру. Попробуй ещё раз.",
           },
         }));
       }
@@ -161,7 +155,7 @@ export function ProfileScreen() {
     <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
       {!user ? (
         <section
-          className="kg-card"
+          className="clay-card"
           style={{
             display: "flex",
             flexDirection: "column",
@@ -171,23 +165,36 @@ export function ProfileScreen() {
           }}
         >
           <div style={{ display: "flex", justifyContent: "center" }}>
-            <User size={36} color="#4C97FF" />
+            <div
+              className="clay-pillow"
+              style={{
+                width: "60px",
+                height: "60px",
+                borderRadius: "999px",
+                backgroundColor: "var(--clay-coral)",
+                color: "var(--clay-coral-fg)",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+              }}
+            >
+              <User size={28} />
+            </div>
           </div>
           <h1 style={{ margin: 0, fontSize: "20px" }}>Профиль игрока</h1>
-          <p style={{ margin: 0, fontSize: "14px", color: "#64748B" }}>
-            Войди по никнейму или перенеси профиль с другого телефона по QR-коду.
+          <p style={{ margin: 0, fontSize: "13.5px", color: "var(--clay-muted)", fontWeight: 700 }}>
+            Придумай никнейм или перенеси профиль с другого телефона по QR-коду.
           </p>
-          <div style={{ display: "flex", justifyContent: "center", gap: "10px", flexWrap: "wrap" }}>
-            <TactileButton variant="blue" onClick={() => navigate("/auth")}>
-              <LogIn size={17} />
+          <div style={{ display: "flex", justifyContent: "center" }}>
+            <TactileButton variant="coral" onClick={() => navigate("/auth")}>
+              <LogIn size={15} />
               <span>Войти или создать ник</span>
             </TactileButton>
           </div>
         </section>
       ) : (
         <>
-          {/* Profile Summary Card */}
-          <section className="kg-card" style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+          <section className="clay-card" style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
             <div
               style={{
                 display: "flex",
@@ -199,33 +206,34 @@ export function ProfileScreen() {
             >
               <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
                 <div
+                  className="clay-pillow"
                   style={{
                     width: "48px",
                     height: "48px",
-                    borderRadius: "14px",
-                    backgroundColor: "#ECFDF3",
-                    border: "2px solid #38B764",
+                    borderRadius: "999px",
+                    backgroundColor: "var(--clay-mint)",
+                    color: "var(--clay-mint-fg)",
                     display: "flex",
                     alignItems: "center",
                     justifyContent: "center",
                   }}
                 >
-                  <User size={24} color="#268C48" />
+                  <User size={22} />
                 </div>
                 <div>
                   <h1 style={{ margin: 0, fontSize: "20px" }}>{user.nickname}</h1>
-                  <div style={{ display: "flex", gap: "6px", flexWrap: "wrap", marginTop: "4px" }}>
-                    <span className="kg-badge">Всего игр: {counts.all}</span>
-                    <span className="kg-badge">Опубликовано: {counts.published}</span>
-                    <span className="kg-badge">Черновики: {counts.draft}</span>
+                  <div style={{ display: "flex", gap: "6px", flexWrap: "wrap", marginTop: "6px" }}>
+                    <span className="clay-pill clay-pill--sm clay-mono">Игр: {counts.all}</span>
+                    <span className="clay-pill clay-pill--sm clay-mono">В ленте: {counts.published}</span>
+                    <span className="clay-pill clay-pill--sm clay-mono">Черновики: {counts.draft}</span>
                   </div>
                 </div>
               </div>
 
               <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
-                <TactileButton variant="blue" size="sm" onClick={() => setQrOpen(true)}>
-                  <QrCode size={16} />
-                  <span>Войти с другого устройства</span>
+                <TactileButton variant="sky" size="sm" onClick={() => setQrOpen(true)}>
+                  <QrCode size={14} />
+                  <span>QR-вход</span>
                 </TactileButton>
 
                 <TactileButton
@@ -236,15 +244,14 @@ export function ProfileScreen() {
                     navigate("/auth");
                   }}
                 >
-                  <LogOut size={16} />
-                  <span>Сменить игрока</span>
+                  <LogOut size={14} />
+                  <span>Выйти</span>
                 </TactileButton>
               </div>
             </div>
           </section>
 
-          {/* My Games Section */}
-          <section className="kg-card" style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+          <section className="clay-card" style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
             <div
               style={{
                 display: "flex",
@@ -256,32 +263,31 @@ export function ProfileScreen() {
             >
               <h2 style={{ margin: 0, fontSize: "18px" }}>Мои игры</h2>
               <div style={{ display: "flex", gap: "8px" }}>
-                <Link to="/create" className="kg-btn kg-btn--emerald kg-btn--sm">
-                  <PlusSquare size={15} />
+                <Link to="/create" className="clay-btn clay-btn--coral clay-btn--sm">
+                  <Mic size={14} />
                   <span>Создать</span>
                 </Link>
                 <TactileButton variant="neutral" size="sm" onClick={() => void loadMyGames()}>
-                  <RefreshCw size={14} />
+                  <RefreshCw size={13} />
                   <span>Обновить</span>
                 </TactileButton>
               </div>
             </div>
 
             {myGames.length > 0 && (
-              <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
+              <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
                 {(
                   [
                     { id: "all", label: `Все (${counts.all})` },
                     { id: "draft", label: `Черновики (${counts.draft})` },
-                    { id: "published", label: `Опубликованные (${counts.published})` },
+                    { id: "published", label: `В ленте (${counts.published})` },
                   ] as const
                 ).map((tab) => (
                   <button
                     key={tab.id}
                     type="button"
-                    className={`kg-chip ${filter === tab.id ? "kg-chip--active" : ""}`}
+                    className={`clay-chip ${filter === tab.id ? "clay-chip--active" : ""}`}
                     onClick={() => setFilter(tab.id)}
-                    style={{ padding: "6px 12px", fontSize: "13px" }}
                   >
                     {tab.label}
                   </button>
@@ -290,18 +296,21 @@ export function ProfileScreen() {
             )}
 
             {gamesLoading && (
-              <div style={{ fontSize: "14px", color: "#64748B" }}>Загружаем игры...</div>
+              <div style={{ fontSize: "13.5px", color: "var(--clay-muted)", fontWeight: 700 }}>
+                Загружаем игры...
+              </div>
             )}
 
             {gamesError && (
-              <div className="kg-alert kg-alert--error">{gamesError}</div>
+              <div className="clay-alert clay-alert--error">{gamesError}</div>
             )}
 
             {!gamesLoading && myGames.length === 0 && (
               <div
                 style={{
-                  fontSize: "14px",
-                  color: "#64748B",
+                  fontSize: "13.5px",
+                  color: "var(--clay-muted)",
+                  fontWeight: 700,
                   display: "flex",
                   flexDirection: "column",
                   gap: "10px",
@@ -309,8 +318,9 @@ export function ProfileScreen() {
               >
                 <span>У тебя пока нет созданных игр.</span>
                 <div>
-                  <Link to="/create" className="kg-btn kg-btn--emerald kg-btn--sm">
-                    Создать первую игру
+                  <Link to="/create" className="clay-btn clay-btn--coral clay-btn--sm">
+                    <Mic size={14} />
+                    <span>Создать первую игру</span>
                   </Link>
                 </div>
               </div>
@@ -322,100 +332,86 @@ export function ProfileScreen() {
                 return (
                   <article
                     key={item.id}
+                    className="clay-well"
                     style={{
-                      border: "2px solid #D8E1EC",
-                      borderRadius: "16px",
-                      padding: "14px",
-                      backgroundColor: "#FAFAF7",
+                      borderRadius: "20px",
+                      padding: "12px",
+                      backgroundColor: "var(--clay-bg)",
                       display: "flex",
                       flexDirection: "column",
                       gap: "10px",
                     }}
                   >
-                    <div
-                      style={{
-                        display: "flex",
-                        alignItems: "flex-start",
-                        gap: "12px",
-                        justifyContent: "space-between",
-                        flexWrap: "wrap",
-                      }}
-                    >
-                      <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
-                        <div
-                          style={{
-                            backgroundColor: item.definition.palette.sky,
-                            border: "2px solid #D8E1EC",
-                            borderRadius: "12px",
-                            padding: "4px",
-                          }}
-                        >
-                          <SpriteThumb
-                            spriteId={item.definition.hero.sprite}
-                            color={item.definition.hero.color}
-                            size={46}
-                          />
+                    <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
+                      <div
+                        className="clay-pillow"
+                        style={{
+                          backgroundColor: item.definition.accentColor,
+                          borderRadius: "16px",
+                          padding: "6px",
+                          flexShrink: 0,
+                        }}
+                      >
+                        <ClayCover
+                          coverArt={item.definition.coverArt}
+                          genre={item.definition.genre}
+                          accentColor={item.definition.accentColor}
+                          title={item.title}
+                          size={50}
+                        />
+                      </div>
+
+                      <div style={{ minWidth: 0, flex: 1 }}>
+                        <div style={{ fontWeight: 800, fontSize: "15.5px" }}>
+                          {item.title}
                         </div>
-                        <div>
-                          <div style={{ fontWeight: 800, fontSize: "16px" }}>
-                            {item.title}
-                          </div>
-                          <div style={{ fontSize: "13px", color: "#64748B", marginTop: "2px" }}>
-                            {item.summary}
-                          </div>
-                          <div style={{ display: "flex", gap: "6px", flexWrap: "wrap", marginTop: "6px" }}>
-                            <span className="kg-badge">v{item.version}</span>
-                            <span className="kg-badge">{MODE_LABELS[item.mode]}</span>
-                            <span
-                              className="kg-badge"
-                              style={{
-                                backgroundColor:
-                                  item.status === "published" ? "#ECFDF3" : "#FFFBEB",
-                                borderColor:
-                                  item.status === "published" ? "#38B764" : "#FFAB19",
-                              }}
-                            >
-                              {item.status === "published" ? "Опубликована" : "Черновик"}
-                            </span>
-                            {item.status === "published" && (
-                              <>
-                                <span className="kg-badge">
-                                  <Play size={12} color="#4C97FF" />
-                                  {item.playsCount}
-                                </span>
-                                <span className="kg-badge">
-                                  <Heart size={12} color="#E54B4B" />
-                                  {item.likesCount}
-                                </span>
-                              </>
-                            )}
-                          </div>
+                        <div style={{ fontSize: "12.5px", color: "var(--clay-muted)", marginTop: "2px", fontWeight: 600 }}>
+                          {item.summary}
+                        </div>
+                        <div style={{ display: "flex", gap: "6px", flexWrap: "wrap", marginTop: "6px" }}>
+                          <span className="clay-pill clay-pill--sm clay-mono">v{item.version}</span>
+                          <span className="clay-pill clay-pill--sm">{item.definition.genre}</span>
+                          <span
+                            className="clay-pill clay-pill--sm"
+                            style={{
+                              backgroundColor: item.status === "published" ? "var(--clay-mint)" : "var(--clay-butter)",
+                              color: item.status === "published" ? "var(--clay-mint-fg)" : "var(--clay-butter-fg)",
+                            }}
+                          >
+                            {item.status === "published" ? "В ленте" : "Черновик"}
+                          </span>
+                          {item.status === "published" && (
+                            <>
+                              <span className="clay-pill clay-pill--sm clay-mono">
+                                <Play size={11} />
+                                {item.playsCount}
+                              </span>
+                              <span className="clay-pill clay-pill--sm clay-mono">
+                                <Heart size={11} color="var(--clay-coral)" />
+                                {item.likesCount}
+                              </span>
+                            </>
+                          )}
                         </div>
                       </div>
                     </div>
 
                     {item.lastChangeSummary && (
-                      <div style={{ fontSize: "12px", color: "#64748B" }}>
-                        <strong>Изменение v{item.version}:</strong> {item.lastChangeSummary}
+                      <div style={{ fontSize: "12px", color: "var(--clay-muted)", fontWeight: 700 }}>
+                        <strong>Правка v{item.version}:</strong> {item.lastChangeSummary}
                       </div>
                     )}
 
-                    {/* Per-game moderation / publish error panel */}
                     {pubErr && (
-                      <div
-                        className="kg-alert kg-alert--error"
-                        style={{ display: "flex", flexDirection: "column", gap: "6px" }}
-                      >
-                        <div style={{ display: "flex", alignItems: "center", gap: "8px", fontWeight: 700 }}>
-                          <AlertCircle size={17} color="#BE3030" />
+                      <div className="clay-alert clay-alert--error" style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+                        <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                          <AlertCircle size={15} color="var(--clay-coral)" />
                           <span>{pubErr.message}</span>
                         </div>
                         {pubErr.violations && pubErr.violations.length > 0 && (
-                          <ul style={{ margin: 0, paddingLeft: "18px", fontSize: "13px" }}>
+                          <ul style={{ margin: 0, paddingLeft: "18px", fontSize: "12px" }}>
                             {pubErr.violations.map((v, idx) => (
-                              <li key={idx}>
-                                <strong>{v.field}:</strong> {v.reason}
-                              </li>
+                              <li key={idx}>{v.reason}</li>
                             ))}
                           </ul>
                         )}
@@ -423,9 +419,9 @@ export function ProfileScreen() {
                           <Link
                             to={`/editor/${item.id}`}
                             state={{ game: item }}
-                            className="kg-btn kg-btn--amber kg-btn--sm"
+                            className="clay-btn clay-btn--coral clay-btn--sm"
                           >
-                            <Sparkles size={14} />
+                            <Sliders size={13} />
                             <span>Исправить с ИИ</span>
                           </Link>
                         </div>
@@ -435,30 +431,30 @@ export function ProfileScreen() {
                     <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
                       <Link
                         to={`/play/${item.id}`}
-                        className="kg-btn kg-btn--blue kg-btn--sm"
+                        className="clay-btn clay-btn--mint clay-btn--sm"
                       >
-                        <Play size={14} />
+                        <Play size={13} />
                         <span>Играть</span>
                       </Link>
 
                       <Link
                         to={`/editor/${item.id}`}
                         state={{ game: item }}
-                        className="kg-btn kg-btn--amber kg-btn--sm"
+                        className="clay-btn clay-btn--butter clay-btn--sm"
                       >
-                        <Sparkles size={14} />
-                        <span>Изменить с ИИ</span>
+                        <Sliders size={13} />
+                        <span>Изменить</span>
                       </Link>
 
                       {item.status !== "published" ? (
                         <TactileButton
-                          variant="emerald"
+                          variant="sky"
                           size="sm"
                           loading={publishingId === item.id}
                           onClick={() => void handlePublish(item.id)}
                         >
-                          <Globe size={14} />
-                          <span>Опубликовать</span>
+                          <Globe size={13} />
+                          <span>Выложить</span>
                         </TactileButton>
                       ) : (
                         <TactileButton
@@ -467,13 +463,11 @@ export function ProfileScreen() {
                           onClick={() => void handleShare(item)}
                         >
                           {copiedId === item.id ? (
-                            <Check size={14} color="#268C48" />
+                            <Check size={13} color="var(--clay-mint)" />
                           ) : (
-                            <Share2 size={14} />
+                            <Share2 size={13} />
                           )}
-                          <span>
-                            {copiedId === item.id ? "Ссылка скопирована" : "Поделиться"}
-                          </span>
+                          <span>{copiedId === item.id ? "Скопировано" : "Поделиться"}</span>
                         </TactileButton>
                       )}
                     </div>
@@ -487,20 +481,10 @@ export function ProfileScreen() {
         </>
       )}
 
-      {/* Server Endpoint Config (for Capacitor / remote backend) */}
-      <section className="kg-card" style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+      <section className="clay-card" style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: "8px",
-              fontSize: "14px",
-              fontWeight: 700,
-              color: "#64748B",
-            }}
-          >
-            <Server size={16} />
+          <div style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "13.5px", fontWeight: 700, color: "var(--clay-muted)" }}>
+            <Server size={15} />
             <span>Адрес сервера API</span>
           </div>
           <TactileButton
@@ -516,18 +500,18 @@ export function ProfileScreen() {
           <form onSubmit={handleSaveApiUrl} style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
             <input
               type="url"
-              className="kg-input"
+              className="clay-input"
               placeholder="http://localhost:3001 (пусто — текущий домен)"
               value={apiUrlInput}
               onChange={(e) => setApiUrlInput(e.target.value)}
               aria-label="Адрес сервера API"
             />
             <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
-              <TactileButton type="submit" variant="blue" size="sm">
+              <TactileButton type="submit" variant="sky" size="sm">
                 Сохранить адрес
               </TactileButton>
               {apiSavedBanner && (
-                <span style={{ fontSize: "13px", fontWeight: 700, color: "#268C48" }}>
+                <span style={{ fontSize: "12.5px", fontWeight: 800, color: "var(--clay-mint)" }}>
                   Сохранено
                 </span>
               )}

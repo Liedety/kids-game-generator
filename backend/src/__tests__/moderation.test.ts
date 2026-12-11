@@ -12,7 +12,7 @@ describe("moderationService (ФТ-6)", () => {
     expect(normalizeText("  Ёж\u200Bик   Бежит  ")).toBe("ежик бежит");
   });
 
-  it("allows clean child-friendly text including tricky substrings and all SAMPLE_GAMES", () => {
+  it("allows clean child-friendly text including tricky substrings and all 4 SAMPLE_GAMES", () => {
     const cleanTexts = [
       "Космический кот прыгает по звёздам и собирает кристаллы!",
       "Моя героиня спасает барсуков и изучает колебания волн.",
@@ -28,10 +28,34 @@ describe("moderationService (ФТ-6)", () => {
     }
 
     for (const sample of SAMPLE_GAMES) {
-      const res = moderation.deepModerateJson(sample);
+      const res = moderation.moderateHtmlGame(sample);
       expect(res.ok, `Expected sample ${sample.title} to pass`).toBe(true);
       expect(res.violations).toEqual([]);
     }
+  });
+
+  it("allows clean CSS @media / @keyframes and numeric JS without false positives, while catching hidden contacts/links/profanity inside htmlCode", () => {
+    const cleanCssGame = structuredClone(SAMPLE_GAMES[0]);
+    cleanCssGame.htmlCode = cleanCssGame.htmlCode.replace(
+      "</style>",
+      "@keyframes bob { 0%{transform:translateY(0)} } @media (max-width:600px){ body{margin:0} }\n</style>"
+    );
+    cleanCssGame.htmlCode = cleanCssGame.htmlCode.replace(
+      "const items = []",
+      "const bigNumber = 100000; const items = []"
+    );
+    expect(moderation.moderateHtmlGame(cleanCssGame).ok).toBe(true);
+
+    const unsafeGame = structuredClone(SAMPLE_GAMES[1]);
+    unsafeGame.htmlCode = unsafeGame.htmlCode.replace(
+      "Ой, кочка!",
+      "Пиши в t.me/secret_chat или +7 999 123-45-67"
+    );
+    const res = moderation.moderateHtmlGame(unsafeGame);
+    expect(res.ok).toBe(false);
+    expect(
+      res.violations.some((v) => v.type === "contact" && v.field === "htmlCode")
+    ).toBe(true);
   });
 
   it("blocks phone numbers in multiple formats and 7+ digit sequences", () => {
@@ -105,20 +129,12 @@ describe("moderationService (ФТ-6)", () => {
   it("deepModerateJson traverses nested objects and arrays and reports exact field paths", () => {
     const gamePayload = {
       title: "Космос Бип",
-      palette: {
-        sky: "#123456",
-        ground: "#CBD5E1",
-      },
       hero: {
         name: "Робот @my_tg",
       },
       levels: [
         {
-          grid: ["............", "....####...."],
-          npc: {
-            name: "Мудрец",
-            hintText: "Заходи на https://bad-site.ru за призом!",
-          },
+          hintText: "Заходи на https://bad-site.ru за призом!",
         },
       ],
     };
@@ -133,7 +149,7 @@ describe("moderationService (ФТ-6)", () => {
         }),
         expect.objectContaining({
           type: "link",
-          field: "levels[0].npc.hintText",
+          field: "levels[0].hintText",
         }),
       ])
     );

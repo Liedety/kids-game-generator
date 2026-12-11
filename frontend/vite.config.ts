@@ -1,6 +1,17 @@
+import fs from "node:fs";
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import { VitePWA } from "vite-plugin-pwa";
+
+const certPath = process.env.VITE_HTTPS_CERT;
+const keyPath = process.env.VITE_HTTPS_KEY;
+const httpsConfig =
+  certPath && keyPath && fs.existsSync(certPath) && fs.existsSync(keyPath)
+    ? {
+        cert: fs.readFileSync(certPath),
+        key: fs.readFileSync(keyPath),
+      }
+    : undefined;
 
 export default defineConfig({
   plugins: [
@@ -12,17 +23,22 @@ export default defineConfig({
         "icons/icon-192.png",
         "icons/icon-512.png",
         "icons/icon-maskable-512.png",
+        "art/mascot.webp",
+        "art/catPizza.webp",
+        "art/dino.webp",
+        "art/tower.webp",
+        "art/castle.webp",
       ],
       manifest: {
-        name: "Фабрика 2D-игр",
-        short_name: "2D-Игры",
-        description: "Создавай свои 2D-игры и играй с друзьями",
+        name: "ИгроДел",
+        short_name: "ИгроДел",
+        description: "Создавай свои игры голосом и играй с друзьями",
         lang: "ru",
         start_url: "/",
         display: "standalone",
         orientation: "portrait",
-        theme_color: "#4C97FF",
-        background_color: "#FAFAF7",
+        theme_color: "#201C26",
+        background_color: "#201C26",
         icons: [
           {
             src: "/icons/icon-192.png",
@@ -43,14 +59,17 @@ export default defineConfig({
         ],
       },
       workbox: {
-        globPatterns: ["**/*.{js,css,html,svg,png,ico,woff2}"],
+        globPatterns: ["**/*.{js,css,html,svg,png,webp,ico,woff2}"],
         navigateFallback: "/index.html",
         navigateFallbackDenylist: [/^\/api\//],
       },
     }),
   ],
   server: {
+    host: true,
+    allowedHosts: true,
     port: 5173,
+    https: httpsConfig,
     proxy: {
       "/api": {
         target: "http://localhost:3001",

@@ -28,6 +28,14 @@ function collectFrontendSourceFiles(dir: string): string[] {
   return files;
 }
 
+const FALLBACK_PALETTE = {
+  sky: "#201C26",
+  ground: "#2D2736",
+  platform: "#3AD197",
+  accent: "#FFD24C",
+  hazard: "#FF5E7E",
+};
+
 const SAMPLE_THEMES: ThemeConfig[] = [
   {
     id: "space",
@@ -35,7 +43,7 @@ const SAMPLE_THEMES: ThemeConfig[] = [
     description: "Космические базы и звёзды",
     icon: "Rocket",
     accentColor: "#4C97FF",
-    palette: SAMPLE_GAMES[0].palette,
+    palette: FALLBACK_PALETTE,
     suggestedHeroes: [{ name: "Робот Бип", sprite: "robot", color: "#4C97FF" }],
     suggestedGoals: ["Долететь до планеты"],
     preferredSprites: {
@@ -50,7 +58,7 @@ const SAMPLE_THEMES: ThemeConfig[] = [
     description: "Тропы и лесные хранители",
     icon: "Trees",
     accentColor: "#38B764",
-    palette: SAMPLE_GAMES[1].palette,
+    palette: FALLBACK_PALETTE,
     suggestedHeroes: [{ name: "Хитрый Лис", sprite: "fox", color: "#FFAB19" }],
     suggestedGoals: ["Найти ключи"],
     preferredSprites: {
@@ -155,7 +163,7 @@ describe("T6 UI, API Client, Auth/QR & Voice Fallback", () => {
       status: "draft" as const,
       version: 2,
       themeId: "space",
-      mode: "platformer" as const,
+      mode: "html5" as const,
       title: "Космический прыжок Бипа",
       summary: "Обновлённая версия игры",
       definition: SAMPLE_GAMES[0],

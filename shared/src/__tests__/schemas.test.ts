@@ -14,17 +14,22 @@ const THEMES_DIR = path.resolve(__dirname, "../../../config/themes");
 const EMOJI_REGEX = /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u;
 
 describe("@kids-game/shared schemas & fixtures", () => {
-  it("validates all 3 SAMPLE_GAMES against GameDefinitionSchema without emojis", () => {
-    expect(SAMPLE_GAMES).toHaveLength(3);
-    const modes = new Set<string>();
+  it("validates all 4 HTML5 SAMPLE_GAMES without emojis and with valid JS scripts", () => {
+    expect(SAMPLE_GAMES).toHaveLength(4);
+    const coverArts = new Set<string>();
 
     for (const sample of SAMPLE_GAMES) {
       const parsed = GameDefinitionSchema.parse(sample);
-      modes.add(parsed.mode);
+      expect(parsed.mode).toBe("html5");
+      if (parsed.coverArt) coverArts.add(parsed.coverArt);
       expect(EMOJI_REGEX.test(JSON.stringify(parsed))).toBe(false);
+
+      const scriptMatch = parsed.htmlCode.match(/<script>([\s\S]*?)<\/script>/);
+      expect(scriptMatch).toBeTruthy();
+      expect(() => new Function(scriptMatch![1])).not.toThrow();
     }
 
-    expect(modes).toEqual(new Set(["platformer", "topdown", "arcade"]));
+    expect(coverArts).toEqual(new Set(["catPizza", "dino", "tower", "castle"]));
   });
 
   it("validates all config/themes/*.json files against ThemeConfigSchema without emojis", () => {
@@ -43,35 +48,21 @@ describe("@kids-game/shared schemas & fixtures", () => {
     }
   });
 
-  it("rejects invalid game mode, empty levels, >3 levels, and bad hex color", () => {
+  it("rejects invalid game mode, too-short htmlCode, and bad hex color", () => {
     const base = structuredClone(SAMPLE_GAMES[0]);
 
     expect(() =>
-      GameDefinitionSchema.parse({ ...base, mode: "unknown_mode" })
+      GameDefinitionSchema.parse({ ...base, mode: "platformer" })
     ).toThrow();
 
     expect(() =>
-      GameDefinitionSchema.parse({ ...base, levels: [] })
+      GameDefinitionSchema.parse({ ...base, htmlCode: "<p>short</p>" })
     ).toThrow();
-
-    if (base.mode === "platformer") {
-      expect(() =>
-        GameDefinitionSchema.parse({
-          ...base,
-          levels: [
-            base.levels[0],
-            base.levels[0],
-            base.levels[0],
-            base.levels[0],
-          ],
-        })
-      ).toThrow();
-    }
 
     expect(() =>
       GameDefinitionSchema.parse({
         ...base,
-        hero: { ...base.hero, color: "not-a-hex" },
+        accentColor: "not-a-hex",
       })
     ).toThrow();
   });

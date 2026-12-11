@@ -40,6 +40,7 @@ export interface LlmChatOptions {
   temperature?: number;
   maxTokens?: number;
   expectJson?: boolean;
+  disableReasoning?: boolean;
   timeoutMs?: number;
   simulateError?: string;
   headers?: Record<string, string | string[] | undefined>;
@@ -68,6 +69,15 @@ export function isLocalOllamaUrl(url: string): boolean {
       host === "[::1]" ||
       host.endsWith(".local")
     );
+  } catch {
+    return false;
+  }
+}
+
+export function isOpenRouterUrl(url: string): boolean {
+  try {
+    const parsed = new URL(url);
+    return parsed.hostname.toLowerCase().includes("openrouter.ai");
   } catch {
     return false;
   }
@@ -219,7 +229,8 @@ export class LlmClient {
   private async postChatCompletion(
     messages: LlmMessage[],
     options: LlmChatOptions | undefined,
-    useResponseFormat: boolean
+    useResponseFormat: boolean,
+    useReasoning = true
   ): Promise<string> {
     const timeoutMs = options?.timeoutMs ?? this.config.timeoutMs;
     const headers: Record<string, string> = {
@@ -228,6 +239,12 @@ export class LlmClient {
     if (this.config.apiKey.length > 0) {
       headers.Authorization = `Bearer ${this.config.apiKey}`;
     }
+
+    const disableReasoningApplied = Boolean(
+      useReasoning &&
+        options?.disableReasoning &&
+        isOpenRouterUrl(this.config.baseUrl)
+    );
 
     const body: Record<string, unknown> = {
       model: options?.model ?? this.config.model,
@@ -239,6 +256,9 @@ export class LlmClient {
     }
     if (useResponseFormat) {
       body.response_format = { type: "json_object" };
+    }
+    if (disableReasoningApplied) {
+      body.reasoning = { enabled: false };
     }
 
     let response: Response;
@@ -279,8 +299,11 @@ export class LlmClient {
         // Ignore body read error
       }
 
-      if (useResponseFormat && (response.status === 400 || response.status === 422)) {
-        return this.postChatCompletion(messages, options, false);
+      if (
+        (useResponseFormat || disableReasoningApplied) &&
+        (response.status === 400 || response.status === 422)
+      ) {
+        return this.postChatCompletion(messages, options, false, false);
       }
 
       const retryable = response.status === 429 || response.status >= 500;

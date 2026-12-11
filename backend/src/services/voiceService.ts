@@ -6,7 +6,7 @@ import type { SttConfig } from "../config.js";
 import { AppError } from "../errors.js";
 import { isLocalOllamaUrl, LlmClient } from "./llmClient.js";
 import type { ModerationService } from "./moderationService.js";
-import { stripEmojis } from "./passabilityValidators.js";
+import { stripEmojis } from "./htmlGameValidator.js";
 import type { ThemeLoader } from "./themeLoader.js";
 
 export const MAX_AUDIO_BYTES = 5 * 1024 * 1024;

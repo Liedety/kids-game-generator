@@ -1,27 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { GameMode, GameRecord } from "@kids-game/shared";
-import {
-  ArrowLeft,
-  Check,
-  Heart,
-  Play,
-  Share2,
-  Sparkles,
-  User,
-} from "lucide-react";
+import type { GameRecord } from "@kids-game/shared";
+import { ArrowLeft, Check, Heart, Play, Share2, Sliders } from "lucide-react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { ApiClientError, apiClient } from "../../api/client.ts";
-import { SpriteThumb } from "../../components/SpriteThumb.tsx";
+import { getClayInkColor } from "../../components/ClayCover.tsx";
 import { TactileButton } from "../../components/TactileButton.tsx";
-import { GameEngine } from "../../engine/GameEngine.tsx";
+import { HtmlGameStage } from "../../engine/HtmlGameStage.tsx";
 import { useAuth } from "../auth/AuthContext.tsx";
 import { shareGameLink } from "./shareLink.ts";
-
-const MODE_LABELS: Record<GameMode, string> = {
-  platformer: "Платформер",
-  topdown: "Бродилка",
-  arcade: "Аркада",
-};
 
 export function PlayPage() {
   const { id } = useParams<{ id: string }>();
@@ -103,19 +89,15 @@ export function PlayPage() {
       text: game.summary,
       url,
     });
-    if (outcome === "shared") {
-      setShareFeedback("Отправлено!");
-    } else if (outcome === "copied") {
-      setShareFeedback("Ссылка скопирована!");
-    } else {
-      setShareFeedback(`Ссылка: ${url}`);
-    }
-    window.setTimeout(() => setShareFeedback(null), 3000);
+    if (outcome === "shared") setShareFeedback("Отправлено");
+    else if (outcome === "copied") setShareFeedback("Скопировано");
+    else setShareFeedback("Ссылка готова");
+    window.setTimeout(() => setShareFeedback(null), 2500);
   };
 
   if (loading) {
     return (
-      <div className="kg-card" style={{ textAlign: "center", color: "#64748B" }}>
+      <div className="clay-card" style={{ textAlign: "center", color: "var(--clay-muted)", fontWeight: 700 }}>
         Загружаем игру...
       </div>
     );
@@ -124,146 +106,105 @@ export function PlayPage() {
   if (error || !game) {
     return (
       <div
-        className="kg-alert kg-alert--error"
+        className="clay-alert clay-alert--error"
         style={{ display: "flex", flexDirection: "column", gap: "10px" }}
       >
         <div>{error ?? "Игра не найдена."}</div>
-        <Link
-          to="/games"
-          className="kg-btn kg-btn--blue kg-btn--sm"
-          style={{ alignSelf: "flex-start" }}
-        >
-          <ArrowLeft size={15} />
-          <span>Назад в каталог</span>
+        <Link to="/games" className="clay-btn clay-btn--sky clay-btn--sm" style={{ alignSelf: "flex-start" }}>
+          <ArrowLeft size={14} />
+          <span>Назад к играм</span>
         </Link>
       </div>
     );
   }
 
   const isAuthor = user?.id === game.authorId;
+  const badgeBg = game.definition.accentColor;
+  const badgeFg = getClayInkColor(badgeBg);
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
-      <section
-        className="kg-card"
-        style={{ display: "flex", flexDirection: "column", gap: "12px" }}
+    <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+      {/* Clean Top Clay Bar */}
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: "10px",
+          flexWrap: "wrap",
+        }}
       >
-        <div
-          style={{
-            display: "flex",
-            alignItems: "flex-start",
-            justifyContent: "space-between",
-            gap: "12px",
-            flexWrap: "wrap",
-          }}
-        >
-          <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
-            <div
-              style={{
-                backgroundColor: game.definition.palette.sky,
-                border: "2px solid #D8E1EC",
-                borderRadius: "14px",
-                padding: "6px",
-              }}
-            >
-              <SpriteThumb
-                spriteId={game.definition.hero.sprite}
-                color={game.definition.hero.color}
-                size={48}
-              />
-            </div>
-
-            <div>
-              <div style={{ display: "flex", gap: "6px", flexWrap: "wrap", marginBottom: "4px" }}>
-                <span className="kg-badge">{MODE_LABELS[game.mode]}</span>
-                <span className="kg-badge">v{game.version}</span>
-                {game.status === "draft" && (
-                  <span
-                    className="kg-badge"
-                    style={{ backgroundColor: "#FFFBEB", borderColor: "#FFAB19" }}
-                  >
-                    Черновик
-                  </span>
-                )}
-              </div>
-              <h1 style={{ margin: 0, fontSize: "20px" }}>{game.title}</h1>
-              <p style={{ margin: "4px 0 0", fontSize: "13px", color: "#64748B" }}>
-                {game.summary}
-              </p>
-            </div>
-          </div>
-
-          <Link to="/games" className="kg-btn kg-btn--neutral kg-btn--sm">
-            <ArrowLeft size={15} />
-            <span>Каталог</span>
+        <div style={{ display: "flex", alignItems: "center", gap: "10px", minWidth: 0 }}>
+          <Link to="/games" className="clay-icon-btn" aria-label="Назад к играм">
+            <ArrowLeft size={16} />
           </Link>
-        </div>
 
-        <div
-          style={{
-            display: "flex",
-            flexWrap: "wrap",
-            alignItems: "center",
-            justifyContent: "space-between",
-            gap: "10px",
-            paddingTop: "10px",
-            borderTop: "2px solid #F1F5F9",
-          }}
-        >
-          <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
-            <span className="kg-badge">
-              <User size={13} color="#38B764" />
-              <span>{game.authorNickname}</span>
-            </span>
-
-            <span className="kg-badge">
-              <Play size={13} color="#4C97FF" />
-              <span>Запусков: {game.playsCount}</span>
-            </span>
-          </div>
-
-          <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
-            {game.status === "published" && (
-              <>
-                <TactileButton
-                  variant={game.likedByMe ? "coral" : "neutral"}
-                  size="sm"
-                  loading={liking}
-                  onClick={() => void handleToggleLike()}
-                >
-                  <Heart
-                    size={15}
-                    fill={game.likedByMe ? "#FFFFFF" : "none"}
-                  />
-                  <span>{game.likesCount}</span>
-                </TactileButton>
-
-                <TactileButton
-                  variant="blue"
-                  size="sm"
-                  onClick={() => void handleShare()}
-                >
-                  {shareFeedback ? <Check size={15} /> : <Share2 size={15} />}
-                  <span>{shareFeedback ?? "Поделиться"}</span>
-                </TactileButton>
-              </>
-            )}
-
-            {isAuthor && (
-              <Link
-                to={`/editor/${game.id}`}
-                state={{ game }}
-                className="kg-btn kg-btn--amber kg-btn--sm"
+          <div style={{ minWidth: 0 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
+              <h1 style={{ margin: 0, fontSize: "18px" }}>{game.title}</h1>
+              <span
+                className="clay-mono"
+                style={{
+                  padding: "2px 8px",
+                  borderRadius: "999px",
+                  fontSize: "11px",
+                  fontWeight: 800,
+                  backgroundColor: badgeBg,
+                  color: badgeFg,
+                }}
               >
-                <Sparkles size={15} />
-                <span>Изменить с ИИ</span>
-              </Link>
-            )}
+                v{game.version}
+              </span>
+            </div>
+            <div style={{ fontSize: "12px", color: "var(--clay-muted)", fontWeight: 700, display: "flex", alignItems: "center", gap: "8px" }}>
+              <span>@{game.authorNickname}</span>
+              <span style={{ display: "inline-flex", alignItems: "center", gap: "3px" }}>
+                <Play size={11} />
+                {game.playsCount}
+              </span>
+            </div>
           </div>
         </div>
-      </section>
 
-      <GameEngine game={game.definition} />
+        <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+          {game.status === "published" && (
+            <>
+              <TactileButton
+                variant={game.likedByMe ? "coral" : "neutral"}
+                size="sm"
+                loading={liking}
+                onClick={() => void handleToggleLike()}
+              >
+                <Heart size={14} fill={game.likedByMe ? "#FFFFFF" : "none"} />
+                <span className="clay-mono">{game.likesCount}</span>
+              </TactileButton>
+
+              <TactileButton
+                variant="sky"
+                size="sm"
+                onClick={() => void handleShare()}
+              >
+                {shareFeedback ? <Check size={14} /> : <Share2 size={14} />}
+                <span>{shareFeedback ?? "Поделиться"}</span>
+              </TactileButton>
+            </>
+          )}
+
+          {isAuthor && (
+            <Link
+              to={`/editor/${game.id}`}
+              state={{ game }}
+              className="clay-btn clay-btn--butter clay-btn--sm"
+            >
+              <Sliders size={14} />
+              <span>Изменить</span>
+            </Link>
+          )}
+        </div>
+      </div>
+
+      {/* Full-Focus HTML5 Sandboxed Stage */}
+      <HtmlGameStage key={`${game.id}-v${game.version}`} game={game.definition} />
     </div>
   );
 }

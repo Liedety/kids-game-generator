@@ -1,15 +1,14 @@
 import {
-  ABILITY_TYPES,
-  ENEMY_SPRITES,
-  GOAL_SPRITES,
+  COVER_ART_IDS,
   type GameDefinition,
   GameDefinitionSchema,
   type GenerateGameRequest,
-  HERO_SPRITES,
-  ITEM_SPRITES,
 } from "@kids-game/shared";
 import { LlmClient, LlmError, type LlmMessage } from "./llmClient.js";
-import { stripEmojisDeep, validateAndFixGame } from "./passabilityValidators.js";
+import {
+  stripEmojisDeep,
+  validateAndSanitizeHtmlGame,
+} from "./htmlGameValidator.js";
 
 export interface GenerateGameOptions {
   maxRetries?: number;
@@ -17,50 +16,54 @@ export interface GenerateGameOptions {
   headers?: Record<string, string | string[] | undefined>;
 }
 
+const VALID_COVER_ARTS = new Set<string>(COVER_ART_IDS);
+
 export function buildGameGeneratorSystemPrompt(): string {
   return [
-    "Ты — добрый геймдизайнер 2D-игр для детей 6–13 лет.",
-    "Твоя задача — сгенерировать ОДИН валидный JSON-объект GameDefinition строго без лишнего текста.",
+    "Ты — талантливый разработчик весёлых мобильных мини-игр на HTML5 Canvas для детей 6–13 лет.",
+    "Твоя задача — придумать ОРИГИНАЛЬНУЮ, захватывающую игру ровно по идее ребёнка и вернуть ОДИН валидный JSON-объект GameDefinition без лишнего текста вокруг.",
     "",
-    "СТРОГИЕ ПРАВИЛА БЕЗОПАСНОСТИ И КАЧЕСТВА:",
-    "1. Возраст 6–13 лет: никакой жестокости, крови, ругательств, контактов, ссылок, телефонов.",
-    "2. СТРОГИЙ ЗАПРЕТ ЭМОДЗИ (ZERO EMOJIS): нигде в JSON (title, summary, hero.name, goalText, endings, npc.hintText, level.title) не используй эмодзи.",
-    "3. Язык всех текстов: дружелюбный русский.",
-    "4. Автовыбор режима: сам выбери 1 из 3 режимов ('platformer' | 'topdown' | 'arcade') по смыслу идеи:",
-    "   - 'platformer': прыжки, обби, батуты, горы, космос, острова;",
-    "   - 'topdown': лабиринт, поиск ключей, детектив, подземелье, лес;",
-    "   - 'arcade': защита базы, стрелялка по волнам, ловля предметов на время.",
-    "5. Автовыбор уровней: 1–3 уровня (по умолчанию 1 динамичный или 2 связанных; 3 только если идея явно про несколько этапов).",
+    "ФОРМАТ JSON-ОТВЕТА:",
+    "{",
+    '  "mode": "html5",',
+    '  "title": "Короткое весёлое название (2–4 слова на русском)",',
+    '  "summary": "Понятное описание игры в 1 предложении на русском",',
+    '  "genre": "Жанр одним-двумя словами (напр.: Ловилка, Раннер, Головоломка, Башня, Гонки, Защита, Прыгалка, Кликер)",',
+    '  "themeId": "custom или themeId из запроса",',
+    '  "accentColor": "#RRGGBB яркий конфетный цвет карточки",',
+    '  "controlsHint": "Короткая подсказка управления на русском",',
+    '  "difficulty": "easy | normal | hard",',
+    '  "htmlCode": "<!doctype html>...полностью автономная HTML5 Canvas игра..."',
+    "}",
     "",
-    "ДОПУСТИМЫЕ СПРАЙТЫ (использовать ТОЛЬКО эти ID):",
-    `- hero.sprite: ${HERO_SPRITES.join(", ")}`,
-    `- enemy.sprite: ${ENEMY_SPRITES.join(", ")}`,
-    `- item/collectible/key/bonus/goodObject/powerUp sprite: ${ITEM_SPRITES.join(", ")}`,
-    `- goal/exit sprite: ${GOAL_SPRITES.join(", ")}`,
-    `- topdown ability: ${ABILITY_TYPES.join(", ")}`,
-    "",
-    "ОБЯЗАТЕЛЬНЫЕ ПОЛЯ КОРНЯ:",
-    "{ title, summary, themeId, mode, palette: { sky, ground, platform, accent, hazard } (всё #RRGGBB), hero: { name, sprite, color (#RRGGBB), speed (0.6..1.8) }, goalText, difficulty ('easy'|'normal'|'hard'), initialHp (1..5), endings: { winTitle, winText, loseTitle, loseText }, levels: [...] }",
-    "",
-    "ТРЕБОВАНИЯ К УРОВНЯМ ПО РЕЖИМУ:",
-    "- platformer: id, title, worldWidth (800..2400), worldHeight (480..720), gravity (0.25..1.4), iceFriction, spawn {x,y}, goal {x,y,sprite}, platforms (3..24: {x,y,w,h,kind:'solid'|'moving'|'bounce', moveDx?, moveSpeed?}), hazards, collectibles ({id,x,y,sprite,required}), enemies ({x,y,minX,maxX,speed,sprite}).",
-    "- topdown: id, title, cols (10..16), rows (10..16), ability, grid (массив строк длины cols из символов '.', '#', '~'), spawn {col,row}, exit {col,row,sprite}, keys (1..5: {id,col,row,sprite}), bonuses, enemies ({col,row,sprite,behavior:'patrol'|'chase',speed}), npc? ({col,row,name,hintText}).",
-    "- arcade: id, title, substyle ('shooter'|'catcher'), durationSec (15..45), targetScore (5..30), goodObject {sprite,label,points(1..3)}, enemyWaves (1..4: {sprite,count(1..15),speed(0.8..6),hp(1..4),isBoss}), powerUp? ({sprite,kind:'shield'|'rapid'|'heal'}).",
+    "ТРЕБОВАНИЯ К htmlCode (ОБЯЗАТЕЛЬНО):",
+    "1. Чистый автономный HTML5-документ с <canvas> на весь экран (window.innerWidth x window.innerHeight + window.addEventListener('resize', ...) + учёт devicePixelRatio).",
+    "2. Никаких внешних ссылок, CDN, картинок по URL, шрифтов по URL, fetch/XMLHttpRequest/WebSocket/iframe/eval/localStorage/alert/prompt.",
+    "3. ПОЛНЫЙ ЗАПРЕТ ЭМОДЗИ (ZERO EMOJIS): нигде в текстах, заголовках и htmlCode не используй символы эмодзи! Рисуй персонажей, еду, звёзды, сердечки, препятствия и взрывы красивыми формами Canvas 2D (ctx.arc, ctx.roundRect, градиенты, тени, частицы).",
+    "4. Дружелюбный дизайн: плавная анимация на requestAnimationFrame(dt), приятная графика, всплывающие +1 очко, частицы при сборе/попадании, понятный HUD (счёт и сердечки/время) на русском и кнопка/тап «Ещё раз» после проигрыша или победы.",
+    "5. Двойное управление: сенсорный экран/мышь (pointerdown / pointermove) И клавиатура (стрелки / WASD / Пробел), чтобы удобно игралось и на телефоне, и на компьютере. Добавь css touch-action: none; на canvas.",
+    "6. Звуки: вызывай встроенный синтезатор window.GameKit?.sfx('jump'|'coin'|'pop'|'hit'|'win'|'lose'|'tap') и window.GameKit?.reportScore?.(score) — не пиши лишний тяжёлый аудиокод с нуля.",
+    "7. Сразу в бой: игра должна запускаться сразу (или с одной огромной кнопки «ИГРАТЬ» по центру) без скучных текстовых меню.",
+    "8. Безопасность для детей 6–13 лет: никакой крови, жестокости, мата, контактов, ссылок или телефонов.",
   ].join("\n");
 }
 
 function buildUserPrompt(input: GenerateGameRequest): string {
-  const parts: string[] = ["Создай 2D-игру по параметрам:"];
-  if (input.themeId) parts.push(`- themeId: ${input.themeId}`);
-  if (input.customTheme) parts.push(`- Своя тема: ${input.customTheme}`);
-  if (input.hero) parts.push(`- Герой: ${input.hero}`);
-  if (input.goal) parts.push(`- Цель: ${input.goal}`);
-  if (input.freeIdea) parts.push(`- Идея ребёнка: ${input.freeIdea}`);
-  parts.push("Верни только чистый JSON GameDefinition без markdown-комментариев.");
+  const parts: string[] = ["Создай оригинальную HTML5 Canvas игру по запросу ребёнка:"];
+  if (input.freeIdea) parts.push(`- Главная идея ребёнка: ${input.freeIdea}`);
+  if (input.customTheme) parts.push(`- Мир / тема: ${input.customTheme}`);
+  if (input.themeId && input.themeId !== "custom") parts.push(`- themeId: ${input.themeId}`);
+  if (input.hero) parts.push(`- Главный герой: ${input.hero}`);
+  if (input.goal) parts.push(`- Цель игры: ${input.goal}`);
+  parts.push(
+    "Помни: никаких эмодзи, никаких внешних ссылок, игра должна сразу отлично работать на мобильном и ПК. Верни строго один JSON-объект."
+  );
   return parts.join("\n");
 }
 
-function formatZodIssues(issues: Array<{ path: (string | number)[]; message: string }>): string {
+function formatZodIssues(
+  issues: Array<{ path: (string | number)[]; message: string }>
+): string {
   return issues
     .slice(0, 8)
     .map((i) => `${i.path.join(".") || "root"}: ${i.message}`)
@@ -84,11 +87,28 @@ export async function generateGame(
     try {
       const rawJson = await llmClient.chatJson<unknown>(messages, {
         expectJson: true,
+        disableReasoning: true,
+        maxTokens: 12000,
+        temperature: 0.65,
         simulateError: options?.simulateError,
         headers: options?.headers,
       });
 
       const sanitized = stripEmojisDeep(rawJson);
+      if (sanitized && typeof sanitized === "object" && !Array.isArray(sanitized)) {
+        const obj = sanitized as Record<string, unknown>;
+        if (!obj.mode) obj.mode = "html5";
+        if (input.coverArt) {
+          obj.coverArt = input.coverArt;
+        } else if (
+          obj.coverArt !== undefined &&
+          obj.coverArt !== null &&
+          !VALID_COVER_ARTS.has(String(obj.coverArt))
+        ) {
+          obj.coverArt = null;
+        }
+      }
+
       const parsed = GameDefinitionSchema.safeParse(sanitized);
 
       if (!parsed.success) {
@@ -106,22 +126,27 @@ export async function generateGame(
           });
           messages.push({
             role: "user",
-            content: `Исправь JSON строго по ошибкам схемы Zod и верни только исправленный JSON (без эмодзи): ${errSummary}`,
+            content: `Исправь JSON по ошибкам схемы Zod и верни строго один корректный JSON без эмодзи: ${errSummary}`,
           });
           continue;
         }
         throw lastError;
       }
 
-      return validateAndFixGame(parsed.data);
+      return validateAndSanitizeHtmlGame(parsed.data);
     } catch (err) {
-      if (err instanceof LlmError && err.code === "LLM_INVALID_JSON") {
+      if (
+        err instanceof LlmError &&
+        (err.code === "LLM_INVALID_JSON" ||
+          err.code === "LLM_EMPTY_RESPONSE" ||
+          err.code === "LLM_HTML_SYNTAX_ERROR" ||
+          err.code === "LLM_SECURITY_VALIDATION")
+      ) {
         lastError = err;
         if (attempt < maxRetries) {
           messages.push({
             role: "user",
-            content:
-              "Ответ не удалось распарсить как валидный JSON. Верни строго один корректный JSON-объект GameDefinition без лишнего текста.",
+            content: `Предыдущий ответ содержит ошибку (${err.message}). Исправь код и верни строго один валидный JSON GameDefinition с чистым рабочим JS внутри <script> и без внешних ссылок.`,
           });
           continue;
         }

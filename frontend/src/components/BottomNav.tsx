@@ -1,22 +1,22 @@
-import { Gamepad2, PlusSquare, User } from "lucide-react";
+import { Gamepad2, Mic, User } from "lucide-react";
 import { NavLink } from "react-router-dom";
 
 export function BottomNav() {
   const tabs = [
-    { to: "/games", label: "Игры", icon: <Gamepad2 size={20} /> },
-    { to: "/create", label: "Создать", icon: <PlusSquare size={20} /> },
-    { to: "/profile", label: "Профиль", icon: <User size={20} /> },
+    { to: "/create", label: "Создать", icon: <Mic size={15} />, activeClass: "clay-dock-tab--coral" },
+    { to: "/games", label: "Игры", icon: <Gamepad2 size={15} />, activeClass: "clay-dock-tab--sky" },
+    { to: "/profile", label: "Профиль", icon: <User size={15} />, activeClass: "clay-dock-tab--mint" },
   ];
 
   return (
-    <nav className="kg-bottom-nav" aria-label="Основная навигация">
-      <div className="kg-bottom-nav-inner">
+    <nav className="clay-dock" aria-label="Основная навигация">
+      <div className="clay-dock-inner">
         {tabs.map((tab) => (
           <NavLink
             key={tab.to}
             to={tab.to}
             className={({ isActive }) =>
-              `kg-nav-tab ${isActive ? "kg-nav-tab--active" : ""}`
+              `clay-dock-tab ${isActive ? tab.activeClass : ""}`
             }
           >
             {tab.icon}

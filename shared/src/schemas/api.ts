@@ -1,14 +1,11 @@
 import { z } from "zod";
 import {
+  CoverArtIdSchema,
   DifficultySchema,
   GameDefinitionSchema,
   GameModeSchema,
 } from "./game.js";
-import {
-  HeroSpriteSchema,
-  HexColorSchema,
-  WorldPaletteSchema,
-} from "./sprites.js";
+import { HexColorSchema } from "./sprites.js";
 import { ThemeConfigSchema } from "./theme.js";
 
 // --- Ошибки и модерация ---
@@ -93,6 +90,7 @@ export const GenerateGameRequestSchema = z
     hero: z.string().trim().max(60).optional(),
     goal: z.string().trim().max(180).optional(),
     freeIdea: z.string().trim().max(320).optional(),
+    coverArt: CoverArtIdSchema.optional(),
   })
   .refine(
     (d) => Boolean(d.themeId || d.customTheme || d.goal || d.freeIdea),
@@ -162,9 +160,9 @@ export const CatalogItemSchema = z.object({
   mode: GameModeSchema,
   title: z.string(),
   summary: z.string(),
-  heroSprite: HeroSpriteSchema,
-  heroColor: HexColorSchema,
-  palette: WorldPaletteSchema,
+  genre: z.string(),
+  accentColor: HexColorSchema,
+  coverArt: CoverArtIdSchema.nullable().optional(),
   version: z.number().int().min(1),
   playsCount: z.number().int().min(0),
   likesCount: z.number().int().min(0),

@@ -1,114 +1,57 @@
-import type { CatalogItem, GameMode } from "@kids-game/shared";
-import { Heart, Play, User } from "lucide-react";
+import type { CatalogItem } from "@kids-game/shared";
+import { Heart, Play } from "lucide-react";
 import { Link } from "react-router-dom";
-import { SpriteThumb } from "../../components/SpriteThumb.tsx";
-
-const MODE_LABELS: Record<GameMode, string> = {
-  platformer: "Платформер",
-  topdown: "Бродилка",
-  arcade: "Аркада",
-};
+import { ClayCover, getClayInkColor } from "../../components/ClayCover.tsx";
 
 export interface GameCardProps {
   item: CatalogItem;
 }
 
 export function GameCard({ item }: GameCardProps) {
+  const ink = getClayInkColor(item.accentColor);
+
   return (
-    <article
-      className="kg-card"
+    <Link
+      to={`/play/${item.id}`}
+      className="clay-pillow"
       style={{
-        padding: 0,
-        overflow: "hidden",
+        backgroundColor: item.accentColor,
+        color: ink,
+        borderRadius: "24px",
+        padding: "14px 12px 12px",
         display: "flex",
         flexDirection: "column",
-        justifyContent: "space-between",
+        alignItems: "center",
+        textAlign: "center",
+        gap: "8px",
+        transition: "transform 140ms cubic-bezier(0.22, 1, 0.36, 1)",
       }}
     >
-      {/* Roblox-style visual cover banner */}
-      <Link
-        to={`/play/${item.id}`}
-        style={{
-          position: "relative",
-          display: "flex",
-          flexDirection: "column",
-          alignItems: "center",
-          justifyContent: "center",
-          height: "126px",
-          backgroundColor: item.palette.sky,
-          borderBottom: "2px solid #D8E1EC",
-          padding: "12px",
-        }}
-      >
-        <span
-          className="kg-badge"
-          style={{
-            position: "absolute",
-            top: "8px",
-            left: "8px",
-            backgroundColor: "#FFFFFF",
-          }}
-        >
-          {MODE_LABELS[item.mode]}
-        </span>
+      <div style={{ width: "100%", display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: "11px", fontWeight: 800, opacity: 0.85 }}>
+        <span>{item.genre}</span>
+        <span className="clay-mono">v{item.version}</span>
+      </div>
 
-        <span
-          className="kg-badge"
-          style={{
-            position: "absolute",
-            top: "8px",
-            right: "8px",
-            backgroundColor: "#FFFFFF",
-          }}
-        >
-          v{item.version}
-        </span>
+      <ClayCover
+        coverArt={item.coverArt}
+        genre={item.genre}
+        accentColor={item.accentColor}
+        title={item.title}
+        size={96}
+      />
 
-        <SpriteThumb
-          spriteId={item.heroSprite}
-          color={item.heroColor}
-          size={62}
-        />
-
-        {/* Ground accent strip */}
+      <div style={{ width: "100%", display: "flex", flexDirection: "column", gap: "4px" }}>
         <div
           style={{
-            position: "absolute",
-            left: 0,
-            right: 0,
-            bottom: 0,
-            height: "14px",
-            backgroundColor: item.palette.ground,
-            borderTop: `4px solid ${item.palette.platform}`,
+            fontWeight: 900,
+            fontSize: "14.5px",
+            lineHeight: 1.2,
+            overflow: "hidden",
+            textOverflow: "ellipsis",
+            whiteSpace: "nowrap",
           }}
-        />
-      </Link>
-
-      {/* Card Body */}
-      <div
-        style={{
-          padding: "12px 14px",
-          display: "flex",
-          flexDirection: "column",
-          justifyContent: "space-between",
-          gap: "10px",
-          flex: 1,
-        }}
-      >
-        <div>
-          <h3 style={{ margin: 0, fontSize: "16px", lineHeight: 1.25 }}>
-            <Link to={`/play/${item.id}`}>{item.title}</Link>
-          </h3>
-          <p
-            style={{
-              margin: "5px 0 0",
-              fontSize: "13px",
-              color: "#64748B",
-              lineHeight: 1.35,
-            }}
-          >
-            {item.summary}
-          </p>
+        >
+          {item.title}
         </div>
 
         <div
@@ -116,55 +59,35 @@ export function GameCard({ item }: GameCardProps) {
             display: "flex",
             alignItems: "center",
             justifyContent: "space-between",
-            gap: "8px",
-            paddingTop: "6px",
-            borderTop: "2px solid #F1F5F9",
+            fontSize: "11.5px",
+            fontWeight: 700,
+            opacity: 0.85,
+            paddingTop: "4px",
           }}
         >
-          <div
+          <span
             style={{
-              display: "flex",
-              alignItems: "center",
-              gap: "10px",
-              fontSize: "12px",
-              fontWeight: 700,
-              color: "#64748B",
-              minWidth: 0,
+              overflow: "hidden",
+              textOverflow: "ellipsis",
+              whiteSpace: "nowrap",
+              maxWidth: "56%",
             }}
           >
-            <span
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                gap: "4px",
-                overflow: "hidden",
-                textOverflow: "ellipsis",
-                whiteSpace: "nowrap",
-              }}
-            >
-              <User size={13} />
-              <span>{item.authorNickname}</span>
-            </span>
+            @{item.authorNickname}
+          </span>
+
+          <span className="clay-mono" style={{ display: "inline-flex", alignItems: "center", gap: "8px" }}>
             <span style={{ display: "inline-flex", alignItems: "center", gap: "3px" }}>
-              <Play size={13} color="#4C97FF" />
+              <Play size={11} />
               <span>{item.playsCount}</span>
             </span>
             <span style={{ display: "inline-flex", alignItems: "center", gap: "3px" }}>
-              <Heart
-                size={13}
-                color="#E54B4B"
-                fill={item.likedByMe ? "#E54B4B" : "none"}
-              />
+              <Heart size={11} fill={item.likedByMe ? "currentColor" : "none"} />
               <span>{item.likesCount}</span>
             </span>
-          </div>
-
-          <Link to={`/play/${item.id}`} className="kg-btn kg-btn--blue kg-btn--sm">
-            <Play size={14} />
-            <span>Играть</span>
-          </Link>
+          </span>
         </div>
       </div>
-    </article>
+    </Link>
   );
 }

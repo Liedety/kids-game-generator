@@ -164,7 +164,7 @@ export function useVoiceRecorder({ themes, onParsed }: UseVoiceRecorderOptions) 
     recognition.interimResults = false;
     recognition.maxAlternatives = 1;
     speechRef.current = recognition;
-    setModeLabel("Распознавание речи браузера");
+    setModeLabel("Слушаю голос...");
     setStatus("recording");
     setError(null);
 
@@ -179,8 +179,12 @@ export function useVoiceRecorder({ themes, onParsed }: UseVoiceRecorderOptions) 
       speechRef.current = null;
     };
 
-    recognition.onerror = () => {
-      setError("Микрофон не распознал голос. Проверь доступ к микрофону или введи идею текстом.");
+    recognition.onerror = (ev) => {
+      if (ev?.error === "not-allowed" || ev?.error === "service-not-allowed") {
+        setError("Разреши доступ к микрофону в браузере или напиши идею текстом.");
+      } else if (ev?.error !== "aborted") {
+        setError("Не расслышал фразу. Попробуй снова или напиши текстом.");
+      }
       setStatus("idle");
       speechRef.current = null;
     };
@@ -201,10 +205,6 @@ export function useVoiceRecorder({ themes, onParsed }: UseVoiceRecorderOptions) 
   }, []);
 
   const stopRecording = useCallback(() => {
-    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== "inactive") {
-      mediaRecorderRef.current.stop();
-      return;
-    }
     if (speechRef.current) {
       try {
         speechRef.current.stop();
@@ -212,6 +212,10 @@ export function useVoiceRecorder({ themes, onParsed }: UseVoiceRecorderOptions) 
         // Ignore stop errors
       }
       setStatus("idle");
+      return;
+    }
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== "inactive") {
+      mediaRecorderRef.current.stop();
     }
   }, []);
 
@@ -219,15 +223,18 @@ export function useVoiceRecorder({ themes, onParsed }: UseVoiceRecorderOptions) 
     if (status !== "idle") return;
     setError(null);
 
+    // Prefer built-in browser Web Speech API on HTTPS for instant zero-config dictation
+    if (startWebSpeech()) {
+      return;
+    }
+
     const canMediaRecord =
       typeof navigator !== "undefined" &&
       Boolean(navigator.mediaDevices?.getUserMedia) &&
       typeof MediaRecorder !== "undefined";
 
     if (!canMediaRecord) {
-      if (!startWebSpeech()) {
-        setError("Голосовой ввод не поддерживается этим устройством. Опиши идею текстом.");
-      }
+      setError("Голосовой ввод не поддерживается этим браузером. Опиши идею текстом.");
       return;
     }
 
@@ -260,7 +267,7 @@ export function useVoiceRecorder({ themes, onParsed }: UseVoiceRecorderOptions) 
 
         if (blob.size > MAX_AUDIO_BYTES) {
           setStatus("idle");
-          setError("Аудио слишком длинное (больше 5 МБ). Запиши короткую фразу до 30 секунд.");
+          setError("Аудио слишком длинное. Запиши короткую фразу до 30 секунд.");
           return;
         }
 
@@ -271,10 +278,12 @@ export function useVoiceRecorder({ themes, onParsed }: UseVoiceRecorderOptions) 
           setStatus("idle");
         } catch (err) {
           setStatus("idle");
-          if (err instanceof ApiClientError) {
+          if (err instanceof ApiClientError && err.code === "STT_CONFIG_ERROR") {
+            setError("Распознавание речи не поддерживается здесь. Напиши идею текстом.");
+          } else if (err instanceof ApiClientError) {
             setError(err.message);
           } else {
-            setError("Не удалось распознать голос на сервере. Попробуй снова или впиши текстом.");
+            setError("Не удалось распознать голос. Попробуй снова или впиши текстом.");
           }
         }
       };
@@ -287,9 +296,7 @@ export function useVoiceRecorder({ themes, onParsed }: UseVoiceRecorderOptions) 
       }, MAX_RECORDING_MS);
     } catch {
       cleanupMedia();
-      if (!startWebSpeech()) {
-        setError("Нет доступа к микрофону. Разреши микрофон или заполни блоки текстом.");
-      }
+      setError("Нет доступа к микрофону. Разреши микрофон или впиши игру текстом.");
     }
   }, [cleanupMedia, startWebSpeech, status]);
 

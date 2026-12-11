@@ -29,7 +29,7 @@ export function TransferQrModal({ open, onClose }: TransferQrModalProps) {
       const dataUrl = await QRCode.toDataURL(url, {
         width: 220,
         margin: 2,
-        color: { dark: "#1E293B", light: "#FFFFFF" },
+        color: { dark: "#29212E", light: "#FFFFFF" },
       });
       setQrDataUrl(dataUrl);
     } catch (err) {
@@ -74,50 +74,44 @@ export function TransferQrModal({ open, onClose }: TransferQrModalProps) {
   };
 
   return (
-    <div className="kg-modal-backdrop" role="dialog" aria-modal="true" aria-label="Вход с другого устройства">
-      <div className="kg-modal-card" style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
+    <div className="clay-modal-backdrop" role="dialog" aria-modal="true" aria-label="Вход с другого устройства">
+      <div className="clay-modal-card" style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-          <div style={{ display: "flex", alignItems: "center", gap: "8px", fontWeight: 800, fontSize: "17px" }}>
-            <QrCode size={20} color="#4C97FF" />
+          <div style={{ display: "flex", alignItems: "center", gap: "8px", fontWeight: 800, fontSize: "16px" }}>
+            <QrCode size={18} color="var(--clay-sky)" />
             <span>Войти с другого устройства</span>
           </div>
           <button
             type="button"
             aria-label="Закрыть"
             onClick={onClose}
-            style={{
-              background: "transparent",
-              border: "none",
-              cursor: "pointer",
-              color: "#64748B",
-              padding: "4px",
-            }}
+            className="clay-icon-btn"
           >
-            <X size={20} />
+            <X size={16} />
           </button>
         </div>
 
-        <p style={{ margin: 0, fontSize: "13px", color: "#64748B" }}>
+        <p style={{ margin: 0, fontSize: "13px", color: "var(--clay-muted)", fontWeight: 700 }}>
           Отсканируй QR-код на телефоне или введи код на экране входа. Код действует 5 минут.
         </p>
 
         {loading && (
-          <div className="kg-alert kg-alert--info" style={{ textAlign: "center" }}>
+          <div className="clay-alert clay-alert--info" style={{ textAlign: "center" }}>
             Создаём одноразовый код...
           </div>
         )}
 
         {error && (
-          <div className="kg-alert kg-alert--error">{error}</div>
+          <div className="clay-alert clay-alert--error">{error}</div>
         )}
 
         {!loading && !error && code && (
           <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "10px" }}>
             {qrDataUrl && (
               <div
+                className="clay-pillow"
                 style={{
-                  border: "2px solid #D8E1EC",
-                  borderRadius: "16px",
+                  borderRadius: "18px",
                   padding: "8px",
                   backgroundColor: "#FFFFFF",
                 }}
@@ -133,21 +127,28 @@ export function TransferQrModal({ open, onClose }: TransferQrModalProps) {
             )}
 
             <div
+              className="clay-well clay-mono"
               style={{
-                backgroundColor: "#F1F5F9",
-                border: "2px solid #D8E1EC",
+                backgroundColor: "var(--clay-bg)",
                 borderRadius: "14px",
-                padding: "10px 18px",
-                fontSize: "24px",
+                padding: "9px 18px",
+                fontSize: "22px",
                 fontWeight: 800,
                 letterSpacing: "4px",
-                color: "#1E293B",
+                color: "var(--clay-text)",
               }}
             >
               {code}
             </div>
 
-            <div style={{ fontSize: "13px", fontWeight: 700, color: secondsLeft > 0 ? "#38B764" : "#E54B4B" }}>
+            <div
+              className="clay-mono"
+              style={{
+                fontSize: "12.5px",
+                fontWeight: 700,
+                color: secondsLeft > 0 ? "var(--clay-mint)" : "var(--clay-coral)",
+              }}
+            >
               {secondsLeft > 0 ? `Действует ещё ${mins}:${secs}` : "Срок действия кода истёк"}
             </div>
           </div>
@@ -160,17 +161,17 @@ export function TransferQrModal({ open, onClose }: TransferQrModalProps) {
             disabled={!code}
             style={{ flex: "1 1 130px" }}
           >
-            {copied ? <Check size={16} color="#38B764" /> : <Copy size={16} />}
+            {copied ? <Check size={15} color="var(--clay-mint)" /> : <Copy size={15} />}
             <span>{copied ? "Скопировано" : "Скопировать код"}</span>
           </TactileButton>
 
           <TactileButton
-            variant="blue"
+            variant="sky"
             onClick={() => void loadCode()}
             loading={loading}
             style={{ flex: "1 1 130px" }}
           >
-            <RefreshCw size={16} />
+            <RefreshCw size={15} />
             <span>Обновить код</span>
           </TactileButton>
         </div>

@@ -31,7 +31,7 @@ CREATE TABLE IF NOT EXISTS games (
   status TEXT NOT NULL CHECK(status IN ('draft', 'published')),
   version INTEGER NOT NULL DEFAULT 1,
   theme_id TEXT NOT NULL,
-  mode TEXT NOT NULL CHECK(mode IN ('platformer', 'topdown', 'arcade')),
+  mode TEXT NOT NULL CHECK(mode IN ('html5')),
   title TEXT NOT NULL,
   summary TEXT NOT NULL,
   definition_json TEXT NOT NULL,

@@ -101,12 +101,12 @@ describe("E2E full user cycle, resilience, themes, and deployment configs (T11)"
     const dbPath = path.join(workDir, "data", "app.sqlite");
 
     const v1Draft = structuredClone(SAMPLE_GAMES[0]);
+    v1Draft.themeId = "space";
     v1Draft.title = "Космическая одиссея Алисы";
     v1Draft.summary = "Робот Бип исследует астероиды и собирает звёздные кристаллы.";
 
     const v2Draft = structuredClone(v1Draft);
     v2Draft.difficulty = "hard";
-    v2Draft.goalText = "Собери все кристаллы на турбо-режиме";
     v2Draft.title = "Космическая одиссея Алисы: Турбо";
 
     let llmCalls = 0;
@@ -139,7 +139,6 @@ describe("E2E full user cycle, resilience, themes, and deployment configs (T11)"
     });
     openApps.push(app);
 
-    // 1. Player A gets a nickname suggestion and registers
     const suggestRes = await app.inject({
       method: "GET",
       url: "/api/auth/suggest-nickname",
@@ -164,7 +163,6 @@ describe("E2E full user cycle, resilience, themes, and deployment configs (T11)"
     expect(meRes.statusCode).toBe(200);
     expect(meRes.json()).toEqual({ user: playerA.user });
 
-    // 2. Player A generates v1 draft
     const genRes = await app.inject({
       method: "POST",
       url: "/api/games/generate",
@@ -179,9 +177,9 @@ describe("E2E full user cycle, resilience, themes, and deployment configs (T11)"
     const generated = GameResponseSchema.parse(genRes.json()).game;
     expect(generated.version).toBe(1);
     expect(generated.status).toBe("draft");
+    expect(generated.mode).toBe("html5");
     expect(generated.authorNickname).toBe("АлисаКосмо");
 
-    // Draft is playable/viewable by author, hidden from guests
     const authorReadDraft = await app.inject({
       method: "GET",
       url: `/api/games/${generated.id}`,
@@ -195,7 +193,6 @@ describe("E2E full user cycle, resilience, themes, and deployment configs (T11)"
     });
     expect(guestReadDraft.statusCode).toBe(403);
 
-    // 3. Player A revises v1 -> v2 with AI
     const reviseRes = await app.inject({
       method: "POST",
       url: `/api/games/${generated.id}/revise`,
@@ -213,7 +210,6 @@ describe("E2E full user cycle, resilience, themes, and deployment configs (T11)"
       "Увеличена сложность до hard и обновлена цель игры"
     );
 
-    // 4. Player A publishes v2 to Roblox-style catalog
     const publishRes = await app.inject({
       method: "POST",
       url: `/api/games/${generated.id}/publish`,
@@ -224,7 +220,6 @@ describe("E2E full user cycle, resilience, themes, and deployment configs (T11)"
     expect(published.status).toBe("published");
     expect(published.publishedAt).toBeTruthy();
 
-    // 5. Player A generates 5-min QR transfer code and redeems on Device 2
     const transferRes = await app.inject({
       method: "POST",
       url: "/api/auth/transfer-code",
@@ -244,7 +239,6 @@ describe("E2E full user cycle, resilience, themes, and deployment configs (T11)"
     expect(device2Session.user.id).toBe(playerA.user.id);
     expect(device2Session.token).not.toBe(playerA.token);
 
-    // One-time code cannot be reused
     const reuseRes = await app.inject({
       method: "POST",
       url: "/api/auth/redeem-transfer",
@@ -252,7 +246,6 @@ describe("E2E full user cycle, resilience, themes, and deployment configs (T11)"
     });
     expect(reuseRes.statusCode).toBe(400);
 
-    // 6. Player B registers, searches catalog for Alice's game, plays and likes it
     const regBRes = await app.inject({
       method: "POST",
       url: "/api/auth/register-nickname",
@@ -273,7 +266,6 @@ describe("E2E full user cycle, resilience, themes, and deployment configs (T11)"
     expect(searchCatalog.items[0].version).toBe(2);
     expect(searchCatalog.items[0].likedByMe).toBe(false);
 
-    // Play twice -> playsCount = 2
     await app.inject({
       method: "POST",
       url: `/api/catalog/${published.id}/play`,
@@ -285,7 +277,6 @@ describe("E2E full user cycle, resilience, themes, and deployment configs (T11)"
     expect(play2Res.statusCode).toBe(200);
     expect(PlayCounterResponseSchema.parse(play2Res.json()).playsCount).toBe(2);
 
-    // Like -> likesCount = 1, likedByMe = true
     const likeRes = await app.inject({
       method: "POST",
       url: `/api/catalog/${published.id}/like`,
@@ -297,20 +288,18 @@ describe("E2E full user cycle, resilience, themes, and deployment configs (T11)"
       likedByMe: true,
     });
 
-    // Verify top_rated & popular put Alice's game first, and total catalog has 4 items (3 seeded + 1 published)
     const allCatalogRes = await app.inject({
       method: "GET",
       url: "/api/catalog?sort=top_rated",
       headers: { Authorization: `Bearer ${playerB.token}` },
     });
     const allCatalog = CatalogResponseSchema.parse(allCatalogRes.json());
-    expect(allCatalog.total).toBe(4);
+    expect(allCatalog.total).toBe(5);
     expect(allCatalog.items[0].id).toBe(published.id);
     expect(allCatalog.items[0].playsCount).toBe(2);
     expect(allCatalog.items[0].likesCount).toBe(1);
     expect(allCatalog.items[0].likedByMe).toBe(true);
 
-    // 7. Close server and restart against same SQLite WAL DB to verify durability & idempotent seeding
     await app.close();
     openApps.pop();
 
@@ -335,19 +324,15 @@ describe("E2E full user cycle, resilience, themes, and deployment configs (T11)"
       method: "GET",
       url: "/api/catalog",
     });
-    expect(CatalogResponseSchema.parse(catalogAfterRestart.json()).total).toBe(4);
+    expect(CatalogResponseSchema.parse(catalogAfterRestart.json()).total).toBe(5);
   });
 
-  it("blocks moderation violations across nickname, prompt, and nested publish fields without leaking to catalog (ФТ-6)", async () => {
-    const unsafeNestedGame = structuredClone(SAMPLE_GAMES[1]);
-    if (unsafeNestedGame.mode !== "topdown" || !unsafeNestedGame.levels[0].npc) {
-      throw new Error("Expected topdown sample with NPC");
-    }
-    unsafeNestedGame.levels[0].npc.hintText =
-      "Ищи меня на https://bad-portal.ru или +7 999 555-44-33";
+  it("blocks moderation violations across nickname, prompt, and htmlCode fields without leaking to catalog (ФТ-6)", async () => {
+    const unsafeGame = structuredClone(SAMPLE_GAMES[1]);
+    unsafeGame.summary = "Заходи к нам в +7 999 555-44-33 прямо сейчас";
 
     const llmFetch = vi.fn(async () =>
-      makeOpenAiChatResponse(JSON.stringify(unsafeNestedGame))
+      makeOpenAiChatResponse(JSON.stringify(unsafeGame))
     );
 
     const app = await buildApp({
@@ -359,7 +344,6 @@ describe("E2E full user cycle, resilience, themes, and deployment configs (T11)"
     });
     openApps.push(app);
 
-    // Unsafe nickname rejected
     const badNick = await app.inject({
       method: "POST",
       url: "/api/auth/register-nickname",
@@ -377,7 +361,6 @@ describe("E2E full user cycle, resilience, themes, and deployment configs (T11)"
     });
     const player = AuthSessionResponseSchema.parse(reg.json());
 
-    // Unsafe prompt rejected before LLM call
     const badPrompt = await app.inject({
       method: "POST",
       url: "/api/games/generate",
@@ -390,7 +373,6 @@ describe("E2E full user cycle, resilience, themes, and deployment configs (T11)"
     );
     expect(llmFetch).not.toHaveBeenCalled();
 
-    // Generate succeeds with clean prompt, but LLM output contains unsafe nested NPC hint
     const genRes = await app.inject({
       method: "POST",
       url: "/api/games/generate",
@@ -400,7 +382,6 @@ describe("E2E full user cycle, resilience, themes, and deployment configs (T11)"
     expect(genRes.statusCode).toBe(201);
     const created = GameResponseSchema.parse(genRes.json()).game;
 
-    // Publish catches nested contact/link violation and keeps status as draft
     const pubRes = await app.inject({
       method: "POST",
       url: `/api/games/${created.id}/publish`,
@@ -411,11 +392,10 @@ describe("E2E full user cycle, resilience, themes, and deployment configs (T11)"
     expect(pubErr.error.code).toBe("MODERATION_REJECTED");
     expect(pubErr.error.violations).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ field: "levels[0].npc.hintText" }),
+        expect.objectContaining({ field: "summary" }),
       ])
     );
 
-    // Must remain draft and NOT appear in catalog
     const readBack = await app.inject({
       method: "GET",
       url: `/api/games/${created.id}`,
@@ -454,7 +434,6 @@ describe("E2E full user cycle, resilience, themes, and deployment configs (T11)"
     });
     const player = AuthSessionResponseSchema.parse(reg.json());
 
-    // Simulated timeout on generate -> 504 retryable=true
     const simGenFail = await app.inject({
       method: "POST",
       url: "/api/games/generate",
@@ -468,7 +447,6 @@ describe("E2E full user cycle, resilience, themes, and deployment configs (T11)"
     const genErr = ApiErrorResponseSchema.parse(simGenFail.json());
     expect(genErr.error.retryable).toBe(true);
 
-    // Retry without simulated failure -> succeeds v1
     const genOk = await app.inject({
       method: "POST",
       url: "/api/games/generate",
@@ -478,7 +456,6 @@ describe("E2E full user cycle, resilience, themes, and deployment configs (T11)"
     expect(genOk.statusCode).toBe(201);
     const gameV1 = GameResponseSchema.parse(genOk.json()).game;
 
-    // Simulated 500 on revise -> 502 retryable=true, v1 remains untouched
     const simReviseFail = await app.inject({
       method: "POST",
       url: `/api/games/${gameV1.id}/revise`,
@@ -500,7 +477,6 @@ describe("E2E full user cycle, resilience, themes, and deployment configs (T11)"
     });
     expect(GameResponseSchema.parse(checkV1.json()).game.version).toBe(1);
 
-    // With ALLOW_TEST_HEADERS=false, simulated error header must be ignored
     const prodApp = await buildApp({
       config: {
         databasePath: ":memory:",
@@ -570,7 +546,6 @@ describe("E2E full user cycle, resilience, themes, and deployment configs (T11)"
     });
     openApps.push(app);
 
-    // 4 initial themes, zero emojis
     const themes1Res = await app.inject({
       method: "GET",
       url: "/api/themes",
@@ -580,7 +555,6 @@ describe("E2E full user cycle, resilience, themes, and deployment configs (T11)"
     expect(themes1).toHaveLength(4);
     expect(EMOJI_REGEX.test(JSON.stringify(themes1))).toBe(false);
 
-    // Hot-add 5th theme JSON dynamically
     const baseTheme = themes1[0];
     fs.writeFileSync(
       path.join(themesDir, "underwater.json"),
@@ -603,7 +577,6 @@ describe("E2E full user cycle, resilience, themes, and deployment configs (T11)"
     expect(themes2).toHaveLength(5);
     expect(themes2.some((t) => t.id === "underwater")).toBe(true);
 
-    // Voice parse-idea works with hot-added theme context
     const reg = await app.inject({
       method: "POST",
       url: "/api/auth/register-nickname",
