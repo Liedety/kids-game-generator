@@ -1,5 +1,6 @@
 import {
   getGameLevels,
+  resolveVisualStyle,
   type BiomeType,
   type GameDefinition,
   type LevelDef,
@@ -1243,6 +1244,7 @@ export function renderPlatformerFrame(
   const palette: WorldPalette = level.palette ?? def.palette;
   const biome = inferBiome(def, level);
   const weather = inferWeather(def, level, biome);
+  const vs = resolveVisualStyle(biome, level.visualStyle);
   const vp = deriveVisualPalette(palette, biome, hero.color);
 
   const shakeX =
@@ -1268,11 +1270,11 @@ export function renderPlatformerFrame(
     ctx.scale(scaleX / 2, scaleY / 2);
   }
 
-  // 1. 3-band sky + celestial + 2-layer 16-bit parallax + weather (320x240)
-  renderSkyAndParallax16Bit(ctx, biome, vp, cx, cy, nowMs);
-  renderWeather16Bit(ctx, weather, cx, cy, nowMs);
+  // 1. 3-band backdrop + celestial + 2-layer 16-bit parallax + weather (320x240)
+  renderSkyAndParallax16Bit(ctx, vs, vp, cx, cy, nowMs);
+  renderWeather16Bit(ctx, weather, vs, cx, cy, nowMs);
 
-  // 2. Platforms, bridges, and biome surface decor
+  // 2. Platforms, bridges, and themed surface decor
   const switches = level.switches ?? [];
   const renderPlatforms = state.platforms.map((p) => {
     const shakeOff =
@@ -1292,7 +1294,7 @@ export function renderPlatformerFrame(
     renderPlatforms,
     switches,
     state.switchesActivated,
-    biome,
+    vs,
     vp,
     cx,
     cy,

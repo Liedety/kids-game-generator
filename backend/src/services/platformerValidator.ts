@@ -38,6 +38,11 @@ const PRESERVED_KEYS = new Set([
   "action",
   "projectileKind",
   "pattern",
+  "backdrop",
+  "bgMotif",
+  "tileStyle",
+  "propStyle",
+  "hazardStyle",
 ]);
 
 export function stripEmojisDeep<T>(value: T): T {

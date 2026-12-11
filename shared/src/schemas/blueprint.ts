@@ -10,6 +10,7 @@ import {
   ItemSpriteSchema,
   PowerUpTypeSchema,
   ProjectileKindSchema,
+  VisualStyleSchema,
   WeatherTypeSchema,
   WorldPaletteSchema,
 } from "./sprites.js";
@@ -78,6 +79,7 @@ export const LevelBlueprintSchema = z.object({
   name: z.string().trim().min(1).max(40).optional(),
   biome: BiomeTypeSchema.default("forest"),
   weather: WeatherTypeSchema.default("clouds"),
+  visualStyle: VisualStyleSchema.optional(),
   palette: WorldPaletteSchema.optional(),
   itemSprite: ItemSpriteSchema.default("coin"),
   enemySprite: EnemySpriteSchema.default("slime"),

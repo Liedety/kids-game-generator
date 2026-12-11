@@ -430,4 +430,39 @@ describe("Platformer Block Builder", () => {
       expect(groundYs.size).toBeGreaterThanOrEqual(2);
     }
   });
+
+  it("preserves modular visualStyle and new item sprites through builder and validator", () => {
+    const bp = makeBaseBlueprint({
+      seed: 1234,
+      levels: [
+        {
+          name: "Класс 1",
+          biome: "forest",
+          weather: "none",
+          visualStyle: {
+            backdrop: "indoor_wall",
+            bgMotif: "chalkboard_windows",
+            tileStyle: "wood_desk",
+            propStyle: "books_chalk",
+            hazardStyle: "tacks",
+          },
+          itemSprite: "book",
+          enemySprite: "slime",
+          goalSprite: "flag",
+          blocks: ["start", "gap", "hazard_moving", "goal"],
+        },
+      ],
+    });
+
+    const built = buildPlatformerFromBlueprint(bp);
+    const validated = validateAndSanitizePlatformerGame(built);
+    expect(validated.levels![0].itemSprite).toBe("book");
+    expect(validated.levels![0].visualStyle).toEqual({
+      backdrop: "indoor_wall",
+      bgMotif: "chalkboard_windows",
+      tileStyle: "wood_desk",
+      propStyle: "books_chalk",
+      hazardStyle: "tacks",
+    });
+  });
 });

@@ -15,8 +15,10 @@ import {
   PLATFORMER_SUBGENRES,
   POWERUP_TYPES,
   PROJECTILE_KINDS,
+  resolveVisualStyle,
   SAMPLE_GAMES,
   ThemeConfigSchema,
+  VisualStyleSchema,
   WEATHER_TYPES,
 } from "../index.js";
 
@@ -146,5 +148,34 @@ describe("@kids-game/shared schemas & fixtures", () => {
     expect(POWERUP_TYPES).toHaveLength(4);
     expect(PROJECTILE_KINDS).toHaveLength(4);
     expect(BOSS_PATTERNS).toHaveLength(3);
+  });
+
+  it("resolves modular visualStyle defaults for all biomes and supports partial overrides", () => {
+    expect(ITEM_SPRITES).toEqual(
+      expect.arrayContaining(["book", "bell", "potion", "gear", "candy"])
+    );
+
+    for (const biome of BIOME_TYPES) {
+      const resolved = resolveVisualStyle(biome);
+      expect(resolved.backdrop).toBeTruthy();
+      expect(resolved.bgMotif).toBeTruthy();
+      expect(resolved.tileStyle).toBeTruthy();
+      expect(resolved.propStyle).toBeTruthy();
+      expect(resolved.hazardStyle).toBeTruthy();
+    }
+
+    const school = VisualStyleSchema.parse({
+      backdrop: "indoor_wall",
+      bgMotif: "chalkboard_windows",
+      tileStyle: "wood_desk",
+      propStyle: "books_chalk",
+      hazardStyle: "tacks",
+    });
+    expect(resolveVisualStyle("forest", school)).toEqual(school);
+
+    const partial = resolveVisualStyle("castle", { bgMotif: "bookshelves" });
+    expect(partial.backdrop).toBe("sky_night");
+    expect(partial.bgMotif).toBe("bookshelves");
+    expect(partial.tileStyle).toBe("stone");
   });
 });

@@ -43,6 +43,11 @@ export const ITEM_SPRITES = [
   "heart",
   "apple",
   "crown",
+  "book",
+  "bell",
+  "potion",
+  "gear",
+  "candy",
 ] as const;
 
 export const GOAL_SPRITES = [
@@ -133,3 +138,165 @@ export const WorldPaletteSchema = z.object({
 });
 
 export type WorldPalette = z.infer<typeof WorldPaletteSchema>;
+
+export const BACKDROP_TYPES = [
+  "sky_day",
+  "sky_sunset",
+  "sky_night",
+  "indoor_wall",
+  "space",
+  "cave",
+  "underwater",
+] as const;
+
+export const BG_MOTIF_TYPES = [
+  "trees",
+  "mountains",
+  "city",
+  "castle",
+  "chalkboard_windows",
+  "bookshelves",
+  "lab_monitors",
+  "candy_hills",
+  "clouds",
+  "stars",
+  "coral",
+  "volcano",
+] as const;
+
+export const TILE_STYLE_TYPES = [
+  "grass",
+  "wood_desk",
+  "brick",
+  "stone",
+  "metal",
+  "ice",
+  "sand",
+  "candy",
+  "dark_rock",
+] as const;
+
+export const PROP_STYLE_TYPES = [
+  "none",
+  "flowers",
+  "books_chalk",
+  "lamps",
+  "torches",
+  "monitors",
+  "crystals",
+  "candy_canes",
+] as const;
+
+export const HAZARD_STYLE_TYPES = [
+  "spikes",
+  "lava",
+  "electric",
+  "acid",
+  "thorns",
+  "ice_spikes",
+  "tacks",
+] as const;
+
+export const BackdropTypeSchema = z.enum(BACKDROP_TYPES);
+export const BgMotifTypeSchema = z.enum(BG_MOTIF_TYPES);
+export const TileStyleTypeSchema = z.enum(TILE_STYLE_TYPES);
+export const PropStyleTypeSchema = z.enum(PROP_STYLE_TYPES);
+export const HazardStyleTypeSchema = z.enum(HAZARD_STYLE_TYPES);
+
+export type BackdropType = z.infer<typeof BackdropTypeSchema>;
+export type BgMotifType = z.infer<typeof BgMotifTypeSchema>;
+export type TileStyleType = z.infer<typeof TileStyleTypeSchema>;
+export type PropStyleType = z.infer<typeof PropStyleTypeSchema>;
+export type HazardStyleType = z.infer<typeof HazardStyleTypeSchema>;
+
+export const VisualStyleSchema = z.object({
+  backdrop: BackdropTypeSchema.optional(),
+  bgMotif: BgMotifTypeSchema.optional(),
+  tileStyle: TileStyleTypeSchema.optional(),
+  propStyle: PropStyleTypeSchema.optional(),
+  hazardStyle: HazardStyleTypeSchema.optional(),
+});
+
+export type VisualStyle = z.infer<typeof VisualStyleSchema>;
+
+export interface ResolvedVisualStyle {
+  backdrop: BackdropType;
+  bgMotif: BgMotifType;
+  tileStyle: TileStyleType;
+  propStyle: PropStyleType;
+  hazardStyle: HazardStyleType;
+}
+
+const BIOME_DEFAULT_VISUAL_STYLE: Record<BiomeType, ResolvedVisualStyle> = {
+  forest: {
+    backdrop: "sky_day",
+    bgMotif: "trees",
+    tileStyle: "grass",
+    propStyle: "flowers",
+    hazardStyle: "thorns",
+  },
+  space: {
+    backdrop: "space",
+    bgMotif: "stars",
+    tileStyle: "metal",
+    propStyle: "monitors",
+    hazardStyle: "electric",
+  },
+  lava: {
+    backdrop: "cave",
+    bgMotif: "volcano",
+    tileStyle: "dark_rock",
+    propStyle: "torches",
+    hazardStyle: "lava",
+  },
+  snow: {
+    backdrop: "sky_day",
+    bgMotif: "mountains",
+    tileStyle: "ice",
+    propStyle: "crystals",
+    hazardStyle: "ice_spikes",
+  },
+  castle: {
+    backdrop: "sky_night",
+    bgMotif: "castle",
+    tileStyle: "stone",
+    propStyle: "torches",
+    hazardStyle: "spikes",
+  },
+  desert: {
+    backdrop: "sky_sunset",
+    bgMotif: "mountains",
+    tileStyle: "sand",
+    propStyle: "crystals",
+    hazardStyle: "spikes",
+  },
+  underwater: {
+    backdrop: "underwater",
+    bgMotif: "coral",
+    tileStyle: "stone",
+    propStyle: "crystals",
+    hazardStyle: "acid",
+  },
+  sky: {
+    backdrop: "sky_day",
+    bgMotif: "clouds",
+    tileStyle: "brick",
+    propStyle: "lamps",
+    hazardStyle: "electric",
+  },
+};
+
+export function resolveVisualStyle(
+  biome: BiomeType = "forest",
+  visualStyle?: VisualStyle
+): ResolvedVisualStyle {
+  const base = BIOME_DEFAULT_VISUAL_STYLE[biome] ?? BIOME_DEFAULT_VISUAL_STYLE.forest;
+  if (!visualStyle) return { ...base };
+  return {
+    backdrop: visualStyle.backdrop ?? base.backdrop,
+    bgMotif: visualStyle.bgMotif ?? base.bgMotif,
+    tileStyle: visualStyle.tileStyle ?? base.tileStyle,
+    propStyle: visualStyle.propStyle ?? base.propStyle,
+    hazardStyle: visualStyle.hazardStyle ?? base.hazardStyle,
+  };
+}

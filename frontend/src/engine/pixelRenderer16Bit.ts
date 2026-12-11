@@ -1,9 +1,12 @@
 import type {
-  BiomeType,
   GameDefinition,
+  HazardStyleType,
   LevelDef,
   PlatformTile,
+  PropStyleType,
+  ResolvedVisualStyle,
   SwitchDef,
+  TileStyleType,
   WeatherType,
 } from "@kids-game/shared";
 import type { VisualPalette } from "./paletteShade.ts";
@@ -40,39 +43,64 @@ export interface HudRenderState {
 
 export function renderSkyAndParallax16Bit(
   ctx: CanvasRenderingContext2D,
-  biome: BiomeType,
+  vs: ResolvedVisualStyle,
   vp: VisualPalette,
   cx: number,
   cy: number,
   nowMs: number
 ): void {
-  // 1. 3-band sky gradient + 2px checkerboard dithering
-  ctx.fillStyle = vp.skyTop;
-  ctx.fillRect(0, 0, RENDER_W, 82);
-  ctx.fillStyle = vp.skyMid;
-  ctx.fillRect(0, 82, RENDER_W, 82);
-  ctx.fillStyle = vp.skyBottom;
-  ctx.fillRect(0, 164, RENDER_W, RENDER_H - 164);
-
-  // Dither strip between skyTop and skyMid
-  ctx.fillStyle = vp.skyMid;
-  for (let x = 0; x < RENDER_W; x += 4) {
-    ctx.fillRect(x, 78, 2, 2);
-    ctx.fillRect(x + 2, 80, 2, 2);
-  }
-  ctx.fillStyle = vp.skyBottom;
-  for (let x = 0; x < RENDER_W; x += 4) {
-    ctx.fillRect(x, 160, 2, 2);
-    ctx.fillRect(x + 2, 162, 2, 2);
-  }
-
-  // 2. Celestial body / atmospheric backdrop
+  const { backdrop, bgMotif } = vs;
   const t = nowMs / 1000;
   const farShift = Math.floor(cx * 0.25);
   const midShift = Math.floor(cx * 0.52);
 
-  if (biome === "space") {
-    // Distant ringed planet + smaller moon
+  // 1. Backdrop layer (3-band sky or interior wall / cave)
+  if (backdrop === "indoor_wall") {
+    // Interior wall: upper plaster wall, subtle vertical panel seams, chair rail & wainscot
+    ctx.fillStyle = vp.skyTop;
+    ctx.fillRect(0, 0, RENDER_W, 18);
+    ctx.fillStyle = vp.skyMid;
+    ctx.fillRect(0, 18, RENDER_W, RENDER_H - 64);
+    // Subtle vertical wallpaper seams
+    ctx.fillStyle = "rgba(0,0,0,0.08)";
+    const seamShift = Math.floor(cx * 0.35);
+    for (let i = 0; i < 9; i += 1) {
+      const sx = ((i * 44 - seamShift) % 396 + 396) % 396 - 16;
+      ctx.fillRect(sx, 18, 2, RENDER_H - 64);
+    }
+    // Wainscot rail & lower paneling
+    ctx.fillStyle = vp.platOutline;
+    ctx.fillRect(0, RENDER_H - 48, RENDER_W, 3);
+    ctx.fillStyle = vp.skyBottom;
+    ctx.fillRect(0, RENDER_H - 45, RENDER_W, 45);
+    ctx.fillStyle = "rgba(0,0,0,0.12)";
+    for (let i = 0; i < 12; i += 1) {
+      const wx = ((i * 32 - seamShift) % 384 + 384) % 384 - 16;
+      ctx.fillRect(wx + 4, RENDER_H - 40, 24, 34);
+    }
+  } else {
+    ctx.fillStyle = vp.skyTop;
+    ctx.fillRect(0, 0, RENDER_W, 82);
+    ctx.fillStyle = vp.skyMid;
+    ctx.fillRect(0, 82, RENDER_W, 82);
+    ctx.fillStyle = vp.skyBottom;
+    ctx.fillRect(0, 164, RENDER_W, RENDER_H - 164);
+
+    // Dither strips
+    ctx.fillStyle = vp.skyMid;
+    for (let x = 0; x < RENDER_W; x += 4) {
+      ctx.fillRect(x, 78, 2, 2);
+      ctx.fillRect(x + 2, 80, 2, 2);
+    }
+    ctx.fillStyle = vp.skyBottom;
+    for (let x = 0; x < RENDER_W; x += 4) {
+      ctx.fillRect(x, 160, 2, 2);
+      ctx.fillRect(x + 2, 162, 2, 2);
+    }
+  }
+
+  // 2. Celestial body / atmospheric accent (never in indoor_wall)
+  if (backdrop === "space") {
     const px = ((236 - Math.floor(cx * 0.14)) % 380 + 380) % 380 - 30;
     ctx.fillStyle = vp.celestial;
     ctx.fillRect(px, 26, 28, 28);
@@ -87,21 +115,33 @@ export function renderSkyAndParallax16Bit(
     const mx = ((68 - Math.floor(cx * 0.08)) % 360 + 360) % 360 - 20;
     ctx.fillStyle = "rgba(255,255,255,0.22)";
     ctx.fillRect(mx, 64, 12, 12);
-  } else if (biome === "castle") {
-    // Crescent moon
+  } else if (backdrop === "sky_night") {
+    // Crescent moon + faint static stars
     const mx = ((248 - Math.floor(cx * 0.1)) % 360 + 360) % 360 - 20;
     ctx.fillStyle = vp.celestial;
     ctx.fillRect(mx, 22, 20, 20);
     ctx.fillStyle = vp.skyTop;
     ctx.fillRect(mx + 6, 20, 16, 16);
-  } else if (biome === "lava") {
-    // Volcanic horizon glow
+    ctx.fillStyle = "rgba(255,255,255,0.45)";
+    for (let i = 0; i < 14; i += 1) {
+      const sx = (i * 47 + 19) % RENDER_W;
+      const sy = 10 + ((i * 23) % 72);
+      ctx.fillRect(sx, sy, 2, 2);
+    }
+  } else if (backdrop === "cave") {
+    // Ceiling stalactites + volcanic horizon glow
+    ctx.fillStyle = vp.platOutline;
+    for (let i = 0; i < 10; i += 1) {
+      const sx = ((i * 38 - farShift) % 380 + 380) % 380 - 14;
+      const sh = 12 + (i % 3) * 8;
+      ctx.fillRect(sx, 0, 12, sh);
+      ctx.fillRect(sx + 3, sh, 6, 6);
+    }
     ctx.fillStyle = "rgba(240, 110, 48, 0.16)";
     ctx.fillRect(0, 176, RENDER_W, 64);
     ctx.fillStyle = "rgba(255, 168, 70, 0.14)";
     ctx.fillRect(0, 204, RENDER_W, 36);
-  } else if (biome === "underwater") {
-    // Diagonal light shafts from surface
+  } else if (backdrop === "underwater") {
     ctx.fillStyle = "rgba(180, 245, 245, 0.11)";
     for (let i = 0; i < 4; i += 1) {
       const rx = ((i * 88 + 20 - Math.floor(cx * 0.18 + Math.sin(t + i) * 4)) % 360 + 360) % 360 - 24;
@@ -109,8 +149,14 @@ export function renderSkyAndParallax16Bit(
         ctx.fillRect(rx + step * 3, step * 22, 14, 22);
       }
     }
-  } else {
-    // Warm sun / bright moon disc
+  } else if (backdrop === "sky_sunset") {
+    // Low warm horizon sun + sunset band
+    const sx = ((220 - Math.floor(cx * 0.08)) % 360 + 360) % 360 - 20;
+    ctx.fillStyle = "rgba(255, 196, 120, 0.22)";
+    ctx.fillRect(sx - 6, 86, 36, 36);
+    ctx.fillStyle = vp.celestial;
+    ctx.fillRect(sx, 92, 24, 24);
+  } else if (backdrop === "sky_day") {
     const sx = ((254 - Math.floor(cx * 0.08)) % 360 + 360) % 360 - 20;
     ctx.fillStyle = "rgba(255, 248, 210, 0.18)";
     ctx.fillRect(sx - 4, 18, 28, 28);
@@ -118,28 +164,64 @@ export function renderSkyAndParallax16Bit(
     ctx.fillRect(sx, 22, 20, 20);
   }
 
-  // 3. Layer 1: Far silhouettes (320x240)
-  ctx.fillStyle = vp.parallaxFar;
-  if (biome === "forest") {
+  // 3. Layer 1 & Layer 2: Modular 2-layer parallax by bgMotif
+  if (bgMotif === "trees") {
+    ctx.fillStyle = vp.parallaxFar;
     for (let i = 0; i < 6; i += 1) {
       const hx = ((i * 68 - farShift) % 408 + 408) % 408 - 44;
       ctx.fillRect(hx, RENDER_H - 58, 62, 58);
       ctx.fillRect(hx + 8, RENDER_H - 70, 46, 12);
       ctx.fillRect(hx + 18, RENDER_H - 78, 26, 8);
     }
-  } else if (biome === "snow") {
+    ctx.fillStyle = vp.parallaxMid;
+    for (let i = 0; i < 9; i += 1) {
+      const tx = ((i * 44 - midShift) % 396 + 396) % 396 - 28;
+      ctx.fillRect(tx + 9, RENDER_H - 42, 6, 42);
+      ctx.fillRect(tx, RENDER_H - 40, 24, 16);
+      ctx.fillRect(tx + 4, RENDER_H - 54, 16, 14);
+      ctx.fillRect(tx + 8, RENDER_H - 64, 8, 10);
+    }
+  } else if (bgMotif === "mountains") {
     for (let i = 0; i < 6; i += 1) {
       const mx = ((i * 64 - farShift) % 384 + 384) % 384 - 36;
       ctx.fillStyle = vp.parallaxFar;
       ctx.fillRect(mx, RENDER_H - 52, 52, 52);
       ctx.fillRect(mx + 8, RENDER_H - 74, 36, 22);
       ctx.fillRect(mx + 16, RENDER_H - 92, 20, 18);
-      // Snow cap
       ctx.fillStyle = vp.platTopLight;
       ctx.fillRect(mx + 16, RENDER_H - 92, 20, 10);
       ctx.fillRect(mx + 12, RENDER_H - 82, 28, 6);
     }
-  } else if (biome === "castle") {
+    ctx.fillStyle = vp.parallaxMid;
+    for (let i = 0; i < 9; i += 1) {
+      const tx = ((i * 44 - midShift) % 396 + 396) % 396 - 28;
+      ctx.fillRect(tx + 9, RENDER_H - 42, 6, 42);
+      ctx.fillRect(tx, RENDER_H - 40, 24, 16);
+      ctx.fillRect(tx + 4, RENDER_H - 54, 16, 14);
+    }
+  } else if (bgMotif === "city") {
+    // Far skyline
+    for (let i = 0; i < 8; i += 1) {
+      const bx = ((i * 48 - farShift) % 384 + 384) % 384 - 24;
+      const bh = 62 + (i % 3) * 24;
+      ctx.fillStyle = vp.parallaxFar;
+      ctx.fillRect(bx, RENDER_H - bh, 36, bh);
+      ctx.fillStyle = vp.accent;
+      for (let wy = RENDER_H - bh + 10; wy < RENDER_H - 22; wy += 16) {
+        ctx.fillRect(bx + 7, wy, 6, 8);
+        ctx.fillRect(bx + 21, wy, 6, 8);
+      }
+    }
+    // Midground buildings
+    for (let i = 0; i < 6; i += 1) {
+      const bx = ((i * 64 - midShift) % 384 + 384) % 384 - 28;
+      const bh = 42 + (i % 2) * 18;
+      ctx.fillStyle = vp.parallaxMid;
+      ctx.fillRect(bx, RENDER_H - bh, 46, bh);
+      ctx.fillStyle = vp.platTopLight;
+      ctx.fillRect(bx, RENDER_H - bh, 46, 3);
+    }
+  } else if (bgMotif === "castle") {
     for (let i = 0; i < 7; i += 1) {
       const tx = ((i * 58 - farShift) % 406 + 406) % 406 - 36;
       const h = i % 2 === 0 ? 86 : 64;
@@ -147,22 +229,133 @@ export function renderSkyAndParallax16Bit(
       ctx.fillRect(tx, RENDER_H - h, 34, h);
       ctx.fillRect(tx, RENDER_H - h - 8, 9, 8);
       ctx.fillRect(tx + 25, RENDER_H - h - 8, 9, 8);
-      // Warm lit window
       ctx.fillStyle = vp.accent;
       ctx.fillRect(tx + 14, RENDER_H - h + 16, 6, 8);
     }
-  } else if (biome === "desert") {
+    for (let i = 0; i < 7; i += 1) {
+      const px = ((i * 58 - midShift) % 406 + 406) % 406 - 24;
+      ctx.fillStyle = vp.parallaxMid;
+      ctx.fillRect(px, RENDER_H - 48, 14, 48);
+      ctx.fillStyle = vp.accent;
+      ctx.fillRect(px + 4, RENDER_H - 52, 6, 4);
+    }
+  } else if (bgMotif === "chalkboard_windows") {
+    // Far layer: school windows & green chalkboards on wall
     for (let i = 0; i < 4; i += 1) {
-      const px = ((i * 96 - farShift) % 384 + 384) % 384 - 48;
-      for (let step = 0; step < 9; step += 1) {
-        ctx.fillStyle = vp.parallaxFar;
-        ctx.fillRect(px + step * 4, RENDER_H - 22 - step * 6, 72 - step * 8, 6);
-        // Shadowed right slope
-        ctx.fillStyle = vp.parallaxMid;
-        ctx.fillRect(px + 36, RENDER_H - 22 - step * 6, Math.max(0, 36 - step * 4), 6);
+      const bx = ((i * 116 - farShift) % 464 + 464) % 464 - 48;
+      if (i % 2 === 0) {
+        // Classroom chalkboard
+        ctx.fillStyle = "#5C3D28";
+        ctx.fillRect(bx, 56, 76, 44);
+        ctx.fillStyle = "#24543B";
+        ctx.fillRect(bx + 4, 60, 68, 34);
+        // Chalk scribbles & ledge
+        ctx.fillStyle = "#E8F0E8";
+        ctx.fillRect(bx + 12, 70, 22, 2);
+        ctx.fillRect(bx + 16, 78, 34, 2);
+        ctx.fillRect(bx + 46, 68, 14, 2);
+        ctx.fillStyle = "#D4A373";
+        ctx.fillRect(bx + 2, 96, 72, 4);
+      } else {
+        // Sunlit classroom window
+        ctx.fillStyle = vp.platOutline;
+        ctx.fillRect(bx + 10, 50, 44, 52);
+        ctx.fillStyle = "#B8E6FA";
+        ctx.fillRect(bx + 13, 53, 38, 46);
+        ctx.fillStyle = "#FFFFFF";
+        ctx.fillRect(bx + 31, 53, 2, 46);
+        ctx.fillRect(bx + 13, 75, 38, 2);
       }
     }
-  } else if (biome === "lava") {
+    // Mid layer: school lockers along lower wall
+    for (let i = 0; i < 8; i += 1) {
+      const lx = ((i * 52 - midShift) % 416 + 416) % 416 - 24;
+      ctx.fillStyle = vp.parallaxMid;
+      ctx.fillRect(lx, RENDER_H - 64, 20, 64);
+      ctx.fillStyle = "rgba(0,0,0,0.22)";
+      ctx.fillRect(lx + 4, RENDER_H - 58, 12, 4);
+      ctx.fillRect(lx + 4, RENDER_H - 52, 12, 2);
+      ctx.fillStyle = vp.accentLight;
+      ctx.fillRect(lx + 15, RENDER_H - 36, 2, 4);
+    }
+  } else if (bgMotif === "bookshelves") {
+    // Tall library bookshelves with colorful pixel book spines
+    const spineColors = [vp.accent, "#C9524A", "#4C8AC9", "#55A65A", "#D9A84E"];
+    for (let i = 0; i < 5; i += 1) {
+      const sx = ((i * 84 - farShift) % 420 + 420) % 420 - 36;
+      ctx.fillStyle = vp.parallaxFar;
+      ctx.fillRect(sx, 48, 56, RENDER_H - 48);
+      ctx.fillStyle = vp.platBodyDark;
+      ctx.fillRect(sx + 4, 54, 48, RENDER_H - 62);
+      for (let shelf = 0; shelf < 3; shelf += 1) {
+        const sy = 68 + shelf * 36;
+        for (let b = 0; b < 6; b += 1) {
+          ctx.fillStyle = spineColors[(i + shelf + b) % spineColors.length];
+          ctx.fillRect(sx + 6 + b * 7, sy - 14, 5, 14);
+        }
+        ctx.fillStyle = vp.parallaxMid;
+        ctx.fillRect(sx + 2, sy, 52, 4);
+      }
+    }
+  } else if (bgMotif === "lab_monitors") {
+    // Wall-mounted monitors & blinking lab indicators
+    for (let i = 0; i < 5; i += 1) {
+      const mx = ((i * 88 - farShift) % 440 + 440) % 440 - 36;
+      ctx.fillStyle = vp.platOutline;
+      ctx.fillRect(mx, 56, 48, 36);
+      ctx.fillStyle = "#142634";
+      ctx.fillRect(mx + 3, 59, 42, 30);
+      const blink = Math.floor(t * 3 + i) % 2 === 0;
+      ctx.fillStyle = blink ? "#4CE0B3" : "#329E80";
+      ctx.fillRect(mx + 7, 72, 10, 2);
+      ctx.fillRect(mx + 17, 66, 6, 8);
+      ctx.fillRect(mx + 23, 72, 16, 2);
+      ctx.fillStyle = vp.accent;
+      ctx.fillRect(mx + 6, 83, 4, 3);
+    }
+    // Midground server racks / pipes
+    for (let i = 0; i < 7; i += 1) {
+      const px = ((i * 58 - midShift) % 406 + 406) % 406 - 24;
+      ctx.fillStyle = vp.parallaxMid;
+      ctx.fillRect(px, RENDER_H - 58, 18, 58);
+      ctx.fillStyle = Math.floor(t * 2 + i) % 2 === 0 ? "#50E3C2" : vp.accent;
+      ctx.fillRect(px + 4, RENDER_H - 50, 4, 3);
+    }
+  } else if (bgMotif === "candy_hills") {
+    // Pastel rounded candy hills & giant candy canes
+    for (let i = 0; i < 5; i += 1) {
+      const hx = ((i * 80 - farShift) % 400 + 400) % 400 - 40;
+      ctx.fillStyle = vp.parallaxFar;
+      ctx.fillRect(hx, RENDER_H - 60, 64, 60);
+      ctx.fillRect(hx + 10, RENDER_H - 76, 44, 16);
+      ctx.fillStyle = vp.accentLight;
+      ctx.fillRect(hx + 22, RENDER_H - 76, 20, 6);
+    }
+    for (let i = 0; i < 7; i += 1) {
+      const cxPos = ((i * 56 - midShift) % 392 + 392) % 392 - 20;
+      ctx.fillStyle = "#FFF4F7";
+      ctx.fillRect(cxPos, RENDER_H - 48, 8, 48);
+      ctx.fillRect(cxPos, RENDER_H - 54, 16, 6);
+      ctx.fillStyle = vp.accent;
+      ctx.fillRect(cxPos, RENDER_H - 42, 8, 6);
+      ctx.fillRect(cxPos, RENDER_H - 26, 8, 6);
+    }
+  } else if (bgMotif === "coral") {
+    for (let i = 0; i < 6; i += 1) {
+      const rx = ((i * 66 - farShift) % 396 + 396) % 396 - 32;
+      ctx.fillStyle = vp.parallaxFar;
+      ctx.fillRect(rx, RENDER_H - 70, 14, 70);
+      ctx.fillRect(rx + 26, RENDER_H - 58, 14, 58);
+      ctx.fillRect(rx, RENDER_H - 74, 40, 10);
+    }
+    ctx.fillStyle = vp.parallaxMid;
+    for (let i = 0; i < 10; i += 1) {
+      const kx = ((i * 38 - midShift) % 380 + 380) % 380 - 16;
+      const sway = Math.round(Math.sin(t * 2 + i) * 2);
+      ctx.fillRect(kx, RENDER_H - 40, 5, 40);
+      ctx.fillRect(kx + sway, RENDER_H - 56, 5, 18);
+    }
+  } else if (bgMotif === "volcano") {
     for (let i = 0; i < 4; i += 1) {
       const vx = ((i * 94 - farShift) % 376 + 376) % 376 - 44;
       ctx.fillStyle = vp.parallaxFar;
@@ -171,63 +364,6 @@ export function renderSkyAndParallax16Bit(
       ctx.fillStyle = vp.hazard;
       ctx.fillRect(vx + 24, RENDER_H - 82, 18, 6);
     }
-  } else if (biome === "underwater") {
-    for (let i = 0; i < 6; i += 1) {
-      const rx = ((i * 66 - farShift) % 396 + 396) % 396 - 32;
-      ctx.fillStyle = vp.parallaxFar;
-      ctx.fillRect(rx, RENDER_H - 70, 14, 70);
-      ctx.fillRect(rx + 26, RENDER_H - 58, 14, 58);
-      ctx.fillRect(rx, RENDER_H - 74, 40, 10);
-    }
-  } else if (biome === "sky") {
-    for (let i = 0; i < 5; i += 1) {
-      const ix = ((i * 80 - farShift) % 400 + 400) % 400 - 40;
-      const iy = 86 + (i % 2) * 30;
-      ctx.fillStyle = "rgba(255,255,255,0.28)";
-      ctx.fillRect(ix, iy, 52, 12);
-      ctx.fillRect(ix + 10, iy - 8, 32, 8);
-    }
-  } else {
-    // space far asteroids
-    for (let i = 0; i < 7; i += 1) {
-      const ax = ((i * 58 - farShift) % 406 + 406) % 406 - 24;
-      const ay = ((i * 41 - Math.floor(cy * 0.35)) % RENDER_H + RENDER_H) % RENDER_H;
-      ctx.fillStyle = "rgba(255,255,255,0.14)";
-      ctx.fillRect(ax, ay, 14, 10);
-      ctx.fillRect(ax + 3, ay - 2, 8, 14);
-    }
-  }
-
-  // 4. Layer 2: Mid-ground silhouettes (320x240)
-  ctx.fillStyle = vp.parallaxMid;
-  if (biome === "forest" || biome === "snow") {
-    for (let i = 0; i < 9; i += 1) {
-      const tx = ((i * 44 - midShift) % 396 + 396) % 396 - 28;
-      ctx.fillStyle = vp.parallaxMid;
-      ctx.fillRect(tx + 9, RENDER_H - 42, 6, 42);
-      ctx.fillRect(tx, RENDER_H - 40, 24, 16);
-      ctx.fillRect(tx + 4, RENDER_H - 54, 16, 14);
-      ctx.fillRect(tx + 8, RENDER_H - 64, 8, 10);
-      if (biome === "snow") {
-        ctx.fillStyle = vp.platTopLight;
-        ctx.fillRect(tx + 8, RENDER_H - 64, 8, 4);
-      }
-    }
-  } else if (biome === "desert") {
-    for (let i = 0; i < 7; i += 1) {
-      const dx = ((i * 56 - midShift) % 392 + 392) % 392 - 24;
-      ctx.fillRect(dx + 6, RENDER_H - 36, 6, 36);
-      ctx.fillRect(dx, RENDER_H - 26, 6, 8);
-      ctx.fillRect(dx + 12, RENDER_H - 30, 6, 8);
-    }
-  } else if (biome === "underwater") {
-    for (let i = 0; i < 10; i += 1) {
-      const kx = ((i * 38 - midShift) % 380 + 380) % 380 - 16;
-      const sway = Math.round(Math.sin(t * 2 + i) * 2);
-      ctx.fillRect(kx, RENDER_H - 40, 5, 40);
-      ctx.fillRect(kx + sway, RENDER_H - 56, 5, 18);
-    }
-  } else if (biome === "lava" || biome === "castle") {
     for (let i = 0; i < 7; i += 1) {
       const px = ((i * 58 - midShift) % 406 + 406) % 406 - 24;
       ctx.fillStyle = vp.parallaxMid;
@@ -235,7 +371,14 @@ export function renderSkyAndParallax16Bit(
       ctx.fillStyle = vp.accent;
       ctx.fillRect(px + 4, RENDER_H - 52, 6, 4);
     }
-  } else if (biome === "sky") {
+  } else if (bgMotif === "clouds") {
+    for (let i = 0; i < 5; i += 1) {
+      const ix = ((i * 80 - farShift) % 400 + 400) % 400 - 40;
+      const iy = 86 + (i % 2) * 30;
+      ctx.fillStyle = "rgba(255,255,255,0.28)";
+      ctx.fillRect(ix, iy, 52, 12);
+      ctx.fillRect(ix + 10, iy - 8, 32, 8);
+    }
     ctx.fillStyle = "rgba(255,255,255,0.34)";
     for (let i = 0; i < 5; i += 1) {
       const sx = ((i * 76 - midShift) % 380 + 380) % 380 - 30;
@@ -244,7 +387,14 @@ export function renderSkyAndParallax16Bit(
       ctx.fillRect(sx + 8, sy - 6, 24, 6);
     }
   } else {
-    // space mid crystals/satellites
+    // stars: asteroids & satellites
+    for (let i = 0; i < 7; i += 1) {
+      const ax = ((i * 58 - farShift) % 406 + 406) % 406 - 24;
+      const ay = ((i * 41 - Math.floor(cy * 0.35)) % RENDER_H + RENDER_H) % RENDER_H;
+      ctx.fillStyle = "rgba(255,255,255,0.14)";
+      ctx.fillRect(ax, ay, 14, 10);
+      ctx.fillRect(ax + 3, ay - 2, 8, 14);
+    }
     ctx.fillStyle = "rgba(255,255,255,0.12)";
     for (let i = 0; i < 8; i += 1) {
       const sx = ((i * 48 - midShift) % 384 + 384) % 384 - 20;
@@ -257,11 +407,19 @@ export function renderSkyAndParallax16Bit(
 export function renderWeather16Bit(
   ctx: CanvasRenderingContext2D,
   weather: WeatherType,
+  vs: ResolvedVisualStyle,
   cx: number,
   cy: number,
   nowMs: number
 ): void {
   if (weather === "none") return;
+  // Suppress outdoor weather inside buildings
+  if (
+    vs.backdrop === "indoor_wall" &&
+    (weather === "clouds" || weather === "rain" || weather === "snow")
+  ) {
+    return;
+  }
   const t = nowMs / 1000;
 
   if (weather === "stars") {
@@ -270,7 +428,7 @@ export function renderWeather16Bit(
       const sy = ((i * 71 - Math.floor(cy * 0.4)) % RENDER_H + RENDER_H) % RENDER_H;
       const phase = Math.floor(t * 2.5 + i) % 4;
       ctx.fillStyle = phase === 0 ? "rgba(255,255,255,0.85)" : "rgba(220,235,255,0.45)";
-      if (phase === 0) {
+      if (phase === 0 && vs.backdrop !== "indoor_wall") {
         ctx.fillRect(sx - 1, sy, 4, 2);
         ctx.fillRect(sx, sy - 1, 2, 4);
       } else {
@@ -302,7 +460,12 @@ export function renderWeather16Bit(
     }
   } else if (weather === "embers") {
     for (let i = 0; i < 22; i += 1) {
-      ctx.fillStyle = i % 2 === 0 ? "rgba(248,178,66,0.86)" : "rgba(232,90,48,0.78)";
+      ctx.fillStyle =
+        vs.backdrop === "indoor_wall"
+          ? "rgba(255,244,200,0.42)"
+          : i % 2 === 0
+            ? "rgba(248,178,66,0.86)"
+            : "rgba(232,90,48,0.78)";
       const ex = (((i * 37 + Math.sin(t * 2.2 + i) * 10 - cx * 0.35) % RENDER_W) + RENDER_W) % RENDER_W;
       const ey = (((RENDER_H - ((i * 29 + t * (32 + (i % 4) * 9)) % RENDER_H)) % RENDER_H) + RENDER_H) % RENDER_H;
       ctx.fillRect(Math.round(ex), Math.round(ey), 2, 2);
@@ -316,17 +479,17 @@ function renderPlatformDecor16Bit(
   px: number,
   py: number,
   pw: number,
-  biome: BiomeType,
+  propStyle: PropStyleType,
   weather: WeatherType,
   vp: VisualPalette,
   nowMs: number
 ): void {
   // Only place decor on wide solid ground blocks so narrow/floating ledges remain clean
-  if (p.kind !== "solid" || p.h < 14 || pw < 92) return;
+  if (propStyle === "none" || p.kind !== "solid" || p.h < 14 || pw < 92) return;
   const seed = Math.abs(Math.round(p.x * 7 + p.y * 13));
   const t = nowMs / 1000;
 
-  if (biome === "forest") {
+  if (propStyle === "flowers") {
     for (let offset = 10; offset < pw - 16; offset += 28) {
       const gx = px + offset;
       ctx.fillStyle = vp.platOutline;
@@ -339,7 +502,31 @@ function renderPlatformDecor16Bit(
         ctx.fillRect(gx + 1, py - 6, 3, 2);
       }
     }
-  } else if (biome === "castle" || biome === "lava") {
+  } else if (propStyle === "books_chalk") {
+    // Neat stack of 2-3 books + pencil near left edge
+    const bx = px + 10;
+    ctx.fillStyle = vp.platOutline;
+    ctx.fillRect(bx - 1, py - 9, 14, 9);
+    ctx.fillStyle = "#4C8AC9";
+    ctx.fillRect(bx, py - 4, 12, 4);
+    ctx.fillStyle = "#E8EEF4";
+    ctx.fillRect(bx + 1, py - 3, 10, 2);
+    ctx.fillStyle = "#C9524A";
+    ctx.fillRect(bx + 1, py - 8, 10, 4);
+    ctx.fillStyle = "#F5D061";
+    ctx.fillRect(bx + 2, py - 7, 8, 2);
+  } else if (propStyle === "lamps") {
+    // Cozy lamp post near left edge
+    const lx = px + 10;
+    ctx.fillStyle = vp.platOutline;
+    ctx.fillRect(lx - 1, py - 12, 6, 12);
+    ctx.fillStyle = "#4E5A68";
+    ctx.fillRect(lx + 1, py - 8, 2, 8);
+    ctx.fillStyle = "#FFE58F";
+    ctx.fillRect(lx - 1, py - 12, 6, 4);
+    ctx.fillStyle = "#FFF8D6";
+    ctx.fillRect(lx, py - 11, 4, 2);
+  } else if (propStyle === "torches") {
     // Stone torch sconce near left edge on wide ground (skip when raining)
     if (pw >= 112 && weather !== "rain" && seed % 2 === 0) {
       const tx = px + 10;
@@ -355,34 +542,222 @@ function renderPlatformDecor16Bit(
       ctx.fillStyle = flicker ? "#FFF5C8" : "#E89B38";
       ctx.fillRect(tx, py - (flicker ? 11 : 10), 4, 3);
     }
-  } else if (biome === "snow") {
-    const sx = px + 10;
-    ctx.fillStyle = vp.platTopLight;
-    ctx.fillRect(sx, py - 3, 10, 3);
-    ctx.fillRect(sx + 2, py - 5, 6, 2);
-  } else if (biome === "desert") {
-    if (seed % 3 !== 0) {
-      const cx = px + 10;
-      ctx.fillStyle = vp.platOutline;
-      ctx.fillRect(cx - 1, py - 10, 6, 10);
-      ctx.fillStyle = vp.decorPrimary;
-      ctx.fillRect(cx, py - 9, 4, 9);
-      ctx.fillRect(cx - 3, py - 7, 3, 3);
-      ctx.fillRect(cx + 4, py - 6, 3, 3);
-    }
-  } else if (biome === "underwater") {
-    const cx = px + 10;
-    const sway = Math.round(Math.sin(t * 2.5 + seed) * 1);
-    ctx.fillStyle = vp.decorPrimary;
-    ctx.fillRect(cx, py - 6, 3, 6);
-    ctx.fillRect(cx + sway, py - 10, 3, 4);
-  } else if (biome === "space") {
-    const bx = px + pw - 10;
+  } else if (propStyle === "monitors") {
+    // Compact lab terminal / blinking beacon near left edge
+    const mx = px + 10;
     const on = Math.floor(t * 2 + seed) % 2 === 0;
     ctx.fillStyle = vp.platOutline;
-    ctx.fillRect(bx - 1, py - 5, 5, 5);
-    ctx.fillStyle = on ? vp.accentLight : vp.platBodyDark;
-    ctx.fillRect(bx, py - 4, 3, 3);
+    ctx.fillRect(mx - 1, py - 9, 10, 9);
+    ctx.fillStyle = "#2E3A46";
+    ctx.fillRect(mx, py - 8, 8, 8);
+    ctx.fillStyle = on ? "#50E3C2" : vp.accentLight;
+    ctx.fillRect(mx + 1, py - 7, 6, 4);
+  } else if (propStyle === "crystals") {
+    const cxPos = px + 10;
+    ctx.fillStyle = vp.platOutline;
+    ctx.fillRect(cxPos - 1, py - 8, 8, 8);
+    ctx.fillStyle = vp.decorPrimary;
+    ctx.fillRect(cxPos, py - 7, 3, 7);
+    ctx.fillRect(cxPos + 4, py - 5, 2, 5);
+    ctx.fillStyle = vp.platTopLight;
+    ctx.fillRect(cxPos + 1, py - 7, 1, 4);
+  } else if (propStyle === "candy_canes") {
+    const cxPos = px + 10;
+    ctx.fillStyle = vp.platOutline;
+    ctx.fillRect(cxPos - 1, py - 11, 7, 11);
+    ctx.fillStyle = "#FFF4F7";
+    ctx.fillRect(cxPos, py - 10, 3, 10);
+    ctx.fillRect(cxPos + 2, py - 10, 3, 3);
+    ctx.fillStyle = vp.accent;
+    ctx.fillRect(cxPos, py - 8, 3, 2);
+    ctx.fillRect(cxPos, py - 4, 3, 2);
+  }
+}
+
+function renderHazard16Bit(
+  ctx: CanvasRenderingContext2D,
+  px: number,
+  py: number,
+  pw: number,
+  ph: number,
+  hazardStyle: HazardStyleType,
+  vp: VisualPalette,
+  nowMs: number
+): void {
+  const t = nowMs / 1000;
+  ctx.fillStyle = vp.platOutline;
+  ctx.fillRect(px, py + 2, pw, ph - 2);
+
+  if (hazardStyle === "lava") {
+    ctx.fillStyle = "#7D2318";
+    ctx.fillRect(px + 1, py + 4, pw - 2, ph - 5);
+    ctx.fillStyle = "#E85A24";
+    ctx.fillRect(px + 1, py + 2, pw - 2, 5);
+    for (let sx = px + 3; sx < px + pw - 5; sx += 10) {
+      const bob = Math.floor(t * 5 + sx * 0.2) % 2;
+      ctx.fillStyle = "#FFD166";
+      ctx.fillRect(sx, py + 1 - bob, 5, 3);
+    }
+    return;
+  }
+
+  if (hazardStyle === "electric") {
+    ctx.fillStyle = "#2A333D";
+    ctx.fillRect(px + 1, py + ph - 5, pw - 2, 4);
+    const phase = Math.floor(t * 10) % 2;
+    for (let sx = px + 2; sx < px + pw - 4; sx += 8) {
+      ctx.fillStyle = phase === 0 ? "#4DEEEA" : "#FFF36D";
+      ctx.fillRect(sx, py, 4, 2);
+      ctx.fillRect(sx + 3, py + 2, 4, 2);
+      ctx.fillStyle = "#FFFFFF";
+      ctx.fillRect(sx + 2, py + 1, 2, 2);
+    }
+    return;
+  }
+
+  if (hazardStyle === "acid") {
+    ctx.fillStyle = "#1E4D2B";
+    ctx.fillRect(px + 1, py + 4, pw - 2, ph - 5);
+    ctx.fillStyle = "#5CE65C";
+    ctx.fillRect(px + 1, py + 2, pw - 2, 4);
+    for (let sx = px + 4; sx < px + pw - 6; sx += 12) {
+      const rise = Math.floor(t * 4 + sx * 0.3) % 3;
+      ctx.fillStyle = "#B8FF9E";
+      ctx.fillRect(sx, py + 1 - rise, 3, 3);
+    }
+    return;
+  }
+
+  if (hazardStyle === "thorns") {
+    ctx.fillStyle = "#274728";
+    ctx.fillRect(px + 1, py + 4, pw - 2, ph - 5);
+    ctx.fillStyle = "#3D703A";
+    ctx.fillRect(px + 1, py + 2, pw - 2, 4);
+    for (let sx = px + 3; sx < px + pw - 5; sx += 9) {
+      ctx.fillStyle = vp.hazard;
+      ctx.fillRect(sx, py - 1, 4, 3);
+      ctx.fillStyle = vp.hazardLight;
+      ctx.fillRect(sx + 1, py - 1, 2, 2);
+    }
+    return;
+  }
+
+  if (hazardStyle === "ice_spikes") {
+    ctx.fillStyle = "#3A6B8C";
+    ctx.fillRect(px + 1, py + ph - 5, pw - 2, 4);
+    for (let sx = px + 2; sx < px + pw - 4; sx += 8) {
+      ctx.fillStyle = vp.platOutline;
+      ctx.fillRect(sx - 1, py - 2, 8, 6);
+      ctx.fillStyle = "#7AD1EA";
+      ctx.fillRect(sx, py + 1, 6, 5);
+      ctx.fillRect(sx + 1, py - 1, 4, 2);
+      ctx.fillStyle = "#FFFFFF";
+      ctx.fillRect(sx + 2, py - 1, 2, 4);
+    }
+    return;
+  }
+
+  if (hazardStyle === "tacks") {
+    // Colorful thumbtacks on dark desk-mat strip
+    ctx.fillStyle = "#2F3640";
+    ctx.fillRect(px + 1, py + ph - 5, pw - 2, 4);
+    const tackColors = ["#E05A47", "#F2C94C", "#4C8AC9"];
+    let idx = 0;
+    for (let sx = px + 3; sx < px + pw - 6; sx += 10) {
+      ctx.fillStyle = tackColors[idx % tackColors.length];
+      ctx.fillRect(sx, py + 2, 6, 3);
+      ctx.fillStyle = "#DCE6F0";
+      ctx.fillRect(sx + 2, py - 2, 2, 4);
+      idx += 1;
+    }
+    return;
+  }
+
+  // Default: classic metallic/crimson spikes
+  ctx.fillStyle = vp.hazardDark;
+  ctx.fillRect(px + 1, py + ph - 5, pw - 2, 4);
+  for (let sx = px + 2; sx < px + pw - 4; sx += 8) {
+    ctx.fillStyle = vp.platOutline;
+    ctx.fillRect(sx - 1, py - 2, 8, 6);
+    ctx.fillStyle = vp.hazard;
+    ctx.fillRect(sx, py + 1, 6, 5);
+    ctx.fillRect(sx + 1, py - 1, 4, 2);
+    ctx.fillStyle = vp.hazardLight;
+    ctx.fillRect(sx + 2, py - 1, 2, 4);
+  }
+}
+
+function renderTileBody16Bit(
+  ctx: CanvasRenderingContext2D,
+  px: number,
+  py: number,
+  pw: number,
+  ph: number,
+  tileStyle: TileStyleType,
+  isBlinking: boolean,
+  vp: VisualPalette
+): void {
+  ctx.fillStyle = isBlinking ? vp.accentLight : vp.platBody;
+  ctx.fillRect(px, py, pw, ph);
+
+  ctx.fillStyle = vp.platBodyDark;
+  ctx.fillRect(px, py + ph - 3, pw, 3);
+
+  if (tileStyle === "wood_desk") {
+    // Wood grain & desk drawer accents
+    for (let wx = px + 14; wx < px + pw - 8; wx += 22) {
+      ctx.fillRect(wx, py + 4, 1, Math.max(2, ph - 7));
+    }
+    if (ph >= 14) {
+      ctx.fillStyle = vp.accentLight;
+      for (let hx = px + 12; hx < px + pw - 14; hx += 28) {
+        ctx.fillRect(hx, py + Math.floor(ph / 2), 6, 2);
+      }
+    }
+  } else if (tileStyle === "metal") {
+    // Riveted steel plates
+    for (let mx = px + 16; mx < px + pw - 6; mx += 20) {
+      ctx.fillRect(mx, py + 4, 2, Math.max(2, ph - 7));
+    }
+    ctx.fillStyle = vp.platTopLight;
+    for (let rx = px + 4; rx < px + pw - 5; rx += 20) {
+      ctx.fillRect(rx, py + 5, 2, 2);
+    }
+  } else if (tileStyle === "candy") {
+    // Diagonal wafer stripes
+    ctx.fillStyle = vp.accentLight;
+    for (let sx = px + 6; sx < px + pw - 6; sx += 14) {
+      ctx.fillRect(sx, py + 6, 4, Math.max(2, ph - 10));
+    }
+  } else {
+    // Stone / brick / grass / sand / dark_rock masonry lines
+    const stepX = tileStyle === "brick" ? 12 : 16;
+    for (let mx = px + 10; mx < px + pw - 6; mx += stepX) {
+      ctx.fillRect(mx, py + 5, 1, Math.max(2, ph - 8));
+    }
+    if (ph >= 12) {
+      ctx.fillRect(px + 2, py + Math.floor(ph / 2), pw - 4, 1);
+    }
+  }
+
+  // Top trim
+  const topColor =
+    isBlinking
+      ? "#FFF5C8"
+      : tileStyle === "candy"
+        ? "#FFF4F7"
+        : vp.platTop;
+  ctx.fillStyle = topColor;
+  ctx.fillRect(px, py, pw, 4);
+  ctx.fillStyle = tileStyle === "candy" ? "#FFFFFF" : vp.platTopLight;
+  ctx.fillRect(px + 1, py, pw - 2, 2);
+
+  // Overhanging drips for grass, ice, candy
+  if (!isBlinking && (tileStyle === "grass" || tileStyle === "ice" || tileStyle === "candy")) {
+    ctx.fillStyle = topColor;
+    for (let dx = px + 3; dx < px + pw - 4; dx += 10) {
+      ctx.fillRect(dx, py + 4, 3, 2);
+    }
   }
 }
 
@@ -391,7 +766,7 @@ export function renderPlatformsAndDecor16Bit(
   platforms: Array<PlatformTile & { visible: boolean; blinkT: number }>,
   switches: SwitchDef[],
   switchesActivated: boolean[],
-  biome: BiomeType,
+  vs: ResolvedVisualStyle,
   vp: VisualPalette,
   cx: number,
   cy: number,
@@ -423,20 +798,7 @@ export function renderPlatformsAndDecor16Bit(
     }
 
     if (p.kind === "hazard") {
-      // 16-bit hazard: metallic spikes on dark base or glowing lava crest
-      ctx.fillStyle = vp.platOutline;
-      ctx.fillRect(px, py + 2, pw, ph - 2);
-      ctx.fillStyle = vp.hazardDark;
-      ctx.fillRect(px + 1, py + ph - 5, pw - 2, 4);
-      for (let sx = px + 2; sx < px + pw - 4; sx += 8) {
-        ctx.fillStyle = vp.platOutline;
-        ctx.fillRect(sx - 1, py - 2, 8, 6);
-        ctx.fillStyle = vp.hazard;
-        ctx.fillRect(sx, py + 1, 6, 5);
-        ctx.fillRect(sx + 1, py - 1, 4, 2);
-        ctx.fillStyle = vp.hazardLight;
-        ctx.fillRect(sx + 2, py - 1, 2, 4);
-      }
+      renderHazard16Bit(ctx, px, py, pw, ph, vs.hazardStyle, vp, nowMs);
       continue;
     }
 
@@ -496,32 +858,7 @@ export function renderPlatformsAndDecor16Bit(
 
     // Solid, moving, or disappearing platform
     const isBlinking = p.kind === "disappearing" && p.blinkT > 0;
-    ctx.fillStyle = isBlinking ? vp.accentLight : vp.platBody;
-    ctx.fillRect(px, py, pw, ph);
-
-    // Bottom shadow & masonry lines
-    ctx.fillStyle = vp.platBodyDark;
-    ctx.fillRect(px, py + ph - 3, pw, 3);
-    for (let mx = px + 10; mx < px + pw - 6; mx += 16) {
-      ctx.fillRect(mx, py + 5, 1, Math.max(2, ph - 8));
-    }
-    if (ph >= 12) {
-      ctx.fillRect(px + 2, py + Math.floor(ph / 2), pw - 4, 1);
-    }
-
-    // Top biome trim (grass, snow, stone, rivets)
-    ctx.fillStyle = isBlinking ? "#FFF5C8" : vp.platTop;
-    ctx.fillRect(px, py, pw, 4);
-    ctx.fillStyle = vp.platTopLight;
-    ctx.fillRect(px + 1, py, pw - 2, 2);
-
-    // Overhanging organic/stone drips along bottom of top trim
-    if (!isBlinking && (biome === "forest" || biome === "snow" || biome === "underwater")) {
-      ctx.fillStyle = vp.platTop;
-      for (let dx = px + 3; dx < px + pw - 4; dx += 10) {
-        ctx.fillRect(dx, py + 4, 3, 2);
-      }
-    }
+    renderTileBody16Bit(ctx, px, py, pw, ph, vs.tileStyle, isBlinking, vp);
 
     // Cracks on disappearing platforms
     if (p.kind === "disappearing") {
@@ -532,8 +869,8 @@ export function renderPlatformsAndDecor16Bit(
       }
     }
 
-    // Surface decor (grass tufts, torches, cacti, snow mounds, beacons)
-    renderPlatformDecor16Bit(ctx, p, px, py, pw, biome, weather, vp, nowMs);
+    // Surface decor (books, lamps, torches, monitors, crystals, candy canes)
+    renderPlatformDecor16Bit(ctx, p, px, py, pw, vs.propStyle, weather, vp, nowMs);
   }
 }
 

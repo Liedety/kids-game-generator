@@ -20,6 +20,7 @@ import {
   HexColorSchema,
   ItemSpriteSchema,
   PowerUpTypeSchema,
+  VisualStyleSchema,
   WeatherTypeSchema,
   WorldPaletteSchema,
 } from "./sprites.js";
@@ -141,6 +142,7 @@ export const LevelDefSchema = z.object({
   name: z.string().trim().min(1).max(40).optional(),
   biome: BiomeTypeSchema.optional(),
   weather: WeatherTypeSchema.optional(),
+  visualStyle: VisualStyleSchema.optional(),
   palette: WorldPaletteSchema.optional(),
   width: z.number().min(160).max(1400).default(640),
   height: z.number().min(120).max(1000).default(144),

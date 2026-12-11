@@ -1,10 +1,13 @@
 import {
   BIOME_TYPES,
+  HAZARD_STYLE_TYPES,
+  ITEM_SPRITES,
   SAMPLE_GAMES,
   WEATHER_TYPES,
   type GameDefinition,
 } from "@kids-game/shared";
 import { describe, expect, it } from "vitest";
+import { ITEM_MATRICES } from "../pixelSprites.ts";
 import {
   createPlatformerState,
   RENDER_SCALE,
@@ -628,5 +631,47 @@ describe("Modular 2D Pixel-Art Platformer Engine", () => {
 
     // Bounce pad is at y=114; peak must reach at least 40px above the pad (py <= 66)
     expect(114 - (minPy + 8)).toBeGreaterThanOrEqual(40);
+  });
+
+  it("renders modular visualStyle layers, all hazardStyle variants, and all ITEM_SPRITES matrices", () => {
+    for (const item of ITEM_SPRITES) {
+      expect(ITEM_MATRICES[item]).toHaveLength(8);
+    }
+
+    const mockCtx = {
+      canvas: { width: VIEW_W * RENDER_SCALE, height: VIEW_H * RENDER_SCALE },
+      fillStyle: "",
+      strokeStyle: "",
+      lineWidth: 1,
+      font: "",
+      textAlign: "left",
+      fillRect() {},
+      strokeRect() {},
+      fillText() {},
+    } as unknown as CanvasRenderingContext2D;
+
+    const base = structuredClone(SAMPLE_GAMES[0]);
+    for (const hazardStyle of HAZARD_STYLE_TYPES) {
+      const clone = structuredClone(base);
+      clone.levels![0].itemSprite = "book";
+      clone.levels![0].weather = "rain";
+      clone.levels![0].visualStyle = {
+        backdrop: "indoor_wall",
+        bgMotif: "chalkboard_windows",
+        tileStyle: "wood_desk",
+        propStyle: "books_chalk",
+        hazardStyle,
+      };
+      clone.levels![0].platforms.push({
+        x: 90,
+        y: 120,
+        w: 40,
+        h: 12,
+        kind: "hazard",
+      });
+      clone.level = clone.levels![0];
+      const st = createPlatformerState(clone, 0);
+      expect(() => renderPlatformerFrame(mockCtx, st, clone, 1500)).not.toThrow();
+    }
   });
 });
