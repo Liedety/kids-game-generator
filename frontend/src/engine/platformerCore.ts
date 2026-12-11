@@ -1323,6 +1323,20 @@ export function renderPlatformerFrame(
       blinkT: p.disappearPhase === "shaking" ? p.disappearTimer : 0,
     };
   });
+  const occupiedPoints: Array<{ x: number; y: number }> = [];
+  for (let i = 0; i < state.coinPositions.length; i += 1) {
+    if (!state.coinsGot[i]) occupiedPoints.push(state.coinPositions[i]);
+  }
+  for (let i = 0; i < (level.keys?.length ?? 0); i += 1) {
+    if (!state.keysGot[i] && level.keys?.[i]) occupiedPoints.push(level.keys[i]);
+  }
+  for (let i = 0; i < (level.powerUps?.length ?? 0); i += 1) {
+    if (!state.powerUpsGot[i] && level.powerUps?.[i]) occupiedPoints.push(level.powerUps[i]);
+  }
+  for (const cp of level.checkpoints) occupiedPoints.push(cp);
+  for (const sw of switches) occupiedPoints.push({ x: sw.x, y: sw.y });
+  for (const tp of level.teleports) occupiedPoints.push({ x: tp.x, y: tp.y });
+
   renderPlatformsAndDecor16Bit(
     ctx,
     renderPlatforms,
@@ -1333,7 +1347,8 @@ export function renderPlatformerFrame(
     cx,
     cy,
     nowMs,
-    weather
+    weather,
+    occupiedPoints
   );
 
   // 3. Teleports (320x240 with pixel glow)

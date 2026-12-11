@@ -747,5 +747,11 @@ describe("Modular 2D Pixel-Art Platformer Engine", () => {
     expect(st.trails.length).toBeGreaterThan(0);
     expect(() => renderPlatformerFrame(mockCtx, st, base, 2000)).not.toThrow();
     expect(mockCtx.globalAlpha).toBe(1);
+
+    // Ensure occupiedPoints prevents prop-item overlap cleanly
+    base.levels![0].coins.push({ x: base.levels![0].platforms[0].x + 6, y: base.levels![0].platforms[0].y - 10 });
+    base.level = base.levels![0];
+    const stWithOverlap = createPlatformerState(base, 0);
+    expect(() => renderPlatformerFrame(mockCtx, stWithOverlap, base, 2100)).not.toThrow();
   });
 });

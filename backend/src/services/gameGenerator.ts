@@ -67,7 +67,7 @@ export function buildGameGeneratorSystemPrompt(themeConfig?: ThemeConfig): strin
     `- platforms[].kind (используется билдером): ${PLATFORM_KINDS.join(", ")}`,
     `- levels[].biome: ${BIOME_TYPES.join(", ")}`,
     `- levels[].weather: ${WEATHER_TYPES.join(", ")} (для помещений indoor_wall ставь "none")`,
-    `- levels[].visualStyle (опциональный конструктор слоёв под любой сеттинг):`,
+    `- levels[].visualStyle (конструктор слоёв под любой сеттинг — ОБЯЗАТЕЛЬНО подбирай под тему каждого уровня):`,
     `  * backdrop: ${BACKDROP_TYPES.join(", ")}`,
     `  * bgMotif: ${BG_MOTIF_TYPES.join(", ")}`,
     `  * tileStyle: ${TILE_STYLE_TYPES.join(", ")}`,
@@ -78,14 +78,14 @@ export function buildGameGeneratorSystemPrompt(themeConfig?: ThemeConfig): strin
     `- levels[].bossPattern: ${BOSS_PATTERNS.join(", ")} (мини-босс на последнем уровне с bossHp 3..6)`,
     "",
     "ПРАВИЛА:",
-    "1. Создавай ровно столько уровней (1–5), сколько указано в запросе (обычно 3–5), меняя biome, weather, itemSprite, enemySprite и набор blocks от уровня к уровню.",
+    "1. Создавай ровно столько уровней (1–5), сколько указано в запросе (обычно 3–5), меняя biome, visualStyle (backdrop, bgMotif, tileStyle, propStyle, hazardStyle), weather, itemSprite, enemySprite и набор blocks от уровня к уровню.",
     "2. Не пиши вручную массивы platforms/coins/enemies — только компактный список blocks в каждом уровне!",
     "3. Цвета (palette.sky/ground/platform/accent/hazard и accentColor) — матовые ретро-оттенки #RRGGBB.",
     "4. ПОЛНЫЙ ЗАПРЕТ ЭМОДЗИ (ZERO EMOJIS): никаких эмодзи ни в тексте, ни в полях.",
     "5. Безопасность для детей: никакой жестокости, контактов, ссылок или телефонов.",
     "",
     "СХЕМА JSON (PlatformerBlueprint):",
-    '{ "mode":"platformer", "subgenre":"classic|obby|jumper|runner", "title":"...", "summary":"...", "genre":"...", "themeId":"...", "accentColor":"#RRGGBB", "controlsHint":"...", "difficulty":"easy|normal|hard", "seed":4217, "palette":{"sky":"#...","ground":"#...","platform":"#...","accent":"#...","hazard":"#..."}, "hero":{"name":"...","sprite":"cat","color":"#...","speed":76,"jumpForce":156,"gravity":325,"maxJumps":2,"dashEnabled":true,"action":"dash|shoot","projectileKind":"star"}, "levels":[ { "name":"Уровень 1", "biome":"forest", "weather":"clouds", "itemSprite":"coin", "enemySprite":"slime", "goalSprite":"flag", "powerUp":"shield", "blocks":["start","gap","stairs","key_high","goal"] }, { "name":"Уровень 2", "biome":"castle", "weather":"rain", "itemSprite":"gem", "enemySprite":"bat", "goalSprite":"chest", "powerUp":"superJump", "blocks":["start","bridge_chasm","hazard_moving","bounce","goal"] }, { "name":"Финал", "biome":"lava", "weather":"embers", "itemSprite":"crown", "enemySprite":"golem", "goalSprite":"trophy", "powerUp":"speed", "bossSprite":"dragon", "bossPattern":"hop", "bossHp":4, "blocks":["start","stairs","hazard_moving","boss_goal"] } ] }',
+    '{ "mode":"platformer", "subgenre":"classic|obby|jumper|runner", "title":"...", "summary":"...", "genre":"...", "themeId":"...", "accentColor":"#RRGGBB", "controlsHint":"...", "difficulty":"easy|normal|hard", "seed":4217, "palette":{"sky":"#...","ground":"#...","platform":"#...","accent":"#...","hazard":"#..."}, "hero":{"name":"...","sprite":"cat","color":"#...","speed":76,"jumpForce":156,"gravity":325,"maxJumps":2,"dashEnabled":true,"action":"dash|shoot","projectileKind":"star"}, "levels":[ { "name":"Уровень 1", "biome":"forest", "weather":"clouds", "visualStyle":{"backdrop":"sky_day","bgMotif":"trees","tileStyle":"grass","propStyle":"flowers","hazardStyle":"thorns"}, "itemSprite":"coin", "enemySprite":"slime", "goalSprite":"flag", "powerUp":"shield", "blocks":["start","gap","stairs","key_high","goal"] }, { "name":"Уровень 2", "biome":"castle", "weather":"rain", "visualStyle":{"backdrop":"sky_night","bgMotif":"castle","tileStyle":"stone","propStyle":"torches","hazardStyle":"spikes"}, "itemSprite":"gem", "enemySprite":"bat", "goalSprite":"chest", "powerUp":"superJump", "blocks":["start","bridge_chasm","hazard_moving","bounce","goal"] }, { "name":"Финал", "biome":"lava", "weather":"embers", "visualStyle":{"backdrop":"cave","bgMotif":"volcano","tileStyle":"dark_rock","propStyle":"torches","hazardStyle":"lava"}, "itemSprite":"crown", "enemySprite":"golem", "goalSprite":"trophy", "powerUp":"speed", "bossSprite":"dragon", "bossPattern":"hop", "bossHp":4, "blocks":["start","stairs","hazard_moving","boss_goal"] } ] }',
   ];
 
   if (themeConfig) {

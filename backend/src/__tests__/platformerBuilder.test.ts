@@ -465,4 +465,20 @@ describe("Platformer Block Builder", () => {
       hazardStyle: "tacks",
     });
   });
+
+  it("lifts coins, keys, and powerUps clear of overlapping platforms during sanitization", () => {
+    const bp = makeBaseBlueprint({ seed: 5555 });
+    const built = buildPlatformerFromBlueprint(bp);
+    const plat = built.levels![0].platforms[0];
+    built.levels![0].coins.push({ x: plat.x + 20, y: plat.y - 2 });
+    built.levels![0].keys = [{ x: plat.x + 30, y: plat.y - 1 }];
+    built.levels![0].powerUps = [{ x: plat.x + 40, y: plat.y, kind: "magnet" }];
+
+    const validated = validateAndSanitizePlatformerGame(built);
+    const sanitizedLvl = validated.levels![0];
+    const lastCoin = sanitizedLvl.coins[sanitizedLvl.coins.length - 1];
+    expect(lastCoin.y).toBeLessThanOrEqual(plat.y - 10);
+    expect(sanitizedLvl.keys![0].y).toBeLessThanOrEqual(plat.y - 11);
+    expect(sanitizedLvl.powerUps![0].y).toBeLessThanOrEqual(plat.y - 12);
+  });
 });

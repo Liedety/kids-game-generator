@@ -279,10 +279,11 @@ function buildHorizontalLevel(
         const rightX = islandX + islandW + 24;
         const rightW = 48;
 
+        const islandY = Math.round((cursorY + nextY) / 2);
         platforms.push({ x: cursorX, y: cursorY, w: leftW, h: GROUND_H, kind: "solid" });
         platforms.push({
           x: islandX,
-          y: Math.round((cursorY + nextY) / 2),
+          y: islandY,
           w: islandW,
           h: PLAT_H,
           kind: biomeSurfaceKind(bp.biome, subgenre, rng),
@@ -290,8 +291,22 @@ function buildHorizontalLevel(
         });
         platforms.push({ x: rightX, y: nextY, w: rightW, h: GROUND_H, kind: "solid" });
 
-        addCoinArc(coins, cursorX + leftW - 2, islandX + 8, cursorY - 8, 12, 2);
-        addCoinArc(coins, islandX + 18, rightX + 6, nextY - 8, 12, 2);
+        addCoinArc(
+          coins,
+          cursorX + leftW - 2,
+          islandX + 8,
+          Math.min(cursorY, islandY) - 12,
+          12,
+          2
+        );
+        addCoinArc(
+          coins,
+          islandX + 18,
+          rightX + 18,
+          Math.min(islandY, nextY) - 12,
+          12,
+          2
+        );
         if (defaultBehavior === "flyer") {
           pushEnemy(islandX + 14, Math.min(cursorY, nextY), 16, true);
         } else {
@@ -521,7 +536,7 @@ function buildHorizontalLevel(
       if (checkpoints.length < 4) {
         checkpoints.push({ x: cursorX + 18, y: cursorY - 8 });
       }
-      tryPlacePowerUp(cursorX + 32, cursorY - 12);
+      tryPlacePowerUp(cursorX + 32, cursorY - 14);
       coins.push(
         { x: pitX + 32, y: cursorY - 18 },
         { x: pitX + 74, y: cursorY - 20 }
@@ -627,8 +642,8 @@ function buildHorizontalLevel(
       platforms.push({ x: cursorX + 18, y: sidePlatY, w: 38, h: PLAT_H, kind: "solid" });
       platforms.push({ x: cursorX + 96, y: sidePlatY, w: 38, h: PLAT_H, kind: "solid" });
 
-      // Guaranteed combat power-up before boss arena
-      tryPlacePowerUp(cursorX + 14, arenaY - 12, true);
+      // Guaranteed combat power-up before boss arena (away from left-edge prop)
+      tryPlacePowerUp(cursorX + 26, arenaY - 14, true);
       coins.push(
         { x: cursorX + 37, y: sidePlatY - 10 },
         { x: cursorX + 115, y: sidePlatY - 10 }

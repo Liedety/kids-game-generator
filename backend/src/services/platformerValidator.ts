@@ -140,6 +140,24 @@ function findSupportingPlatform(
   return best;
 }
 
+function liftItemClearOfPlatforms(
+  x: number,
+  y: number,
+  clearance: number,
+  platforms: PlatformTile[]
+): number {
+  let outY = y;
+  for (const p of platforms) {
+    if (p.kind === "hazard") continue;
+    if (x + 5 > p.x && x - 5 < p.x + p.w) {
+      if (outY + clearance > p.y && outY - 5 < p.y + p.h) {
+        outY = Math.max(10, p.y - clearance);
+      }
+    }
+  }
+  return outY;
+}
+
 function snapEntityToPlatform(
   platforms: PlatformTile[],
   x: number,
@@ -694,11 +712,15 @@ function sanitizeLevel(
     };
   });
 
-  const coins = level.coins.map((c) => ({
-    ...c,
-    x: clamp(c.x, 6, width - 10),
-    y: clamp(c.y, 8, height - 10),
-  }));
+  const coins = level.coins.map((c) => {
+    const cx = clamp(c.x, 6, width - 10);
+    const cy = clamp(c.y, 8, height - 10);
+    return {
+      ...c,
+      x: cx,
+      y: liftItemClearOfPlatforms(cx, cy, 10, platforms),
+    };
+  });
 
   // Snap checkpoints onto supporting platforms
   const checkpoints = level.checkpoints.map((cp) => {
@@ -723,10 +745,14 @@ function sanitizeLevel(
   }));
 
   const keys = level.keys
-    ? level.keys.map((k) => ({
-        x: clamp(k.x, 8, width - 12),
-        y: clamp(k.y, 10, height - 14),
-      }))
+    ? level.keys.map((k) => {
+        const kx = clamp(k.x, 8, width - 12);
+        const ky = clamp(k.y, 10, height - 14);
+        return {
+          x: kx,
+          y: liftItemClearOfPlatforms(kx, ky, 11, platforms),
+        };
+      })
     : undefined;
 
   // Snap switches onto supporting platforms
@@ -753,11 +779,15 @@ function sanitizeLevel(
     : undefined;
 
   const powerUps = level.powerUps
-    ? level.powerUps.map((pu) => ({
-        ...pu,
-        x: clamp(pu.x, 8, width - 12),
-        y: clamp(pu.y, 10, height - 14),
-      }))
+    ? level.powerUps.map((pu) => {
+        const px = clamp(pu.x, 8, width - 12);
+        const py = clamp(pu.y, 10, height - 14);
+        return {
+          ...pu,
+          x: px,
+          y: liftItemClearOfPlatforms(px, py, 12, platforms),
+        };
+      })
     : undefined;
 
   // Snap boss (if patrol or hop) onto supporting platform

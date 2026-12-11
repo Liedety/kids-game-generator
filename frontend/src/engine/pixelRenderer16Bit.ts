@@ -527,15 +527,23 @@ function renderPlatformDecor16Bit(
   propStyle: PropStyleType,
   weather: WeatherType,
   vp: VisualPalette,
-  nowMs: number
+  nowMs: number,
+  occupiedPoints?: Array<{ x: number; y: number }>
 ): void {
   // Only place decor on wide solid ground blocks so narrow/floating ledges remain clean
   if (propStyle === "none" || p.kind !== "solid" || p.h < 14 || pw < 92) return;
   const seed = Math.abs(Math.round(p.x * 7 + p.y * 13));
   const t = nowMs / 1000;
+  const isBlockedByItem = (worldX: number, worldY: number): boolean => {
+    if (!occupiedPoints || occupiedPoints.length === 0) return false;
+    return occupiedPoints.some(
+      (pt) => Math.abs(pt.x - worldX) < 12 && Math.abs(pt.y - worldY) < 14
+    );
+  };
 
   if (propStyle === "flowers") {
     for (let offset = 10; offset < pw - 16; offset += 28) {
+      if (isBlockedByItem(p.x + offset * 0.5, p.y - 4)) continue;
       const gx = px + offset;
       ctx.fillStyle = vp.platOutline;
       ctx.fillRect(gx - 1, py - 5, 7, 5);
@@ -548,6 +556,7 @@ function renderPlatformDecor16Bit(
       }
     }
   } else if (propStyle === "books_chalk") {
+    if (isBlockedByItem(p.x + 7, p.y - 6)) return;
     // Neat stack of 2-3 books + pencil near left edge
     const bx = px + 10;
     ctx.fillStyle = vp.platOutline;
@@ -561,6 +570,7 @@ function renderPlatformDecor16Bit(
     ctx.fillStyle = "#F5D061";
     ctx.fillRect(bx + 2, py - 7, 8, 2);
   } else if (propStyle === "lamps") {
+    if (isBlockedByItem(p.x + 6, p.y - 6)) return;
     // Cozy lamp post near left edge
     const lx = px + 10;
     renderPixelGlow16Bit(ctx, lx + 2, py - 10, 10, "#FFE58F", 0.22);
@@ -574,7 +584,7 @@ function renderPlatformDecor16Bit(
     ctx.fillRect(lx, py - 11, 4, 2);
   } else if (propStyle === "torches") {
     // Stone torch sconce near left edge on wide ground (skip when raining)
-    if (pw >= 112 && weather !== "rain" && seed % 2 === 0) {
+    if (pw >= 112 && weather !== "rain" && seed % 2 === 0 && !isBlockedByItem(p.x + 6, p.y - 6)) {
       const tx = px + 10;
       const flicker = Math.floor(t * 8 + seed) % 2 === 0;
       renderPixelGlow16Bit(ctx, tx + 2, py - 9, flicker ? 11 : 9, "#F2C94C", 0.24);
@@ -590,6 +600,7 @@ function renderPlatformDecor16Bit(
       ctx.fillRect(tx, py - (flicker ? 11 : 10), 4, 3);
     }
   } else if (propStyle === "monitors") {
+    if (isBlockedByItem(p.x + 7, p.y - 6)) return;
     // Compact lab terminal / blinking beacon near left edge
     const mx = px + 10;
     const on = Math.floor(t * 2 + seed) % 2 === 0;
@@ -603,6 +614,7 @@ function renderPlatformDecor16Bit(
     ctx.fillStyle = on ? "#50E3C2" : vp.accentLight;
     ctx.fillRect(mx + 1, py - 7, 6, 4);
   } else if (propStyle === "crystals") {
+    if (isBlockedByItem(p.x + 7, p.y - 6)) return;
     const cxPos = px + 10;
     renderPixelGlow16Bit(ctx, cxPos + 3, py - 4, 8, vp.decorPrimary, 0.2);
     ctx.fillStyle = vp.platOutline;
@@ -613,6 +625,7 @@ function renderPlatformDecor16Bit(
     ctx.fillStyle = vp.platTopLight;
     ctx.fillRect(cxPos + 1, py - 7, 1, 4);
   } else if (propStyle === "candy_canes") {
+    if (isBlockedByItem(p.x + 7, p.y - 6)) return;
     const cxPos = px + 10;
     ctx.fillStyle = vp.platOutline;
     ctx.fillRect(cxPos - 1, py - 11, 7, 11);
@@ -887,7 +900,8 @@ export function renderPlatformsAndDecor16Bit(
   cx: number,
   cy: number,
   nowMs: number,
-  weather: WeatherType = "none"
+  weather: WeatherType = "none",
+  occupiedPoints?: Array<{ x: number; y: number }>
 ): void {
   // 0. Moving-platform dashed tracks behind platforms
   for (const p of platforms) {
@@ -1026,7 +1040,18 @@ export function renderPlatformsAndDecor16Bit(
     }
 
     // Surface decor (books, lamps, torches, monitors, crystals, candy canes)
-    renderPlatformDecor16Bit(ctx, p, px, py, pw, vs.propStyle, weather, vp, nowMs);
+    renderPlatformDecor16Bit(
+      ctx,
+      p,
+      px,
+      py,
+      pw,
+      vs.propStyle,
+      weather,
+      vp,
+      nowMs,
+      occupiedPoints
+    );
   }
 }
 

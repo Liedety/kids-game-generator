@@ -268,7 +268,7 @@ const BIOME_DEFAULT_VISUAL_STYLE: Record<BiomeType, ResolvedVisualStyle> = {
     bgMotif: "mountains",
     tileStyle: "sand",
     propStyle: "crystals",
-    hazardStyle: "spikes",
+    hazardStyle: "thorns",
   },
   underwater: {
     backdrop: "underwater",
