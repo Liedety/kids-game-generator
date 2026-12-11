@@ -515,7 +515,7 @@ describe("gameGenerator", () => {
     });
 
     expect(game.levels).toHaveLength(3);
-    expect(seenRequests[0].max_tokens).toBe(8500);
+    expect(seenRequests[0].max_tokens).toBe(3200);
     // Second request must include the assistant's broken JSON turn
     expect(
       seenRequests[1].messages.some(

@@ -6,16 +6,20 @@ import {
   GOAL_SPRITES,
   HERO_ACTIONS,
   HERO_SPRITES,
+  HORIZONTAL_BLOCK_TYPES,
   ITEM_SPRITES,
   PLATFORM_KINDS,
   POWERUP_TYPES,
   PROJECTILE_KINDS,
+  PlatformerBlueprintSchema,
+  VERTICAL_BLOCK_TYPES,
   WEATHER_TYPES,
   type GameDefinition,
   GameDefinitionSchema,
   type ReviseGameRequest,
 } from "@kids-game/shared";
 import { z } from "zod";
+import { buildPlatformerFromBlueprint } from "./builders/index.js";
 import { LlmClient, LlmError, type LlmMessage } from "./llmClient.js";
 import {
   stripEmojis,
@@ -35,11 +39,39 @@ export interface ReviseGameOptions {
 }
 
 const ReviseEnvelopeSchema = z.object({
-  definition: z.unknown(),
+  definition: z.unknown().optional(),
+  blueprint: z.unknown().optional(),
   changeSummary: z.string().min(2).max(240),
 });
 
 const VALID_COVER_ARTS = new Set<string>(COVER_ART_IDS);
+
+export function buildBlueprintReviserSystemPrompt(): string {
+  return [
+    "Ты — ИИ-редактор компактных сценариев 2D пиксель-платформеров (PlatformerBlueprint) для детей 6–13 лет.",
+    "Тебе передают текущий сценарий blueprint (3–5 уровней из строительных блоков) и просьбу ребёнка (сменить биом, погоду, добавить блоки, пауэр-апы, стрельбу, героя, мини-босса).",
+    "Точечно обнови PlatformerBlueprint и верни СТРОГО один JSON-объект:",
+    '{ "blueprint": <PlatformerBlueprint>, "changeSummary": "<1 короткое предложение на русском о том, что изменилось>" }',
+    "",
+    "КАТАЛОГ БЛОКОВ И ЗНАЧЕНИЙ:",
+    `- Горизонтальные блоки (classic, obby, runner): ${HORIZONTAL_BLOCK_TYPES.join(", ")}`,
+    `- Вертикальные блоки (jumper): ${VERTICAL_BLOCK_TYPES.join(", ")}`,
+    `- hero.sprite: ${HERO_SPRITES.join(", ")}`,
+    `- hero.action: ${HERO_ACTIONS.join(", ")}`,
+    `- hero.projectileKind: ${PROJECTILE_KINDS.join(", ")}`,
+    `- enemySprite / bossSprite: ${ENEMY_SPRITES.join(", ")}`,
+    `- itemSprite: ${ITEM_SPRITES.join(", ")}`,
+    `- goalSprite: ${GOAL_SPRITES.join(", ")}`,
+    `- biome: ${BIOME_TYPES.join(", ")}`,
+    `- weather: ${WEATHER_TYPES.join(", ")}`,
+    `- powerUp: ${POWERUP_TYPES.join(", ")}`,
+    `- bossPattern: ${BOSS_PATTERNS.join(", ")}`,
+    "",
+    "ПРАВИЛА:",
+    "1. Возраст 6–13 лет: никакой жестокости, контактов или ссылок.",
+    "2. СТРОГИЙ ЗАПРЕТ ЭМОДЗИ (ZERO EMOJIS): никаких эмодзи ни в тексте, ни в полях.",
+  ].join("\n");
+}
 
 export function buildReviserSystemPrompt(): string {
   return [
@@ -104,10 +136,27 @@ export async function reviseGame(
 ): Promise<ReviseGameResult> {
   const snapshot = structuredClone(currentDefinition);
   const maxRetries = options?.maxRetries ?? llmClient.config.maxRetries;
+  const hasBlueprint = Boolean(snapshot.blueprint);
+
+  const userPrompt = hasBlueprint
+    ? [
+        "Пожелания ребёнка:",
+        `Что поменять: ${input.instruction}`,
+        ...(input.hero ? [`Герой: ${input.hero}`] : []),
+        ...(input.difficulty ? [`Сложность: ${input.difficulty}`] : []),
+        ...(input.goal ? [`Новая цель: ${input.goal}`] : []),
+        "",
+        "Текущий сценарий blueprint:",
+        JSON.stringify(snapshot.blueprint),
+      ].join("\n")
+    : buildReviserUserPrompt(snapshot, input);
 
   const messages: LlmMessage[] = [
-    { role: "system", content: buildReviserSystemPrompt() },
-    { role: "user", content: buildReviserUserPrompt(snapshot, input) },
+    {
+      role: "system",
+      content: hasBlueprint ? buildBlueprintReviserSystemPrompt() : buildReviserSystemPrompt(),
+    },
+    { role: "user", content: userPrompt },
   ];
 
   let lastError: LlmError | undefined;
@@ -117,19 +166,62 @@ export async function reviseGame(
       const rawJson = await llmClient.chatJson<unknown>(messages, {
         expectJson: true,
         disableReasoning: true,
-        maxTokens: 8500,
+        maxTokens: hasBlueprint ? 3200 : 8500,
         temperature: 0.45,
         simulateError: options?.simulateError,
         headers: options?.headers,
       });
 
       const envelopeParsed = ReviseEnvelopeSchema.safeParse(rawJson);
+      const candidateBpRaw = envelopeParsed.success
+        ? envelopeParsed.data.blueprint
+        : undefined;
       const candidateDefRaw = envelopeParsed.success
-        ? envelopeParsed.data.definition
+        ? (envelopeParsed.data.definition ?? rawJson)
         : rawJson;
       const rawSummary = envelopeParsed.success
         ? envelopeParsed.data.changeSummary
         : `Игра обновлена: ${input.instruction}`;
+
+      if (candidateBpRaw !== undefined) {
+        const sanitizedBp = stripEmojisDeep(candidateBpRaw);
+        if (sanitizedBp && typeof sanitizedBp === "object" && !Array.isArray(sanitizedBp)) {
+          const obj = sanitizedBp as Record<string, unknown>;
+          obj.mode = "platformer";
+          if (obj.seed === undefined && snapshot.blueprint?.seed !== undefined) {
+            obj.seed = snapshot.blueprint.seed;
+          }
+          if (obj.coverArt === undefined && snapshot.coverArt !== undefined) {
+            obj.coverArt = snapshot.coverArt;
+          }
+        }
+        const parsedBp = PlatformerBlueprintSchema.safeParse(sanitizedBp);
+        if (parsedBp.success) {
+          const built = buildPlatformerFromBlueprint(parsedBp.data);
+          const cleanDef = validateAndSanitizePlatformerGame(built);
+          const cleanSummary = stripEmojis(rawSummary) || "Игра обновлена";
+          return { definition: cleanDef, changeSummary: cleanSummary };
+        }
+        const errSummary = formatZodIssues(parsedBp.error.issues);
+        lastError = new LlmError(
+          "LLM_SCHEMA_VALIDATION",
+          `Обновлённый сценарий платформера не прошёл проверку схемы: ${errSummary}`,
+          true,
+          502
+        );
+        if (attempt < maxRetries) {
+          messages.push({
+            role: "assistant",
+            content: JSON.stringify(rawJson).slice(0, 4000),
+          });
+          messages.push({
+            role: "user",
+            content: `Исправь JSON сценария blueprint по ошибкам схемы Zod и верни { "blueprint": ..., "changeSummary": "..." } без эмодзи: ${errSummary}`,
+          });
+          continue;
+        }
+        throw lastError;
+      }
 
       const sanitizedDef = stripEmojisDeep(candidateDefRaw);
       if (sanitizedDef && typeof sanitizedDef === "object" && !Array.isArray(sanitizedDef)) {

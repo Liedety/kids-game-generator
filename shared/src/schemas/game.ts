@@ -1,37 +1,44 @@
 import { z } from "zod";
 import {
+  COVER_ART_IDS,
+  CoverArtIdSchema,
+  DifficultySchema,
+  HeroDefSchema,
+  PLATFORMER_SUBGENRES,
+  PlatformerBlueprintSchema,
+  PlatformerSubgenreSchema,
+  type CoverArtId,
+  type Difficulty,
+  type HeroDef,
+  type PlatformerSubgenre,
+} from "./blueprint.js";
+import {
   BiomeTypeSchema,
   BossPatternSchema,
   EnemySpriteSchema,
   GoalSpriteSchema,
-  HeroActionSchema,
-  HeroSpriteSchema,
   HexColorSchema,
   ItemSpriteSchema,
   PowerUpTypeSchema,
-  ProjectileKindSchema,
   WeatherTypeSchema,
   WorldPaletteSchema,
 } from "./sprites.js";
 
+export {
+  COVER_ART_IDS,
+  CoverArtIdSchema,
+  DifficultySchema,
+  HeroDefSchema,
+  PLATFORMER_SUBGENRES,
+  PlatformerSubgenreSchema,
+  type CoverArtId,
+  type Difficulty,
+  type HeroDef,
+  type PlatformerSubgenre,
+};
+
 export const GameModeSchema = z.literal("platformer");
 export type GameMode = z.infer<typeof GameModeSchema>;
-
-export const PLATFORMER_SUBGENRES = [
-  "classic",
-  "obby",
-  "jumper",
-  "runner",
-] as const;
-export const PlatformerSubgenreSchema = z.enum(PLATFORMER_SUBGENRES);
-export type PlatformerSubgenre = z.infer<typeof PlatformerSubgenreSchema>;
-
-export const DifficultySchema = z.enum(["easy", "normal", "hard"]);
-export type Difficulty = z.infer<typeof DifficultySchema>;
-
-export const COVER_ART_IDS = ["catPizza", "dino", "tower", "castle"] as const;
-export const CoverArtIdSchema = z.enum(COVER_ART_IDS);
-export type CoverArtId = z.infer<typeof CoverArtIdSchema>;
 
 export const PLATFORM_KINDS = [
   "solid",
@@ -130,20 +137,6 @@ export const BossDefSchema = z.object({
 });
 export type BossDef = z.infer<typeof BossDefSchema>;
 
-export const HeroDefSchema = z.object({
-  name: z.string().trim().min(2).max(40).default("Герой"),
-  sprite: HeroSpriteSchema.default("cat"),
-  color: HexColorSchema.default("#E5B24C"),
-  speed: z.number().min(45).max(130).default(74),
-  jumpForce: z.number().min(115).max(215).default(154),
-  gravity: z.number().min(240).max(460).default(330),
-  maxJumps: z.number().int().min(1).max(3).default(2),
-  dashEnabled: z.boolean().default(true),
-  action: HeroActionSchema.optional(),
-  projectileKind: ProjectileKindSchema.optional(),
-});
-export type HeroDef = z.infer<typeof HeroDefSchema>;
-
 export const LevelDefSchema = z.object({
   name: z.string().trim().min(1).max(40).optional(),
   biome: BiomeTypeSchema.optional(),
@@ -193,6 +186,7 @@ const BaseGameDefinitionSchema = z.object({
   hero: HeroDefSchema,
   level: LevelDefSchema,
   levels: z.array(LevelDefSchema).min(1).max(5).optional(),
+  blueprint: PlatformerBlueprintSchema.optional(),
 });
 
 export const GameDefinitionSchema = z.preprocess((raw) => {

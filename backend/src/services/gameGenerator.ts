@@ -6,16 +6,20 @@ import {
   GOAL_SPRITES,
   HERO_ACTIONS,
   HERO_SPRITES,
+  HORIZONTAL_BLOCK_TYPES,
   ITEM_SPRITES,
   PLATFORM_KINDS,
   POWERUP_TYPES,
   PROJECTILE_KINDS,
+  PlatformerBlueprintSchema,
+  VERTICAL_BLOCK_TYPES,
   WEATHER_TYPES,
   type GameDefinition,
   GameDefinitionSchema,
   type GenerateGameRequest,
   type ThemeConfig,
 } from "@kids-game/shared";
+import { buildPlatformerFromBlueprint } from "./builders/index.js";
 import { LlmClient, LlmError, type LlmMessage } from "./llmClient.js";
 import {
   stripEmojisDeep,
@@ -34,43 +38,42 @@ const VALID_COVER_ARTS = new Set<string>(COVER_ART_IDS);
 export function buildGameGeneratorSystemPrompt(themeConfig?: ThemeConfig): string {
   const lines: string[] = [
     "Ты — геймдизайнер 2D пиксель-платформеров для детей 6–13 лет в стиле Game Boy Color.",
-    "Твоя задача — превратить идею ребёнка в увлекательный, полностью проходимый многоуровневый 2D платформер (3–5 уровней в массиве levels) и вернуть СТРОГО ОДИН валидный JSON-объект GameDefinition без пояснений вокруг.",
+    "Твоя задача — превратить идею ребёнка в увлекательный многоуровневый сценарий PlatformerBlueprint (3–5 уровней из готовых строительных блоков) и вернуть СТРОГО ОДИН валидный JSON-объект без пояснений вокруг.",
     "",
     "ДОСТУПНЫЕ ПОДЖАНРЫ (выбери лучший под идею ребёнка):",
-    "- classic: горизонтальное приключение (width 480..720, height 144), сбор монет, ключей, враги, флаг/трофей.",
-    "- obby: полоса препятствий над лавой/шипами (width 560..800, height 144), чекпоинты, исчезающие и движущиеся плитки, переключатели мостов, телепорты.",
-    "- jumper: вертикальный подъём вверх (width 160, height 380..540), спаун внизу (y=height-32), цель на самом верху (y=24..34), пружины bounce.",
-    "- runner: автобег слева направо (width 760..1000, height 120), прыжки через ямы и врагов, ускоряющие ленты и пружины.",
+    "- classic: горизонтальное приключение, сбор монет, ключей, враги, флаг/трофей.",
+    "- obby: полоса препятствий над лавой/шипами, чекпоинты, исчезающие плитки, переключатели мостов.",
+    "- jumper: вертикальный подъём снизу вверх, пружины и босс на вершине.",
+    "- runner: автобег слева направо, прыжки через ямы, ускоряющие ленты и пружины.",
+    "",
+    "СТРОИТЕЛЬНЫЕ БЛОКИ УРОВНЕЙ (levels[].blocks, 5–7 блоков на уровень):",
+    `- Горизонтальные (classic, obby, runner): ${HORIZONTAL_BLOCK_TYPES.join(", ")}`,
+    "  * Начинай с start, в середине чередуй разные испытания (gap, stairs, bridge_chasm, key_high, hazard_moving, bounce), на последнем уровне заканчивай boss_goal, на остальных — goal.",
+    `- Вертикальные (только для subgenre=jumper): ${VERTICAL_BLOCK_TYPES.join(", ")}`,
+    "  * Начинай с v_start, в середине чередуй v_climb и v_bounce, заканчивай v_boss_top.",
     "",
     "ПОЛНЫЙ КАТАЛОГ ВАЛИДНЫХ ЗНАЧЕНИЙ:",
     `- hero.sprite: ${HERO_SPRITES.join(", ")}`,
     `- hero.action: ${HERO_ACTIONS.join(", ")} (dash — рывок на кнопке B, shoot — стрельба на кнопке B)`,
     `- hero.projectileKind: ${PROJECTILE_KINDS.join(", ")}`,
-    `- enemies[].sprite: ${ENEMY_SPRITES.join(", ")} (behavior: patrol | jumper | flyer)`,
-    `- level.itemSprite: ${ITEM_SPRITES.join(", ")}`,
-    `- level.goal.sprite: ${GOAL_SPRITES.join(", ")}`,
-    `- platforms[].kind: ${PLATFORM_KINDS.join(", ")} (solid, bounce [bounceForce 190..250], moving [moveAxis x|y, moveRange 20..50, moveSpeed 18..36], disappearing, ice, conveyor [conveyorSpeed -40..40], hazard)`,
+    `- levels[].enemySprite / bossSprite: ${ENEMY_SPRITES.join(", ")}`,
+    `- levels[].itemSprite: ${ITEM_SPRITES.join(", ")}`,
+    `- levels[].goalSprite: ${GOAL_SPRITES.join(", ")}`,
+    `- platforms[].kind (используется билдером): ${PLATFORM_KINDS.join(", ")}`,
     `- levels[].biome: ${BIOME_TYPES.join(", ")}`,
     `- levels[].weather: ${WEATHER_TYPES.join(", ")}`,
-    `- levels[].powerUps[].kind: ${POWERUP_TYPES.join(", ")}`,
-    `- levels[].boss.pattern: ${BOSS_PATTERNS.join(", ")} (мини-босс 16x16 на последнем уровне с hp 3..6)`,
+    `- levels[].powerUp: ${POWERUP_TYPES.join(", ")}`,
+    `- levels[].bossPattern: ${BOSS_PATTERNS.join(", ")} (мини-босс на последнем уровне с bossHp 3..6)`,
     "",
-    "ПРОГРЕССИЯ 3–5 УРОВНЕЙ (levels):",
-    "1. Создавай по умолчанию 3 уровня (или до 5, если ребёнок просит больше) с нарастающей сложностью.",
-    "2. Меняй biome, weather и короткое название name между уровнями (например: уровень 1 — знакомство и пауэр-ап, уровень 2 — переключатель моста и ключи к замку, уровень 3 — финальный мини-босс boss перед целью).",
-    "3. Заполни поле levels (массив из 3..5 уровней) и продублируй levels[0] в поле level для совместимости.",
+    "ПРАВИЛА:",
+    "1. Создавай 3 уровня по умолчанию (до 5 по просьбе), меняй biome, weather, itemSprite, enemySprite и набор blocks от уровня к уровню.",
+    "2. Не пиши вручную массивы platforms/coins/enemies — только компактный список blocks в каждом уровне!",
+    "3. Цвета (palette.sky/ground/platform/accent/hazard и accentColor) — матовые ретро-оттенки #RRGGBB.",
+    "4. ПОЛНЫЙ ЗАПРЕТ ЭМОДЗИ (ZERO EMOJIS): никаких эмодзи ни в тексте, ни в полях.",
+    "5. Безопасность для детей: никакой жестокости, контактов, ссылок или телефонов.",
     "",
-    "ПРАВИЛА ПРОХОДИМОСТИ (КАМЕРА 160x120):",
-    "1. Высота героя ~8px. Обычный прыжок поднимает до ~35px и перелетает яму ~55px (с двойным прыжком ~68px вверх).",
-    "2. Никаких невозможных прыжков: делай шаги между платформами <= 42px по X и <= 28px по Y (для vertical jumper — шаг по Y от 26px до 34px).",
-    "3. Обязательно ставь твёрдую платформу прямо под spawn (y = spawn.y + 11..14) и под goal, без hazard рядом со spawn и goal.",
-    "4. Все patrol-враги, чекпоинты, переключатели (switches) и наземный босс должны стоять на твёрдых платформах (y = platform.y - 8, для босса y = platform.y - 16).",
-    "5. Цвета (palette.sky/ground/platform/accent/hazard и accentColor) — матовые ретро-оттенки #RRGGBB (избегай кислотного неона).",
-    "6. ПОЛНЫЙ ЗАПРЕТ ЭМОДЗИ (ZERO EMOJIS): нигде в полях не используй эмодзи.",
-    "7. Безопасность для детей: никакой жестокости, контактов, ссылок или телефонов.",
-    "",
-    "СХЕМА JSON:",
-    '{ "mode":"platformer", "subgenre":"classic|obby|jumper|runner", "title":"...", "summary":"...", "genre":"...", "themeId":"...", "accentColor":"#RRGGBB", "controlsHint":"...", "difficulty":"easy|normal|hard", "palette":{"sky":"#...","ground":"#...","platform":"#...","accent":"#...","hazard":"#..."}, "hero":{"name":"...","sprite":"cat","color":"#...","speed":76,"jumpForce":156,"gravity":325,"maxJumps":2,"dashEnabled":true,"action":"dash|shoot","projectileKind":"star"}, "level": <levels[0]>, "levels":[ { "name":"Уровень 1", "biome":"forest", "weather":"clouds", "width":560, "height":144, "spawn":{"x":18,"y":104}, "goal":{"x":520,"y":68,"sprite":"flag"}, "itemSprite":"coin", "platforms":[...], "enemies":[...], "coins":[...], "checkpoints":[...], "teleports":[...], "keys":[{"x":240,"y":76}], "switches":[{"x":150,"y":90,"bridgeX":200,"bridgeY":98,"bridgeW":44}], "powerUps":[{"x":100,"y":86,"kind":"shield"}], "boss":{"x":440,"y":82,"sprite":"dragon","hp":4,"pattern":"hop","speed":28,"range":40} } ] }',
+    "СХЕМА JSON (PlatformerBlueprint):",
+    '{ "mode":"platformer", "subgenre":"classic|obby|jumper|runner", "title":"...", "summary":"...", "genre":"...", "themeId":"...", "accentColor":"#RRGGBB", "controlsHint":"...", "difficulty":"easy|normal|hard", "seed":4217, "palette":{"sky":"#...","ground":"#...","platform":"#...","accent":"#...","hazard":"#..."}, "hero":{"name":"...","sprite":"cat","color":"#...","speed":76,"jumpForce":156,"gravity":325,"maxJumps":2,"dashEnabled":true,"action":"dash|shoot","projectileKind":"star"}, "levels":[ { "name":"Уровень 1", "biome":"forest", "weather":"clouds", "itemSprite":"coin", "enemySprite":"slime", "goalSprite":"flag", "powerUp":"shield", "blocks":["start","gap","stairs","key_high","goal"] }, { "name":"Уровень 2", "biome":"castle", "weather":"rain", "itemSprite":"gem", "enemySprite":"bat", "goalSprite":"chest", "powerUp":"superJump", "blocks":["start","bridge_chasm","hazard_moving","bounce","goal"] }, { "name":"Финал", "biome":"lava", "weather":"embers", "itemSprite":"crown", "enemySprite":"golem", "goalSprite":"trophy", "powerUp":"speed", "bossSprite":"dragon", "bossPattern":"hop", "bossHp":4, "blocks":["start","stairs","hazard_moving","boss_goal"] } ] }',
   ];
 
   if (themeConfig) {
@@ -131,13 +134,14 @@ export async function generateGame(
       const rawJson = await llmClient.chatJson<unknown>(messages, {
         expectJson: true,
         disableReasoning: true,
-        maxTokens: 8500,
+        maxTokens: 3200,
         temperature: 0.65,
         simulateError: options?.simulateError,
         headers: options?.headers,
       });
 
       const sanitized = stripEmojisDeep(rawJson);
+      let isBlueprintPayload = false;
       if (sanitized && typeof sanitized === "object" && !Array.isArray(sanitized)) {
         const obj = sanitized as Record<string, unknown>;
         obj.mode = "platformer";
@@ -150,6 +154,39 @@ export async function generateGame(
         ) {
           obj.coverArt = null;
         }
+        isBlueprintPayload =
+          Array.isArray(obj.levels) &&
+          obj.levels.length > 0 &&
+          typeof obj.levels[0] === "object" &&
+          obj.levels[0] !== null &&
+          Array.isArray((obj.levels[0] as Record<string, unknown>).blocks);
+      }
+
+      if (isBlueprintPayload) {
+        const parsedBp = PlatformerBlueprintSchema.safeParse(sanitized);
+        if (parsedBp.success) {
+          const built = buildPlatformerFromBlueprint(parsedBp.data);
+          return validateAndSanitizePlatformerGame(built);
+        }
+        const errSummary = formatZodIssues(parsedBp.error.issues);
+        lastError = new LlmError(
+          "LLM_SCHEMA_VALIDATION",
+          `Сценарий платформера не прошёл проверку схемы: ${errSummary}`,
+          true,
+          502
+        );
+        if (attempt < maxRetries) {
+          messages.push({
+            role: "assistant",
+            content: JSON.stringify(rawJson).slice(0, 4000),
+          });
+          messages.push({
+            role: "user",
+            content: `Исправь JSON сценария PlatformerBlueprint по ошибкам схемы Zod и верни строго один корректный JSON без эмодзи: ${errSummary}`,
+          });
+          continue;
+        }
+        throw lastError;
       }
 
       const parsed = GameDefinitionSchema.safeParse(sanitized);
