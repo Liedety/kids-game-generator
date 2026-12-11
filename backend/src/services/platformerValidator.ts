@@ -1,5 +1,9 @@
 import {
+  getGameLevels,
+  type BossDef,
   type GameDefinition,
+  type HeroDef,
+  type LevelDef,
   type PlatformerSubgenre,
   type PlatformTile,
 } from "@kids-game/shared";
@@ -29,6 +33,11 @@ const PRESERVED_KEYS = new Set([
   "platform",
   "accent",
   "hazard",
+  "biome",
+  "weather",
+  "action",
+  "projectileKind",
+  "pattern",
 ]);
 
 export function stripEmojisDeep<T>(value: T): T {
@@ -63,6 +72,19 @@ function clamp(n: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, n));
 }
 
+function rectsOverlap(
+  ax: number,
+  ay: number,
+  aw: number,
+  ah: number,
+  bx: number,
+  by: number,
+  bw: number,
+  bh: number
+): boolean {
+  return ax < bx + bw && ax + aw > bx && ay < by + bh && ay + ah > by;
+}
+
 function hasSolidSupportUnder(
   platforms: PlatformTile[],
   x: number,
@@ -80,29 +102,470 @@ function hasSolidSupportUnder(
   );
 }
 
-/** Validates and normalizes AI-generated platformer geometry so levels are always playable without soft-locks. */
-export function validateAndSanitizePlatformerGame(
-  definition: GameDefinition
-): GameDefinition {
-  const width = clamp(definition.level.width, 160, 1400);
-  const height = clamp(definition.level.height, 120, 1000);
+/** Finds best supporting non-hazard platform near (x, y) to snap grounded entities onto. */
+function findSupportingPlatform(
+  platforms: PlatformTile[],
+  x: number,
+  y: number,
+  entityW: number
+): PlatformTile | null {
+  const solidPlats = platforms.filter((p) => p.kind !== "hazard");
+  if (solidPlats.length === 0) return null;
 
-  const spawnX = clamp(definition.level.spawn.x, 8, width - 20);
-  const spawnY = clamp(definition.level.spawn.y, 12, height - 24);
+  const centerX = x + entityW * 0.5;
+  // Prefer platforms horizontally covering centerX and near/below y
+  let best: PlatformTile | null = null;
+  let bestScore = Infinity;
 
-  let goalX = clamp(definition.level.goal.x, 12, width - 20);
-  const goalY = clamp(definition.level.goal.y, 12, height - 24);
+  for (const p of solidPlats) {
+    const coversX = centerX >= p.x - 2 && centerX <= p.x + p.w + 2;
+    const dx = coversX
+      ? 0
+      : Math.min(Math.abs(centerX - p.x), Math.abs(centerX - (p.x + p.w)));
+    const dy = p.y - (y + entityW);
+    // Prefer platforms below or close vertically
+    const yPenalty = dy >= -14 ? Math.abs(dy) : Math.abs(dy) * 2.5 + 30;
+    const score = dx * 2.2 + yPenalty;
+    if (score < bestScore) {
+      bestScore = score;
+      best = p;
+    }
+  }
+
+  return best;
+}
+
+function snapEntityToPlatform(
+  platforms: PlatformTile[],
+  x: number,
+  y: number,
+  entityW: number,
+  entityH: number,
+  width: number,
+  height: number
+): { x: number; y: number; plat: PlatformTile | null } {
+  const plat = findSupportingPlatform(platforms, x, y, entityW);
+  if (!plat) {
+    return {
+      x: clamp(x, 6, width - entityW - 2),
+      y: clamp(y, 8, height - entityH - 2),
+      plat: null,
+    };
+  }
+  const minX = Math.max(4, plat.x + 2);
+  const maxX = Math.min(width - entityW - 2, Math.max(minX, plat.x + plat.w - entityW - 2));
+  const snappedX = clamp(x, minX, maxX);
+  const snappedY = clamp(plat.y - entityH, 8, height - entityH - 2);
+  return { x: snappedX, y: snappedY, plat };
+}
+
+interface EffectiveBounds {
+  minX: number;
+  maxX: number;
+  minY: number;
+  maxY: number;
+  kind: PlatformTile["kind"];
+  bounceForce?: number;
+}
+
+function getEffectiveBounds(p: PlatformTile): EffectiveBounds {
+  const range = p.kind === "moving" ? (p.moveRange ?? 30) : 0;
+  const moveY = p.kind === "moving" && p.moveAxis === "y";
+  const moveX = p.kind === "moving" && p.moveAxis !== "y";
+  return {
+    minX: p.x,
+    maxX: p.x + p.w + (moveX ? range : 0),
+    minY: p.y - (moveY ? range * 0.25 : 0),
+    maxY: p.y + (moveY ? range : 0),
+    kind: p.kind,
+    bounceForce: p.bounceForce,
+  };
+}
+
+function horizGap(
+  aMinX: number,
+  aMaxX: number,
+  bMinX: number,
+  bMaxX: number,
+  wrapWidth: number | null
+): number {
+  let dx = Math.max(0, Math.max(bMinX - aMaxX, aMinX - bMaxX));
+  if (wrapWidth !== null && wrapWidth > 0) {
+    const wrapRight = Math.max(0, wrapWidth - aMaxX + bMinX);
+    const wrapLeft = Math.max(0, aMinX + (wrapWidth - bMaxX));
+    dx = Math.min(dx, wrapRight, wrapLeft);
+  }
+  return dx;
+}
+
+interface ReachPhysics {
+  h1: number;
+  hMulti: number;
+  baseAirTime: number;
+  dashBonus: number;
+  speed: number;
+  gravity: number;
+  maxJumps: number;
+}
+
+function computeReachPhysics(hero: HeroDef): ReachPhysics {
+  const gravity = Math.max(120, hero.gravity);
+  const jumpForce = Math.max(80, hero.jumpForce);
+  const maxJumps = Math.max(1, hero.maxJumps);
+  const h1 = (jumpForce * jumpForce) / (2 * gravity);
+  const hMulti = h1 * (1 + 0.84 * (maxJumps - 1));
+  const baseAirTime = ((2 * jumpForce) / gravity) * (1 + 0.45 * (maxJumps - 1));
+  const dashBonus =
+    (hero.action ?? "dash") !== "shoot" && hero.dashEnabled ? 22 : 0;
+  return {
+    h1,
+    hMulti,
+    baseAirTime,
+    dashBonus,
+    speed: hero.speed,
+    gravity,
+    maxJumps,
+  };
+}
+
+function canJumpBetween(
+  a: EffectiveBounds,
+  b: EffectiveBounds,
+  phys: ReachPhysics,
+  wrapWidth: number | null
+): boolean {
+  const dx = horizGap(a.minX, a.maxX, b.minX, b.maxX, wrapWidth);
+  const climb = a.minY - b.maxY; // positive if B is higher than A
+
+  let maxClimb = phys.hMulti * 0.84;
+  let airTime = phys.baseAirTime;
+  if (a.kind === "bounce") {
+    const bf = a.bounceForce ?? 220;
+    const hBounce =
+      (bf * bf) / (2 * phys.gravity) +
+      phys.h1 * 0.84 * Math.max(0, phys.maxJumps - 1);
+    maxClimb = Math.max(maxClimb, hBounce * 0.84);
+    airTime = Math.max(airTime, (2 * bf) / phys.gravity);
+  }
+
+  if (climb > maxClimb) return false;
+
+  const extraFallT =
+    climb < 0 ? Math.sqrt((2 * Math.min(260, -climb)) / phys.gravity) : 0;
+  const climbFactor =
+    climb > 0 ? Math.max(0.45, 1 - 0.35 * (climb / Math.max(1, maxClimb))) : 1;
+  const maxDx = (phys.speed * (airTime + extraFallT) * climbFactor + phys.dashBonus) * 0.84;
+
+  return dx <= maxDx;
+}
+
+function canReachPointFromPlatform(
+  a: EffectiveBounds,
+  px: number,
+  py: number,
+  phys: ReachPhysics,
+  wrapWidth: number | null
+): boolean {
+  const dx = horizGap(a.minX, a.maxX, px - 6, px + 10, wrapWidth);
+  const climb = a.minY - (py + 8);
+  let maxClimb = phys.hMulti * 0.86 + 8;
+  let airTime = phys.baseAirTime;
+  if (a.kind === "bounce") {
+    const bf = a.bounceForce ?? 220;
+    const hBounce =
+      (bf * bf) / (2 * phys.gravity) +
+      phys.h1 * 0.84 * Math.max(0, phys.maxJumps - 1);
+    maxClimb = Math.max(maxClimb, hBounce * 0.86 + 8);
+    airTime = Math.max(airTime, (2 * bf) / phys.gravity);
+  }
+  if (climb > maxClimb) return false;
+  if (py - a.maxY > 44) return false;
+
+  const extraFallT =
+    climb < 0 ? Math.sqrt((2 * Math.min(200, -climb)) / phys.gravity) : 0;
+  const maxDx = (phys.speed * (airTime + extraFallT) + phys.dashBonus) * 0.86;
+  return dx <= maxDx;
+}
+
+function runReachabilityBfs(
+  platforms: PlatformTile[],
+  level: Pick<LevelDef, "spawn" | "teleports" | "switches" | "width">,
+  hero: HeroDef,
+  subgenre: PlatformerSubgenre
+): { visitedIndices: Set<number>; bounds: EffectiveBounds[] } {
+  const wrapWidth = subgenre === "jumper" ? level.width : null;
+  const phys = computeReachPhysics(hero);
+
+  // Build mutable list of active non-hazard platform bounds
+  const solidMap: Array<{ origIndex: number; bounds: EffectiveBounds }> = [];
+  for (let i = 0; i < platforms.length; i += 1) {
+    if (platforms[i].kind === "hazard") continue;
+    solidMap.push({ origIndex: i, bounds: getEffectiveBounds(platforms[i]) });
+  }
+
+  const visited = new Set<number>(); // indices into solidMap
+  const queue: number[] = [];
+
+  // Seed BFS with platform(s) supporting spawn
+  const spawnFootX = level.spawn.x + 4;
+  const spawnFootY = level.spawn.y + 8;
+  for (let i = 0; i < solidMap.length; i += 1) {
+    const b = solidMap[i].bounds;
+    if (
+      spawnFootX >= b.minX - 8 &&
+      spawnFootX <= b.maxX + 8 &&
+      b.minY >= spawnFootY - 12 &&
+      b.minY <= spawnFootY + 34
+    ) {
+      visited.add(i);
+      queue.push(i);
+    }
+  }
+
+  // Fallback: closest solid platform to spawn
+  if (queue.length === 0 && solidMap.length > 0) {
+    let bestI = 0;
+    let bestDist = Infinity;
+    for (let i = 0; i < solidMap.length; i += 1) {
+      const b = solidMap[i].bounds;
+      const cx = (b.minX + b.maxX) * 0.5;
+      const dist = Math.hypot(cx - spawnFootX, b.minY - spawnFootY);
+      if (dist < bestDist) {
+        bestDist = dist;
+        bestI = i;
+      }
+    }
+    visited.add(bestI);
+    queue.push(bestI);
+  }
+
+  const switches = level.switches ?? [];
+  const activatedSwitches = new Set<number>();
+
+  while (queue.length > 0) {
+    const currIdx = queue.shift()!;
+    const curr = solidMap[currIdx].bounds;
+
+    // 1. Jump edges to other solid platforms
+    for (let j = 0; j < solidMap.length; j += 1) {
+      if (visited.has(j)) continue;
+      if (canJumpBetween(curr, solidMap[j].bounds, phys, wrapWidth)) {
+        visited.add(j);
+        queue.push(j);
+      }
+    }
+
+    // 2. Teleport edges
+    for (const tp of level.teleports) {
+      if (!canReachPointFromPlatform(curr, tp.x, tp.y, phys, wrapWidth)) {
+        continue;
+      }
+      for (let j = 0; j < solidMap.length; j += 1) {
+        if (visited.has(j)) continue;
+        const tb = solidMap[j].bounds;
+        if (
+          tp.targetX + 4 >= tb.minX - 18 &&
+          tp.targetX + 4 <= tb.maxX + 18 &&
+          tb.minY >= tp.targetY - 16 &&
+          tb.minY <= tp.targetY + 56
+        ) {
+          visited.add(j);
+          queue.push(j);
+        }
+      }
+    }
+
+    // 3. Switch -> bridge activation
+    for (let s = 0; s < switches.length; s += 1) {
+      if (activatedSwitches.has(s)) continue;
+      const sw = switches[s];
+      if (canReachPointFromPlatform(curr, sw.x, sw.y, phys, wrapWidth)) {
+        activatedSwitches.add(s);
+        const bridgeBounds: EffectiveBounds = {
+          minX: sw.bridgeX,
+          maxX: sw.bridgeX + (sw.bridgeW ?? 44),
+          minY: sw.bridgeY,
+          maxY: sw.bridgeY,
+          kind: "solid",
+        };
+        const newIdx = solidMap.length;
+        solidMap.push({ origIndex: -1 - s, bounds: bridgeBounds });
+        visited.add(newIdx);
+        queue.push(newIdx);
+      }
+    }
+  }
+
+  return {
+    visitedIndices: visited,
+    bounds: solidMap.map((s) => s.bounds),
+  };
+}
+
+/** Ensures spawn -> all keys, switches, and goal are reachable via BFS; inserts stepping stones if needed. */
+function ensureReachability(
+  platforms: PlatformTile[],
+  level: Pick<LevelDef, "spawn" | "goal" | "teleports" | "switches" | "keys" | "width" | "height">,
+  hero: HeroDef,
+  subgenre: PlatformerSubgenre
+): void {
+  const wrapWidth = subgenre === "jumper" ? level.width : null;
+  const phys = computeReachPhysics(hero);
+  const targets: Array<{ x: number; y: number }> = [
+    ...(level.switches ?? []).map((s) => ({ x: s.x, y: s.y })),
+    ...(level.keys ?? []).map((k) => ({ x: k.x, y: k.y })),
+    { x: level.goal.x, y: level.goal.y },
+  ];
+
+  const maxStepX = Math.max(26, Math.min(42, Math.floor((phys.speed * phys.baseAirTime * 0.48))));
+  const maxStepY = Math.max(18, Math.min(28, Math.floor(phys.hMulti * 0.48)));
+
+  for (let pass = 0; pass < 8; pass += 1) {
+    const { visitedIndices, bounds } = runReachabilityBfs(
+      platforms,
+      level,
+      hero,
+      subgenre
+    );
+
+    const visitedBounds: EffectiveBounds[] = [];
+    for (const idx of visitedIndices) {
+      visitedBounds.push(bounds[idx]);
+    }
+    if (visitedBounds.length === 0) break;
+
+    let insertedAny = false;
+
+    for (const target of targets) {
+      const reachable = visitedBounds.some((b) =>
+        canReachPointFromPlatform(b, target.x, target.y, phys, wrapWidth)
+      );
+      if (reachable) continue;
+      if (platforms.length >= 60) break;
+
+      // Find closest visited platform to this unreachable target
+      let bestFrom = visitedBounds[0];
+      let bestDist = Infinity;
+      let bestAx = (bestFrom.minX + bestFrom.maxX) * 0.5;
+      let bestAy = bestFrom.minY;
+
+      for (const b of visitedBounds) {
+        const ax = clamp(target.x, b.minX, b.maxX);
+        const ay = b.minY;
+        const d = Math.hypot(target.x - ax, target.y + 10 - ay);
+        if (d < bestDist) {
+          bestDist = d;
+          bestFrom = b;
+          bestAx = ax;
+          bestAy = ay;
+        }
+      }
+
+      const endX = clamp(target.x, 12, level.width - 36);
+      const endY = clamp(target.y + 11, 22, level.height - 10);
+      const dx = endX - bestAx;
+      const dy = endY - bestAy;
+      const steps = Math.max(
+        1,
+        Math.ceil(Math.abs(dx) / maxStepX),
+        Math.ceil(Math.abs(dy) / maxStepY)
+      );
+
+      for (let s = 1; s <= steps && platforms.length < 60; s += 1) {
+        const t = s / steps;
+        const sx = clamp(Math.round(bestAx + dx * t - 16), 0, Math.max(0, level.width - 34));
+        const sy = clamp(Math.round(bestAy + dy * t), 20, level.height - 10);
+        // Avoid adding duplicate overlapping stepping stone
+        const duplicate = platforms.some(
+          (p) =>
+            p.kind !== "hazard" &&
+            Math.abs(p.x - sx) < 10 &&
+            Math.abs(p.y - sy) < 8
+        );
+        if (!duplicate) {
+          platforms.push({
+            x: sx,
+            y: sy,
+            w: 34,
+            h: 7,
+            kind: "solid",
+          });
+          insertedAny = true;
+        }
+      }
+      // Re-run BFS right after bridging one target so subsequent targets benefit
+      break;
+    }
+
+    if (!insertedAny) break;
+  }
+}
+
+/** Removes or trims hazard platforms that overlap the spawn or goal safety zone. */
+function clearHazardsNearPoint(
+  platforms: PlatformTile[],
+  px: number,
+  py: number,
+  padX: number,
+  padY: number
+): PlatformTile[] {
+  const safeX = px - padX;
+  const safeY = py - padY;
+  const safeW = 8 + padX * 2;
+  const safeH = 12 + padY * 2;
+
+  const out: PlatformTile[] = [];
+  for (const p of platforms) {
+    if (p.kind !== "hazard") {
+      out.push(p);
+      continue;
+    }
+    if (!rectsOverlap(p.x, p.y, p.w, p.h, safeX, safeY, safeW, safeH)) {
+      out.push(p);
+      continue;
+    }
+    // Trim hazard horizontally if it extends well beyond safety zone
+    const leftW = safeX - p.x;
+    const rightStart = safeX + safeW;
+    const rightW = p.x + p.w - rightStart;
+    if (leftW >= 12) {
+      out.push({ ...p, w: leftW });
+    }
+    if (rightW >= 12) {
+      out.push({ ...p, x: rightStart, w: rightW });
+    }
+  }
+  return out;
+}
+
+function sanitizeLevel(
+  level: LevelDef,
+  hero: HeroDef,
+  subgenre: PlatformerSubgenre
+): LevelDef {
+  const width = clamp(level.width, 160, 1400);
+  const height = clamp(level.height, 120, 1000);
+
+  const spawnX = clamp(level.spawn.x, 8, width - 20);
+  const spawnY = clamp(level.spawn.y, 12, height - 24);
+
+  let goalX = clamp(level.goal.x, 12, width - 20);
+  const goalY = clamp(level.goal.y, 12, height - 24);
   if (Math.abs(goalX - spawnX) < 18 && Math.abs(goalY - spawnY) < 18) {
     goalX = width > 120 ? width - 28 : clamp(spawnX + 48, 12, width - 20);
   }
 
-  const platforms: PlatformTile[] = definition.level.platforms.map((p) => ({
+  let platforms: PlatformTile[] = level.platforms.map((p) => ({
     ...p,
     x: clamp(p.x, -16, width - 8),
     y: clamp(p.y, 12, height - 4),
     w: clamp(p.w, 10, 400),
     h: clamp(p.h, 5, 120),
   }));
+
+  // Clear hazards around spawn and goal
+  platforms = clearHazardsNearPoint(platforms, spawnX, spawnY, 18, 14);
+  platforms = clearHazardsNearPoint(platforms, goalX, goalY, 14, 12);
 
   if (!hasSolidSupportUnder(platforms, spawnX, spawnY)) {
     const padX = clamp(spawnX - 18, 0, Math.max(0, width - 48));
@@ -128,24 +591,64 @@ export function validateAndSanitizePlatformerGame(
     });
   }
 
-  const enemies = definition.level.enemies.map((e) => ({
-    ...e,
-    x: clamp(e.x, 6, width - 14),
-    y: clamp(e.y, 8, height - 12),
-  }));
+  // Snap patrol enemies onto supporting platforms
+  const enemies = level.enemies.map((e) => {
+    const clampedX = clamp(e.x, 6, width - 14);
+    const clampedY = clamp(e.y, 8, height - 12);
+    if (e.behavior === "patrol") {
+      const snapped = snapEntityToPlatform(
+        platforms,
+        clampedX,
+        clampedY,
+        8,
+        8,
+        width,
+        height
+      );
+      let safeRange = e.range;
+      if (snapped.plat) {
+        const leftRoom = Math.max(0, snapped.x - snapped.plat.x);
+        const rightRoom = Math.max(0, snapped.plat.x + snapped.plat.w - (snapped.x + 8));
+        const maxSide = Math.max(12, Math.min(leftRoom, rightRoom));
+        if (leftRoom >= 12 && rightRoom >= 12) {
+          safeRange = clamp(e.range, 12, Math.max(12, maxSide));
+        }
+      }
+      return {
+        ...e,
+        x: snapped.x,
+        y: snapped.y,
+        range: safeRange,
+      };
+    }
+    return {
+      ...e,
+      x: clampedX,
+      y: clampedY,
+    };
+  });
 
-  const coins = definition.level.coins.map((c) => ({
+  const coins = level.coins.map((c) => ({
     ...c,
     x: clamp(c.x, 6, width - 10),
     y: clamp(c.y, 8, height - 10),
   }));
 
-  const checkpoints = definition.level.checkpoints.map((cp) => ({
-    x: clamp(cp.x, 8, width - 16),
-    y: clamp(cp.y, 10, height - 16),
-  }));
+  // Snap checkpoints onto supporting platforms
+  const checkpoints = level.checkpoints.map((cp) => {
+    const snapped = snapEntityToPlatform(
+      platforms,
+      clamp(cp.x, 8, width - 16),
+      clamp(cp.y, 10, height - 16),
+      8,
+      8,
+      width,
+      height
+    );
+    return { x: snapped.x, y: snapped.y };
+  });
 
-  const teleports = definition.level.teleports.map((tp) => ({
+  const teleports = level.teleports.map((tp) => ({
     ...tp,
     x: clamp(tp.x, 8, width - 16),
     y: clamp(tp.y, 10, height - 16),
@@ -153,37 +656,141 @@ export function validateAndSanitizePlatformerGame(
     targetY: clamp(tp.targetY, 10, height - 20),
   }));
 
-  const defaultGenre = SUBGENRE_GENRES[definition.subgenre];
+  const keys = level.keys
+    ? level.keys.map((k) => ({
+        x: clamp(k.x, 8, width - 12),
+        y: clamp(k.y, 10, height - 14),
+      }))
+    : undefined;
+
+  // Snap switches onto supporting platforms
+  const switches = level.switches
+    ? level.switches.map((sw) => {
+        const snapped = snapEntityToPlatform(
+          platforms,
+          clamp(sw.x, 8, width - 16),
+          clamp(sw.y, 10, height - 16),
+          8,
+          8,
+          width,
+          height
+        );
+        return {
+          ...sw,
+          x: snapped.x,
+          y: snapped.y,
+          bridgeX: clamp(sw.bridgeX, 0, Math.max(0, width - 16)),
+          bridgeY: clamp(sw.bridgeY, 16, height - 8),
+          bridgeW: clamp(sw.bridgeW ?? 44, 16, 140),
+        };
+      })
+    : undefined;
+
+  const powerUps = level.powerUps
+    ? level.powerUps.map((pu) => ({
+        ...pu,
+        x: clamp(pu.x, 8, width - 12),
+        y: clamp(pu.y, 10, height - 14),
+      }))
+    : undefined;
+
+  // Snap boss (if patrol or hop) onto supporting platform
+  let boss: BossDef | undefined = level.boss;
+  if (boss) {
+    const bx = clamp(boss.x, 12, width - 22);
+    const by = clamp(boss.y, 10, height - 22);
+    if (boss.pattern === "patrol" || boss.pattern === "hop") {
+      const snapped = snapEntityToPlatform(
+        platforms,
+        bx,
+        by,
+        16,
+        16,
+        width,
+        height
+      );
+      boss = { ...boss, x: snapped.x, y: snapped.y };
+    } else {
+      boss = { ...boss, x: bx, y: by };
+    }
+  }
+
+  // BFS reachability verification + automatic stepping-stone insertion
+  ensureReachability(
+    platforms,
+    {
+      width,
+      height,
+      spawn: { x: spawnX, y: spawnY },
+      goal: { ...level.goal, x: goalX, y: goalY },
+      teleports,
+      switches,
+      keys,
+    },
+    hero,
+    subgenre
+  );
+
+  const cleanName = level.name ? stripEmojis(level.name) || undefined : undefined;
 
   return {
+    ...level,
+    ...(cleanName !== undefined ? { name: cleanName } : {}),
+    width,
+    height,
+    spawn: { x: spawnX, y: spawnY },
+    goal: {
+      ...level.goal,
+      x: goalX,
+      y: goalY,
+    },
+    platforms: platforms.slice(0, 60),
+    enemies,
+    coins,
+    checkpoints,
+    teleports,
+    ...(keys !== undefined ? { keys } : {}),
+    ...(switches !== undefined ? { switches } : {}),
+    ...(powerUps !== undefined ? { powerUps } : {}),
+    ...(boss !== undefined ? { boss } : {}),
+  };
+}
+
+/** Validates and normalizes AI-generated platformer geometry so all levels are playable without soft-locks. */
+export function validateAndSanitizePlatformerGame(
+  definition: GameDefinition
+): GameDefinition {
+  const cleanHero: HeroDef = {
+    ...definition.hero,
+    name: stripEmojis(definition.hero.name) || "Герой",
+  };
+
+  const rawLevels = getGameLevels(definition).slice(0, 5);
+  const sanitizedLevels = rawLevels.map((lvl) =>
+    sanitizeLevel(lvl, cleanHero, definition.subgenre)
+  );
+
+  const defaultGenre = SUBGENRE_GENRES[definition.subgenre];
+  const defaultHint =
+    cleanHero.action === "shoot"
+      ? "Крестовина — бег, A — прыжок, B — выстрел"
+      : "Крестовина — бег, A — прыжок, B — рывок";
+
+  const out: GameDefinition = {
     ...definition,
     mode: "platformer",
     title: stripEmojis(definition.title) || "Новый платформер",
     summary: stripEmojis(definition.summary) || "Увлекательный пиксель-платформер",
     genre: stripEmojis(definition.genre) || defaultGenre,
     themeId: definition.themeId.trim() || "custom",
-    controlsHint:
-      stripEmojis(definition.controlsHint) ||
-      "Крестовина — бег, A — прыжок, B — рывок",
-    hero: {
-      ...definition.hero,
-      name: stripEmojis(definition.hero.name) || "Герой",
-    },
-    level: {
-      ...definition.level,
-      width,
-      height,
-      spawn: { x: spawnX, y: spawnY },
-      goal: {
-        ...definition.level.goal,
-        x: goalX,
-        y: goalY,
-      },
-      platforms: platforms.slice(0, 60),
-      enemies,
-      coins,
-      checkpoints,
-      teleports,
-    },
+    controlsHint: stripEmojis(definition.controlsHint) || defaultHint,
+    hero: cleanHero,
+    level: sanitizedLevels[0],
   };
+
+  if (definition.levels && definition.levels.length > 0) {
+    out.levels = sanitizedLevels;
+  }
+
+  return out;
 }

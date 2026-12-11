@@ -105,10 +105,15 @@ export const gamesAiRoutes: FastifyPluginAsync = async (app) => {
         });
       }
 
+      const themeConfig =
+        parsed.data.themeId && parsed.data.themeId !== "custom"
+          ? app.ctx.themeLoader.getThemeById(parsed.data.themeId)
+          : undefined;
+
       const definition: GameDefinition = await generateGame(
         parsed.data,
         app.ctx.llmClient,
-        { headers: request.headers }
+        { headers: request.headers, themeConfig }
       );
 
       const id = randomUUID();

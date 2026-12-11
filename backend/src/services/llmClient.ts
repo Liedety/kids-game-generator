@@ -161,7 +161,9 @@ export function extractJsonFromText(raw: string): unknown {
   throw new LlmError(
     "LLM_INVALID_JSON",
     "Не удалось разобрать JSON из ответа модели.",
-    true
+    true,
+    502,
+    trimmed.slice(0, 4000)
   );
 }
 

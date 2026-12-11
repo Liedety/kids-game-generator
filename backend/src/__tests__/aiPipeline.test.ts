@@ -1,12 +1,27 @@
 import { describe, expect, it, vi } from "vitest";
-import { type GameDefinition, SAMPLE_GAMES } from "@kids-game/shared";
+import {
+  BIOME_TYPES,
+  HERO_SPRITES,
+  PLATFORM_KINDS,
+  POWERUP_TYPES,
+  SAMPLE_GAMES,
+  WEATHER_TYPES,
+  type GameDefinition,
+  type ThemeConfig,
+} from "@kids-game/shared";
 import { LlmClient, LlmError, extractJsonFromText } from "../services/llmClient.js";
 import {
   stripEmojis,
   validateAndSanitizePlatformerGame,
 } from "../services/platformerValidator.js";
-import { generateGame } from "../services/gameGenerator.js";
-import { reviseGame } from "../services/gameReviser.js";
+import {
+  buildGameGeneratorSystemPrompt,
+  generateGame,
+} from "../services/gameGenerator.js";
+import {
+  buildReviserSystemPrompt,
+  reviseGame,
+} from "../services/gameReviser.js";
 
 function makeOpenAiResponse(content: string, status = 200): Response {
   return new Response(
@@ -199,6 +214,103 @@ describe("platformerValidator", () => {
     expect(clean.hero.name).toBe("Кот");
     expect(EMOJI_CHECK.test(JSON.stringify(clean))).toBe(false);
   });
+
+  it("validates all levels in levels[], syncs level=levels[0], inserts stepping stones via BFS, snaps entities, and clears hazards", () => {
+    const broken = structuredClone(SAMPLE_GAMES[0]);
+    // Construct a level with an impassable 300px gap, hazards on spawn & goal, and floating patrol enemy/checkpoint/switch/boss
+    const brokenLevel = {
+      name: "Тест \u{1F680}",
+      biome: "forest" as const,
+      weather: "rain" as const,
+      width: 500,
+      height: 144,
+      spawn: { x: 20, y: 108 },
+      goal: { x: 460, y: 108, sprite: "flag" as const },
+      itemSprite: "coin" as const,
+      platforms: [
+        { x: 0, y: 120, w: 60, h: 24, kind: "solid" as const },
+        { x: 10, y: 112, w: 30, h: 10, kind: "hazard" as const }, // overlaps spawn
+        { x: 450, y: 112, w: 30, h: 10, kind: "hazard" as const }, // overlaps goal
+        { x: 420, y: 120, w: 80, h: 24, kind: "solid" as const },
+      ],
+      enemies: [
+        {
+          x: 440,
+          y: 40, // floating high above platform
+          sprite: "golem" as const,
+          behavior: "patrol" as const,
+          speed: 22,
+          range: 30,
+          stompable: true,
+        },
+      ],
+      coins: [],
+      checkpoints: [{ x: 30, y: 40 }], // floating above start platform
+      teleports: [],
+      keys: [{ x: 240, y: 50 }], // floating in middle of chasm
+      switches: [
+        { x: 38, y: 40, bridgeX: 70, bridgeY: 120, bridgeW: 40 },
+      ],
+      boss: {
+        x: 445,
+        y: 30, // floating high
+        sprite: "dragon" as const,
+        hp: 4,
+        pattern: "patrol" as const,
+        speed: 25,
+        range: 20,
+      },
+    };
+    broken.level = brokenLevel;
+    broken.levels = [brokenLevel, structuredClone(SAMPLE_GAMES[0].levels![1])];
+
+    const fixed = validateAndSanitizePlatformerGame(broken);
+    expect(fixed.levels).toHaveLength(2);
+    expect(fixed.level).toEqual(fixed.levels![0]);
+    expect(fixed.level.name).toBe("Тест");
+
+    // Hazards around spawn and goal must be cleared
+    const remainingHazards = fixed.level.platforms.filter((p) => p.kind === "hazard");
+    expect(remainingHazards).toHaveLength(0);
+
+    // BFS must have inserted stepping stones across the 360px chasm to reach key & goal
+    const solidPlats = fixed.level.platforms.filter((p) => p.kind === "solid");
+    expect(solidPlats.length).toBeGreaterThanOrEqual(5);
+
+    // Patrol enemy snapped onto y=120 - 8 = 112
+    expect(fixed.level.enemies[0].y).toBe(112);
+    // Checkpoint snapped onto y=120 - 8 = 112
+    expect(fixed.level.checkpoints[0].y).toBe(112);
+    // Switch snapped onto y=120 - 8 = 112
+    expect(fixed.level.switches![0].y).toBe(112);
+    // Boss (16x16) snapped onto y=120 - 16 = 104
+    expect(fixed.level.boss!.y).toBe(104);
+  });
+
+  it("accounts for jumper X-wrap in BFS reachability without adding unnecessary platforms", () => {
+    const jumper = structuredClone(SAMPLE_GAMES[2]);
+    // Simple 2-platform wrap level: spawn on left edge, goal on right edge (wrapped distance is tiny)
+    const wrapLvl = {
+      width: 160,
+      height: 140,
+      spawn: { x: 10, y: 108 },
+      goal: { x: 142, y: 92, sprite: "rocket" as const },
+      itemSprite: "star" as const,
+      platforms: [
+        { x: 0, y: 120, w: 24, h: 16, kind: "solid" as const },
+        { x: 132, y: 104, w: 28, h: 8, kind: "solid" as const },
+      ],
+      enemies: [],
+      coins: [],
+      checkpoints: [],
+      teleports: [],
+    };
+    jumper.level = wrapLvl;
+    jumper.levels = [wrapLvl];
+
+    const fixed = validateAndSanitizePlatformerGame(jumper);
+    expect(fixed.level.platforms).toHaveLength(2);
+  });
 });
 
 describe("gameGenerator", () => {
@@ -276,6 +388,66 @@ describe("gameGenerator", () => {
       retryable: true,
     });
   });
+
+  it("includes 3-5 levels, themeConfig, maxTokens=8500, and assistant broken response on retry", async () => {
+    const theme: ThemeConfig = {
+      id: "space",
+      title: "Космос",
+      description: "Космическое приключение",
+      icon: "Rocket",
+      accentColor: "#1C7C94",
+      palette: {
+        sky: "#17202C",
+        ground: "#3F5F73",
+        platform: "#5A8E62",
+        accent: "#E5B24C",
+        hazard: "#C9483B",
+      },
+      suggestedHeroes: [{ name: "Астро", sprite: "astronaut", color: "#E5B24C" }],
+      suggestedGoals: ["Добраться до ракеты"],
+      preferredSprites: { enemies: ["ufo"], items: ["crystal"], goals: ["rocket"] },
+    };
+
+    const sysPrompt = buildGameGeneratorSystemPrompt(theme);
+    expect(sysPrompt).toContain("3–5 уровней");
+    expect(sysPrompt).toContain("Космос");
+    expect(sysPrompt).toContain("dragon_kid");
+    expect(sysPrompt).toContain("superJump");
+
+    const seenRequests: Array<{ max_tokens?: number; messages: Array<{ role: string; content: string }> }> = [];
+    let attempt = 0;
+    const fetchMock = vi.fn(async (_url: unknown, init?: RequestInit) => {
+      attempt += 1;
+      const body = JSON.parse(String(init?.body)) as {
+        max_tokens?: number;
+        messages: Array<{ role: string; content: string }>;
+      };
+      seenRequests.push(body);
+      if (attempt === 1) {
+        return makeOpenAiResponse("{not valid json");
+      }
+      return makeOpenAiResponse(JSON.stringify(SAMPLE_GAMES[2]));
+    });
+
+    const client = new LlmClient({
+      baseUrl: "http://localhost:11434/v1",
+      maxRetries: 2,
+      fetchImpl: fetchMock as typeof fetch,
+    });
+
+    const game = await generateGame({ freeIdea: "Космос", themeId: "space" }, client, {
+      themeConfig: theme,
+    });
+
+    expect(game.levels).toHaveLength(3);
+    expect(seenRequests[0].max_tokens).toBe(8500);
+    // Second request must include the assistant's broken JSON turn
+    expect(
+      seenRequests[1].messages.some(
+        (m) => m.role === "assistant" && m.content.includes("{not valid json")
+      )
+    ).toBe(true);
+  });
 });
 
 describe("gameReviser", () => {
@@ -332,5 +504,33 @@ describe("gameReviser", () => {
 
     expect(JSON.stringify(v1)).toBe(v1Snapshot);
     expect(stripEmojis("Привет 🚀 мир")).toBe("Привет мир");
+  });
+
+  it("includes full v2 sprite/biome/weather/power-up/platform catalog and maxTokens=8500 in reviser", async () => {
+    const sysPrompt = buildReviserSystemPrompt();
+    for (const s of HERO_SPRITES) expect(sysPrompt).toContain(s);
+    for (const b of BIOME_TYPES) expect(sysPrompt).toContain(b);
+    for (const w of WEATHER_TYPES) expect(sysPrompt).toContain(w);
+    for (const p of POWERUP_TYPES) expect(sysPrompt).toContain(p);
+    for (const k of PLATFORM_KINDS) expect(sysPrompt).toContain(k);
+
+    let capturedMaxTokens: number | undefined;
+    const v1 = structuredClone(SAMPLE_GAMES[0]);
+    const fetchMock = vi.fn(async (_url: unknown, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body)) as { max_tokens?: number };
+      capturedMaxTokens = body.max_tokens;
+      return makeOpenAiResponse(
+        JSON.stringify({ definition: v1, changeSummary: "Обновлено" })
+      );
+    });
+
+    const client = new LlmClient({
+      baseUrl: "http://localhost:11434/v1",
+      fetchImpl: fetchMock as typeof fetch,
+    });
+
+    const res = await reviseGame(v1, { instruction: "Добавь щит" }, client);
+    expect(capturedMaxTokens).toBe(8500);
+    expect(res.definition.levels).toHaveLength(3);
   });
 });

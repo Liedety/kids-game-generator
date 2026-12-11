@@ -1,10 +1,16 @@
 import { z } from "zod";
 import {
+  BiomeTypeSchema,
+  BossPatternSchema,
   EnemySpriteSchema,
   GoalSpriteSchema,
+  HeroActionSchema,
   HeroSpriteSchema,
   HexColorSchema,
   ItemSpriteSchema,
+  PowerUpTypeSchema,
+  ProjectileKindSchema,
+  WeatherTypeSchema,
   WorldPaletteSchema,
 } from "./sprites.js";
 
@@ -90,6 +96,40 @@ export const TeleportDefSchema = z.object({
 });
 export type TeleportDef = z.infer<typeof TeleportDefSchema>;
 
+export const KeyDefSchema = z.object({
+  x: z.number().min(0).max(1600),
+  y: z.number().min(0).max(1200),
+});
+export type KeyDef = z.infer<typeof KeyDefSchema>;
+
+export const SwitchDefSchema = z.object({
+  x: z.number().min(0).max(1600),
+  y: z.number().min(0).max(1200),
+  bridgeX: z.number().min(0).max(1600),
+  bridgeY: z.number().min(0).max(1200),
+  bridgeW: z.number().min(16).max(140).default(44),
+  color: HexColorSchema.optional(),
+});
+export type SwitchDef = z.infer<typeof SwitchDefSchema>;
+
+export const PowerUpDefSchema = z.object({
+  x: z.number().min(0).max(1600),
+  y: z.number().min(0).max(1200),
+  kind: PowerUpTypeSchema,
+});
+export type PowerUpDef = z.infer<typeof PowerUpDefSchema>;
+
+export const BossDefSchema = z.object({
+  x: z.number().min(0).max(1600),
+  y: z.number().min(0).max(1200),
+  sprite: EnemySpriteSchema.default("dragon"),
+  hp: z.number().int().min(2).max(12).default(4),
+  pattern: BossPatternSchema.default("patrol"),
+  speed: z.number().min(14).max(80).default(30),
+  range: z.number().min(16).max(160).default(48),
+});
+export type BossDef = z.infer<typeof BossDefSchema>;
+
 export const HeroDefSchema = z.object({
   name: z.string().trim().min(2).max(40).default("Герой"),
   sprite: HeroSpriteSchema.default("cat"),
@@ -99,10 +139,16 @@ export const HeroDefSchema = z.object({
   gravity: z.number().min(240).max(460).default(330),
   maxJumps: z.number().int().min(1).max(3).default(2),
   dashEnabled: z.boolean().default(true),
+  action: HeroActionSchema.optional(),
+  projectileKind: ProjectileKindSchema.optional(),
 });
 export type HeroDef = z.infer<typeof HeroDefSchema>;
 
 export const LevelDefSchema = z.object({
+  name: z.string().trim().min(1).max(40).optional(),
+  biome: BiomeTypeSchema.optional(),
+  weather: WeatherTypeSchema.optional(),
+  palette: WorldPaletteSchema.optional(),
   width: z.number().min(160).max(1400).default(640),
   height: z.number().min(120).max(1000).default(144),
   spawn: z.object({
@@ -120,10 +166,14 @@ export const LevelDefSchema = z.object({
   coins: z.array(CoinDefSchema).max(40).default([]),
   checkpoints: z.array(CheckpointDefSchema).max(12).default([]),
   teleports: z.array(TeleportDefSchema).max(6).default([]),
+  keys: z.array(KeyDefSchema).max(6).optional(),
+  switches: z.array(SwitchDefSchema).max(6).optional(),
+  powerUps: z.array(PowerUpDefSchema).max(8).optional(),
+  boss: BossDefSchema.optional(),
 });
 export type LevelDef = z.infer<typeof LevelDefSchema>;
 
-export const GameDefinitionSchema = z.object({
+const BaseGameDefinitionSchema = z.object({
   mode: GameModeSchema.default("platformer"),
   subgenre: PlatformerSubgenreSchema.default("classic"),
   title: z.string().trim().min(2).max(80),
@@ -142,6 +192,42 @@ export const GameDefinitionSchema = z.object({
   palette: WorldPaletteSchema,
   hero: HeroDefSchema,
   level: LevelDefSchema,
+  levels: z.array(LevelDefSchema).min(1).max(5).optional(),
 });
 
+export const GameDefinitionSchema = z.preprocess((raw) => {
+  if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+    const obj = raw as Record<string, unknown>;
+    if (
+      obj.level === undefined &&
+      Array.isArray(obj.levels) &&
+      obj.levels.length > 0
+    ) {
+      return { ...obj, level: obj.levels[0] };
+    }
+  }
+  return raw;
+}, BaseGameDefinitionSchema);
+
 export type GameDefinition = z.infer<typeof GameDefinitionSchema>;
+
+function levelsMatchHeader(a: LevelDef, b: LevelDef): boolean {
+  return (
+    a === b ||
+    (a.width === b.width &&
+      a.height === b.height &&
+      a.spawn.x === b.spawn.x &&
+      a.spawn.y === b.spawn.y &&
+      a.goal.x === b.goal.x &&
+      a.goal.y === b.goal.y &&
+      a.platforms.length === b.platforms.length)
+  );
+}
+
+/** Returns all levels of a game, falling back to `[def.level]` for legacy or overridden single-level definitions. */
+export function getGameLevels(def: GameDefinition): LevelDef[] {
+  if (def.levels && def.levels.length > 0 && levelsMatchHeader(def.level, def.levels[0])) {
+    return def.levels;
+  }
+  return [def.level];
+}

@@ -1,5 +1,16 @@
 import {
+  BIOME_TYPES,
+  BOSS_PATTERNS,
   COVER_ART_IDS,
+  ENEMY_SPRITES,
+  GOAL_SPRITES,
+  HERO_ACTIONS,
+  HERO_SPRITES,
+  ITEM_SPRITES,
+  PLATFORM_KINDS,
+  POWERUP_TYPES,
+  PROJECTILE_KINDS,
+  WEATHER_TYPES,
   type GameDefinition,
   GameDefinitionSchema,
   type ReviseGameRequest,
@@ -30,18 +41,31 @@ const ReviseEnvelopeSchema = z.object({
 
 const VALID_COVER_ARTS = new Set<string>(COVER_ART_IDS);
 
-function buildReviserSystemPrompt(): string {
+export function buildReviserSystemPrompt(): string {
   return [
-    "Ты — ИИ-редактор модульных 2D пиксель-платформеров для детей 6–13 лет.",
-    "Тебе передают текущий платформер GameDefinition (mode='platformer') и просьбу ребёнка по изменению (например: добавить батуты, врагов, сменить героя, переключить поджанр или усложнить уровень).",
-    "Точечно обнови JSON уровня, героя, палитры или параметров так, чтобы уровень остался полностью проходимым (шаги между платформами <= 45px по X и <= 30px по Y).",
+    "Ты — ИИ-редактор модульных многоуровневых 2D пиксель-платформеров для детей 6–13 лет.",
+    "Тебе передают текущий платформер GameDefinition (mode='platformer', с массивом levels или одиночным level) и просьбу ребёнка по изменению (например: добавить батуты, врагов, стрельбу, пауэр-апы, мини-босса, сменить биом, героя или поджанр).",
+    "Точечно обнови JSON уровней, героя, палитры или параметров так, чтобы все уровни остались полностью проходимыми (шаги между платформами <= 42px по X и <= 28px по Y). Если в игре есть массив levels, сохраняй все уровни и синхронизируй level = levels[0].",
     "Верни СТРОГО один JSON-объект:",
     '{ "definition": <GameDefinition>, "changeSummary": "<1 короткое предложение на русском о том, что изменилось>" }',
+    "",
+    "ПОЛНЫЙ КАТАЛОГ ВАЛИДНЫХ ЗНАЧЕНИЙ:",
+    `- hero.sprite: ${HERO_SPRITES.join(", ")}`,
+    `- hero.action: ${HERO_ACTIONS.join(", ")}`,
+    `- hero.projectileKind: ${PROJECTILE_KINDS.join(", ")}`,
+    `- enemies[].sprite: ${ENEMY_SPRITES.join(", ")} (behavior: patrol | jumper | flyer)`,
+    `- level.itemSprite: ${ITEM_SPRITES.join(", ")}`,
+    `- level.goal.sprite: ${GOAL_SPRITES.join(", ")}`,
+    `- platforms[].kind: ${PLATFORM_KINDS.join(", ")}`,
+    `- levels[].biome: ${BIOME_TYPES.join(", ")}`,
+    `- levels[].weather: ${WEATHER_TYPES.join(", ")}`,
+    `- levels[].powerUps[].kind: ${POWERUP_TYPES.join(", ")}`,
+    `- levels[].boss.pattern: ${BOSS_PATTERNS.join(", ")}`,
     "",
     "ПРАВИЛА:",
     "1. Возраст 6–13 лет: никакой жестокости, контактов или ссылок.",
     "2. СТРОГИЙ ЗАПРЕТ ЭМОДЗИ (ZERO EMOJIS): никаких эмодзи ни в тексте, ни в полях.",
-    "3. Сохраняй mode: 'platformer' и валидные спрайты/механики движка.",
+    "3. Сохраняй mode: 'platformer' и используй только валидные спрайты, биомы, погоду, пауэр-апы и виды платформ из каталога выше.",
   ].join("\n");
 }
 
@@ -93,7 +117,7 @@ export async function reviseGame(
       const rawJson = await llmClient.chatJson<unknown>(messages, {
         expectJson: true,
         disableReasoning: true,
-        maxTokens: 6000,
+        maxTokens: 8500,
         temperature: 0.45,
         simulateError: options?.simulateError,
         headers: options?.headers,
@@ -160,6 +184,12 @@ export async function reviseGame(
           attempt < maxRetries
         ) {
           lastError = err;
+          if (typeof err.cause === "string" && err.cause.length > 0) {
+            messages.push({
+              role: "assistant",
+              content: err.cause.slice(0, 4000),
+            });
+          }
           messages.push({
             role: "user",
             content: `Ошибка в обновлённом JSON (${err.message}). Исправь и верни строго JSON { "definition": <GameDefinition>, "changeSummary": "..." }.`,

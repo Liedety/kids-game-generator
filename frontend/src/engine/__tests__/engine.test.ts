@@ -130,4 +130,241 @@ describe("Modular 2D Pixel-Art Platformer Engine", () => {
     expect(sfxWin).toContain("win");
     expect(st2.won).toBe(true);
   });
+
+  it("supports multi-level progression with levelClear transition preserving score and coins", () => {
+    const lvl1 = {
+      name: "Уровень 1",
+      biome: "forest" as const,
+      weather: "clouds" as const,
+      width: 200,
+      height: 120,
+      spawn: { x: 16, y: 84 },
+      goal: { x: 160, y: 84, sprite: "flag" as const },
+      itemSprite: "coin" as const,
+      platforms: [{ x: 0, y: 96, w: 200, h: 24, kind: "solid" as const }],
+      enemies: [],
+      coins: [{ x: 40, y: 88 }],
+      checkpoints: [],
+      teleports: [],
+    };
+    const lvl2 = {
+      ...structuredClone(lvl1),
+      name: "Уровень 2",
+      biome: "snow" as const,
+      weather: "snow" as const,
+      coins: [],
+    };
+    const multiGame: GameDefinition = {
+      ...structuredClone(SAMPLE_GAMES[0]),
+      level: lvl1,
+      levels: [lvl1, lvl2],
+    };
+
+    const st = createPlatformerState(multiGame);
+    expect(st.levelIndex).toBe(0);
+    expect(st.totalLevels).toBe(2);
+
+    // Collect coin in level 1
+    st.px = 38;
+    st.py = 86;
+    stepPlatformer(st, multiGame, IDLE_INPUT, 0.016);
+    expect(st.coinsCollected).toBe(1);
+    expect(st.score).toBe(10);
+
+    // Reach level 1 goal -> levelClear transition (not final win yet)
+    st.px = 160;
+    st.py = 84;
+    const sfxClear = stepPlatformer(st, multiGame, IDLE_INPUT, 0.016);
+    expect(sfxClear).toContain("levelClear");
+    expect(st.won).toBe(false);
+    expect(st.levelTransitionT).toBeGreaterThan(0);
+
+    // Step through transition timer -> loads level 2 with preserved score & coins
+    for (let i = 0; i < 40; i += 1) {
+      stepPlatformer(st, multiGame, IDLE_INPUT, 0.05);
+    }
+    expect(st.levelIndex).toBe(1);
+    expect(st.score).toBe(60); // 10 coin + 50 levelClear
+    expect(st.coinsCollected).toBe(1);
+
+    // Reach level 2 goal -> final win
+    st.px = 160;
+    st.py = 84;
+    const sfxWin = stepPlatformer(st, multiGame, IDLE_INPUT, 0.016);
+    expect(sfxWin).toContain("win");
+    expect(st.won).toBe(true);
+    expect(st.score).toBe(110);
+  });
+
+  it("supports locked goal with keys, switch bridge activation, all 4 power-ups, shooting, and mini-boss", () => {
+    const v2Level = {
+      name: "Босс-арена",
+      biome: "castle" as const,
+      weather: "embers" as const,
+      width: 360,
+      height: 140,
+      spawn: { x: 16, y: 92 },
+      goal: { x: 320, y: 92, sprite: "trophy" as const },
+      itemSprite: "gem" as const,
+      platforms: [
+        { x: 0, y: 104, w: 180, h: 24, kind: "solid" as const },
+        { x: 240, y: 104, w: 120, h: 24, kind: "solid" as const },
+      ],
+      enemies: [
+        {
+          x: 130,
+          y: 96,
+          sprite: "golem" as const,
+          behavior: "patrol" as const,
+          speed: 0,
+          range: 16,
+          stompable: true,
+        },
+      ],
+      coins: [{ x: 112, y: 96 }],
+      checkpoints: [],
+      teleports: [],
+      keys: [{ x: 60, y: 96 }],
+      switches: [
+        { x: 42, y: 96, bridgeX: 182, bridgeY: 104, bridgeW: 56, color: "#E5B24C" },
+      ],
+      powerUps: [
+        { x: 28, y: 96, kind: "shield" as const },
+        { x: 74, y: 96, kind: "superJump" as const },
+        { x: 88, y: 96, kind: "magnet" as const },
+        { x: 100, y: 96, kind: "speed" as const },
+      ],
+      boss: {
+        x: 270,
+        y: 88,
+        sprite: "dragon" as const,
+        hp: 2,
+        pattern: "patrol" as const,
+        speed: 0,
+        range: 20,
+      },
+    };
+
+    const v2Game: GameDefinition = {
+      ...structuredClone(SAMPLE_GAMES[1]),
+      hero: {
+        name: "Стрелок",
+        sprite: "ninja",
+        color: "#E5B24C",
+        speed: 80,
+        jumpForce: 150,
+        gravity: 320,
+        maxJumps: 2,
+        dashEnabled: true,
+        action: "shoot",
+        projectileKind: "fireball",
+      },
+      level: v2Level,
+      levels: [v2Level],
+    };
+
+    const st = createPlatformerState(v2Game);
+    const initialPlatCount = st.platforms.length;
+
+    // 1. Goal is locked when keys & boss remain
+    st.px = 320;
+    st.py = 92;
+    stepPlatformer(st, v2Game, IDLE_INPUT, 0.016);
+    expect(st.won).toBe(false);
+
+    // 2. Activate switch -> spawns solid bridge platform
+    st.px = 42;
+    st.py = 96;
+    const sfxSw = stepPlatformer(st, v2Game, IDLE_INPUT, 0.016);
+    expect(sfxSw).toContain("switch");
+    expect(st.switchesActivated[0]).toBe(true);
+    expect(st.platforms.length).toBe(initialPlatCount + 1);
+
+    // 3. Collect key
+    st.px = 60;
+    st.py = 96;
+    const sfxKey = stepPlatformer(st, v2Game, IDLE_INPUT, 0.016);
+    expect(sfxKey).toContain("key");
+    expect(st.keysCollected).toBe(1);
+
+    // 4. Collect all 4 power-ups (shield, superJump, magnet, speed)
+    st.px = 28;
+    st.py = 96;
+    expect(stepPlatformer(st, v2Game, IDLE_INPUT, 0.016)).toContain("powerup");
+    expect(st.shieldActive).toBe(true);
+
+    st.px = 74;
+    st.py = 96;
+    stepPlatformer(st, v2Game, IDLE_INPUT, 0.016);
+    expect(st.superJumpT).toBeGreaterThan(0);
+
+    st.px = 88;
+    st.py = 96;
+    stepPlatformer(st, v2Game, IDLE_INPUT, 0.016);
+    expect(st.magnetT).toBeGreaterThan(0);
+    // Magnet pulls coin at x=112 closer to player at x=88
+    const coinStartX = st.coinPositions[0].x;
+    stepPlatformer(st, v2Game, IDLE_INPUT, 0.03);
+    expect(st.coinPositions[0].x).toBeLessThan(coinStartX);
+
+    st.px = 100;
+    st.py = 96;
+    stepPlatformer(st, v2Game, IDLE_INPUT, 0.016);
+    expect(st.speedT).toBeGreaterThan(0);
+
+    // Speed power-up boosts horizontal velocity above base hero.speed (80)
+    stepPlatformer(st, v2Game, { ...IDLE_INPUT, right: true }, 0.016);
+    expect(st.vx).toBeGreaterThan(80);
+
+    // 5. Shield absorbs enemy hit without respawning
+    st.px = 130;
+    st.py = 96;
+    st.vy = 0;
+    const sfxShieldHit = stepPlatformer(st, v2Game, IDLE_INPUT, 0.016);
+    expect(sfxShieldHit).toContain("hurt");
+    expect(st.shieldActive).toBe(false);
+    expect(st.px).toBeGreaterThan(100); // did not respawn back at x=16
+
+    // 6. Shoot projectile on button B -> kills enemy at x=130
+    st.px = 110;
+    st.py = 96;
+    st.dir = 1;
+    const sfxShoot = stepPlatformer(st, v2Game, { ...IDLE_INPUT, dashPressed: true }, 0.016);
+    expect(sfxShoot).toContain("shoot");
+    expect(st.projectiles.length).toBeGreaterThanOrEqual(1);
+    for (let i = 0; i < 15; i += 1) {
+      stepPlatformer(st, v2Game, IDLE_INPUT, 0.02);
+    }
+    expect(st.enemies[0].alive).toBe(false);
+
+    // 7. Damage & defeat mini-boss with projectiles (2 HP)
+    st.px = 248;
+    st.py = 96;
+    st.dir = 1;
+    st.shootCooldownT = 0;
+    stepPlatformer(st, v2Game, { ...IDLE_INPUT, dashPressed: true }, 0.016);
+    let sawBossHit = false;
+    for (let i = 0; i < 12; i += 1) {
+      const sfx = stepPlatformer(st, v2Game, IDLE_INPUT, 0.02);
+      if (sfx.includes("bossHit")) sawBossHit = true;
+    }
+    expect(sawBossHit).toBe(true);
+    expect(st.boss!.hp).toBe(1);
+    expect(st.boss!.alive).toBe(true);
+
+    // Second shot defeats boss
+    st.shootCooldownT = 0;
+    stepPlatformer(st, v2Game, { ...IDLE_INPUT, dashPressed: true }, 0.016);
+    for (let i = 0; i < 12; i += 1) {
+      stepPlatformer(st, v2Game, IDLE_INPUT, 0.02);
+    }
+    expect(st.boss!.alive).toBe(false);
+
+    // 8. Goal is now unlocked -> win!
+    st.px = 320;
+    st.py = 92;
+    const sfxWin = stepPlatformer(st, v2Game, IDLE_INPUT, 0.016);
+    expect(sfxWin).toContain("win");
+    expect(st.won).toBe(true);
+  });
 });

@@ -2,12 +2,18 @@ export type RetroSfxKind =
   | "jump"
   | "doubleJump"
   | "dash"
+  | "shoot"
   | "coin"
+  | "key"
+  | "switch"
+  | "powerup"
   | "stomp"
+  | "bossHit"
   | "bounce"
   | "checkpoint"
   | "teleport"
   | "hurt"
+  | "levelClear"
   | "win";
 
 let audioCtx: AudioContext | null = null;
@@ -72,12 +78,33 @@ export function playRetroSfx(kind: RetroSfxKind, muted = false): void {
       case "dash":
         playTone(ctx, 480, 180, 0.09, "triangle", 0.09);
         break;
+      case "shoot":
+        playTone(ctx, 880, 260, 0.09, "square", 0.07);
+        break;
       case "coin":
         playTone(ctx, 987, 987, 0.06, "square", 0.07, 0);
         playTone(ctx, 1318, 1318, 0.14, "square", 0.07, 0.06);
         break;
+      case "key":
+        playTone(ctx, 740, 740, 0.06, "square", 0.07, 0);
+        playTone(ctx, 988, 988, 0.06, "square", 0.07, 0.06);
+        playTone(ctx, 1480, 1480, 0.14, "square", 0.07, 0.12);
+        break;
+      case "switch":
+        playTone(ctx, 330, 660, 0.08, "triangle", 0.08, 0);
+        playTone(ctx, 660, 495, 0.1, "square", 0.06, 0.07);
+        break;
+      case "powerup":
+        playTone(ctx, 440, 554, 0.07, "square", 0.07, 0);
+        playTone(ctx, 554, 659, 0.07, "square", 0.07, 0.07);
+        playTone(ctx, 659, 880, 0.14, "square", 0.08, 0.14);
+        break;
       case "stomp":
         playTone(ctx, 240, 560, 0.1, "square", 0.08);
+        break;
+      case "bossHit":
+        playTone(ctx, 190, 85, 0.12, "sawtooth", 0.09, 0);
+        playTone(ctx, 320, 140, 0.12, "square", 0.07, 0.06);
         break;
       case "bounce":
         playTone(ctx, 220, 880, 0.18, "triangle", 0.09);
@@ -93,6 +120,11 @@ export function playRetroSfx(kind: RetroSfxKind, muted = false): void {
         break;
       case "hurt":
         playTone(ctx, 220, 95, 0.18, "sawtooth", 0.07);
+        break;
+      case "levelClear":
+        playTone(ctx, 523, 523, 0.08, "square", 0.07, 0);
+        playTone(ctx, 659, 659, 0.08, "square", 0.07, 0.08);
+        playTone(ctx, 784, 784, 0.14, "square", 0.08, 0.16);
         break;
       case "win":
         playTone(ctx, 523, 523, 0.09, "square", 0.07, 0);

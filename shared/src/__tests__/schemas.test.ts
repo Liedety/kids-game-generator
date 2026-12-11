@@ -3,10 +3,21 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
+  BIOME_TYPES,
+  BOSS_PATTERNS,
+  ENEMY_SPRITES,
   GameDefinitionSchema,
+  getGameLevels,
+  GOAL_SPRITES,
+  HERO_ACTIONS,
+  HERO_SPRITES,
+  ITEM_SPRITES,
   PLATFORMER_SUBGENRES,
+  POWERUP_TYPES,
+  PROJECTILE_KINDS,
   SAMPLE_GAMES,
   ThemeConfigSchema,
+  WEATHER_TYPES,
 } from "../index.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -69,5 +80,71 @@ describe("@kids-game/shared schemas & fixtures", () => {
         accentColor: "not-a-hex",
       })
     ).toThrow();
+  });
+
+  it("verifies all 4 upgraded SAMPLE_GAMES have 3 levels covering biomes, weather, keys, switches, power-ups, shoot, and boss", () => {
+    const biomes = new Set<string>();
+    const weathers = new Set<string>();
+    const powerUps = new Set<string>();
+    const actions = new Set<string>();
+    let totalKeys = 0;
+    let totalSwitches = 0;
+    let totalBosses = 0;
+
+    for (const sample of SAMPLE_GAMES) {
+      const parsed = GameDefinitionSchema.parse(sample);
+      const levels = getGameLevels(parsed);
+      expect(levels).toHaveLength(3);
+      actions.add(parsed.hero.action ?? "dash");
+
+      for (const lvl of levels) {
+        if (lvl.biome) biomes.add(lvl.biome);
+        if (lvl.weather) weathers.add(lvl.weather);
+        totalKeys += lvl.keys?.length ?? 0;
+        totalSwitches += lvl.switches?.length ?? 0;
+        for (const pu of lvl.powerUps ?? []) powerUps.add(pu.kind);
+        if (lvl.boss) totalBosses += 1;
+      }
+      expect(levels[2].boss).toBeDefined();
+    }
+
+    expect(biomes.size).toBe(BIOME_TYPES.length);
+    expect(weathers).toEqual(new Set(["clouds", "rain", "stars", "embers", "snow"]));
+    expect(powerUps).toEqual(new Set(POWERUP_TYPES));
+    expect(actions).toEqual(new Set(HERO_ACTIONS));
+    expect(totalKeys).toBeGreaterThanOrEqual(4);
+    expect(totalSwitches).toBeGreaterThanOrEqual(4);
+    expect(totalBosses).toBe(4);
+  });
+
+  it("supports legacy single-level games and levels-only multi-level input via getGameLevels", () => {
+    const legacy = structuredClone(SAMPLE_GAMES[0]) as Record<string, unknown>;
+    delete legacy.levels;
+    const legacyHero = legacy.hero as Record<string, unknown>;
+    delete legacyHero.action;
+    delete legacyHero.projectileKind;
+
+    const parsedLegacy = GameDefinitionSchema.parse(legacy);
+    expect(parsedLegacy.levels).toBeUndefined();
+    expect(getGameLevels(parsedLegacy)).toHaveLength(1);
+    expect(getGameLevels(parsedLegacy)[0]).toEqual(parsedLegacy.level);
+
+    const levelsOnly = structuredClone(SAMPLE_GAMES[1]) as Record<string, unknown>;
+    delete levelsOnly.level;
+    const parsedMulti = GameDefinitionSchema.parse(levelsOnly);
+    expect(parsedMulti.level).toEqual(parsedMulti.levels?.[0]);
+    expect(getGameLevels(parsedMulti)).toHaveLength(3);
+  });
+
+  it("exposes all expanded v2 sprite, biome, weather, power-up, projectile, and boss enums", () => {
+    expect(HERO_SPRITES).toEqual(expect.arrayContaining(["ninja", "penguin", "bunny", "dragon_kid"]));
+    expect(ENEMY_SPRITES).toEqual(expect.arrayContaining(["bat", "snowman", "golem", "bee"]));
+    expect(ITEM_SPRITES).toEqual(expect.arrayContaining(["gem", "heart", "apple", "crown"]));
+    expect(GOAL_SPRITES).toEqual(expect.arrayContaining(["trophy", "crown_gate"]));
+    expect(BIOME_TYPES).toHaveLength(8);
+    expect(WEATHER_TYPES).toHaveLength(6);
+    expect(POWERUP_TYPES).toHaveLength(4);
+    expect(PROJECTILE_KINDS).toHaveLength(4);
+    expect(BOSS_PATTERNS).toHaveLength(3);
   });
 });

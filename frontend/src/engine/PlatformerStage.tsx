@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { GameDefinition } from "@kids-game/shared";
+import { getGameLevels, type GameDefinition } from "@kids-game/shared";
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp } from "lucide-react";
 import {
   createPlatformerState,
@@ -34,11 +34,19 @@ export function PlatformerStage({ game, bootKey }: PlatformerStageProps) {
   mutedRef.current = muted;
 
   const [booting, setBooting] = useState(true);
+  const totalLevels = getGameLevels(game).length;
+  const [currentLevelIdx, setCurrentLevelIdx] = useState(0);
+  const levelIdxRef = useRef(0);
+
+  const isShootAction = game.hero.action === "shoot";
+  const bLabel = isShootAction ? "ВЫСТРЕЛ" : "РЫВОК";
 
   const restartGame = useCallback(() => {
     simRef.current = createPlatformerState(game);
     inputRef.current.jumpPressed = false;
     inputRef.current.dashPressed = false;
+    levelIdxRef.current = 0;
+    setCurrentLevelIdx(0);
   }, [game]);
 
   // Reset simulation and play LCD shutter boot wipe whenever game or bootKey changes
@@ -62,6 +70,11 @@ export function PlatformerStage({ game, bootKey }: PlatformerStageProps) {
       const sfxList = stepPlatformer(simRef.current, game, inputRef.current, dt);
       inputRef.current.jumpPressed = false;
       inputRef.current.dashPressed = false;
+
+      if (simRef.current.levelIndex !== levelIdxRef.current) {
+        levelIdxRef.current = simRef.current.levelIndex;
+        setCurrentLevelIdx(simRef.current.levelIndex);
+      }
 
       if (!mutedRef.current) {
         for (const sfx of sfxList) {
@@ -153,7 +166,10 @@ export function PlatformerStage({ game, bootKey }: PlatformerStageProps) {
           <div className="gbc-lcd-col">
             <div className="gbc-lcd-meta">
               <span className="gbc-lcd-title">{game.title}</span>
-              <span className="gbc-lcd-sound">{muted ? "ЗВУК ВЫКЛ" : "ЗВУК ВКЛ"}</span>
+              <span className="gbc-lcd-sound">
+                {totalLevels > 1 ? `УР. ${currentLevelIdx + 1}/${totalLevels} · ` : ""}
+                {muted ? "ЗВУК ВЫКЛ" : "ЗВУК ВКЛ"}
+              </span>
             </div>
 
             <div
@@ -281,7 +297,7 @@ export function PlatformerStage({ game, bootKey }: PlatformerStageProps) {
               <button
                 type="button"
                 className="gbc-round-btn"
-                aria-label="Рывок B"
+                aria-label={`${bLabel} B`}
                 onPointerDown={(e) => {
                   e.preventDefault();
                   inputRef.current.dashPressed = true;
@@ -289,7 +305,7 @@ export function PlatformerStage({ game, bootKey }: PlatformerStageProps) {
               >
                 B
               </button>
-              <span className="ab-sublabel">РЫВОК</span>
+              <span className="ab-sublabel">{bLabel}</span>
             </div>
 
             <div className="ab-slot ab-slot-a">
