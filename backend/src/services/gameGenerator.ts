@@ -66,7 +66,7 @@ export function buildGameGeneratorSystemPrompt(themeConfig?: ThemeConfig): strin
     `- levels[].bossPattern: ${BOSS_PATTERNS.join(", ")} (мини-босс на последнем уровне с bossHp 3..6)`,
     "",
     "ПРАВИЛА:",
-    "1. Создавай 3 уровня по умолчанию (до 5 по просьбе), меняй biome, weather, itemSprite, enemySprite и набор blocks от уровня к уровню.",
+    "1. Создавай ровно столько уровней (1–5), сколько указано в запросе (обычно 3–5), меняя biome, weather, itemSprite, enemySprite и набор blocks от уровня к уровню.",
     "2. Не пиши вручную массивы platforms/coins/enemies — только компактный список blocks в каждом уровне!",
     "3. Цвета (palette.sky/ground/platform/accent/hazard и accentColor) — матовые ретро-оттенки #RRGGBB.",
     "4. ПОЛНЫЙ ЗАПРЕТ ЭМОДЗИ (ZERO EMOJIS): никаких эмодзи ни в тексте, ни в полях.",
@@ -94,15 +94,32 @@ export function buildGameGeneratorSystemPrompt(themeConfig?: ThemeConfig): strin
   return lines.join("\n");
 }
 
+export function resolveTargetLevelCount(
+  input: GenerateGameRequest,
+  rng: () => number = Math.random
+): number {
+  const text = `${input.freeIdea ?? ""} ${input.goal ?? ""} ${input.customTheme ?? ""}`;
+  const match = text.match(
+    /(?:^|[^\d])([1-5])\s*(?:уровн|этап|локац|глав|level)/i
+  );
+  if (match) {
+    return Number(match[1]);
+  }
+  return 3 + Math.min(2, Math.floor(rng() * 3));
+}
+
 function buildUserPrompt(input: GenerateGameRequest): string {
-  const parts: string[] = ["Создай многоуровневый 2D пиксель-платформер (3–5 уровней) по идее ребёнка:"];
+  const targetLevels = resolveTargetLevelCount(input);
+  const parts: string[] = [
+    `Создай многоуровневый 2D пиксель-платформер (${targetLevels} ур.) по идее ребёнка:`,
+  ];
   if (input.freeIdea) parts.push(`- Главная идея ребёнка: ${input.freeIdea}`);
   if (input.customTheme) parts.push(`- Мир / тема: ${input.customTheme}`);
   if (input.themeId && input.themeId !== "custom") parts.push(`- themeId: ${input.themeId}`);
   if (input.hero) parts.push(`- Главный герой: ${input.hero}`);
   if (input.goal) parts.push(`- Цель игры: ${input.goal}`);
   parts.push(
-    "Сделай 3 увлекательных уровня с разными биомами и погодой, добавь ключи/переключатели/пауэр-апы и мини-босса на финальном уровне. Верни строго ОДИН JSON-объект без эмодзи."
+    `Сделай ровно ${targetLevels} увлекательных уровня(ей) с разными биомами и погодой, добавь ключи/переключатели/пауэр-апы и мини-босса на финальном уровне. Верни строго ОДИН JSON-объект без эмодзи.`
   );
   return parts.join("\n");
 }

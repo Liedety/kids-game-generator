@@ -4,7 +4,7 @@ import {
 } from "@kids-game/shared";
 import { describe, expect, it } from "vitest";
 import { buildPlatformerFromBlueprint } from "../services/builders/index.js";
-import { generateGame } from "../services/gameGenerator.js";
+import { generateGame, resolveTargetLevelCount } from "../services/gameGenerator.js";
 import { reviseGame } from "../services/gameReviser.js";
 import { LlmClient } from "../services/llmClient.js";
 import { validateAndSanitizePlatformerGame } from "../services/platformerValidator.js";
@@ -259,5 +259,15 @@ describe("Platformer Block Builder", () => {
     expect(revised.definition.levels![0].biome).toBe("snow");
     expect(revised.definition.blueprint?.levels[0].biome).toBe("snow");
     expect(revised.changeSummary).toContain("ниндзя");
+  });
+
+  it("resolves target level count from explicit prompt or varies across 3-5 levels by default", () => {
+    expect(resolveTargetLevelCount({ freeIdea: "сделай 5 уровней в космосе" })).toBe(5);
+    expect(resolveTargetLevelCount({ freeIdea: "хочу 2 уровня про кота" })).toBe(2);
+    expect(resolveTargetLevelCount({ goal: "пройти 4 этапа" })).toBe(4);
+
+    expect(resolveTargetLevelCount({ freeIdea: "приключение" }, () => 0.0)).toBe(3);
+    expect(resolveTargetLevelCount({ freeIdea: "приключение" }, () => 0.5)).toBe(4);
+    expect(resolveTargetLevelCount({ freeIdea: "приключение" }, () => 0.95)).toBe(5);
   });
 });
