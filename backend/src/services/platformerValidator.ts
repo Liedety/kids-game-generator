@@ -790,6 +790,17 @@ function sanitizeLevel(
       })
     : undefined;
 
+  const reservedItems: Array<{ x: number; y: number }> = [
+    ...(keys ?? []),
+    ...(powerUps ?? []),
+  ];
+  const dedupedCoins = coins.filter(
+    (c) =>
+      !reservedItems.some(
+        (it) => Math.abs(c.x - it.x) < 12 && Math.abs(c.y - it.y) < 12
+      )
+  );
+
   // Snap boss (if patrol or hop) onto supporting platform
   let boss: BossDef | undefined = level.boss;
   if (boss) {
@@ -854,7 +865,7 @@ function sanitizeLevel(
     },
     platforms: platforms.slice(0, 60),
     enemies,
-    coins,
+    coins: dedupedCoins,
     checkpoints,
     teleports,
     ...(keys !== undefined ? { keys } : {}),

@@ -255,13 +255,19 @@ function buildHorizontalLevel(
       const w = 90 + jitterW;
       platforms.push({ x: cursorX, y: cursorY, w, h: GROUND_H, kind: "solid" });
       spawn = { x: cursorX + 18, y: cursorY - 10 };
-      coins.push(
-        { x: cursorX + 46, y: cursorY - 10 },
-        { x: cursorX + 60, y: cursorY - 10 },
-        { x: cursorX + 74, y: cursorY - 10 }
-      );
-      if (!isFinal && bp.powerUp && rng() < 0.35) {
-        tryPlacePowerUp(cursorX + 68, cursorY - 12);
+      const placeStartPowerUp = !isFinal && Boolean(bp.powerUp) && rng() < 0.35;
+      if (placeStartPowerUp) {
+        coins.push(
+          { x: cursorX + 42, y: cursorY - 10 },
+          { x: cursorX + 56, y: cursorY - 10 }
+        );
+        tryPlacePowerUp(cursorX + 74, cursorY - 14);
+      } else {
+        coins.push(
+          { x: cursorX + 46, y: cursorY - 10 },
+          { x: cursorX + 60, y: cursorY - 10 },
+          { x: cursorX + 74, y: cursorY - 10 }
+        );
       }
       cursorX += w + gapStep;
       continue;
@@ -579,8 +585,15 @@ function buildHorizontalLevel(
       platforms.push({ x: highX, y: highY, w: 44, h: PLAT_H, kind: "solid" });
       platforms.push({ x: landX, y: landY, w: 48, h: GROUND_H, kind: "solid" });
 
-      addCoinArc(coins, highX + 8, highX + 36, highY - 10, 6, 3);
-      tryPlacePowerUp(highX + 22, highY - 12);
+      if (!powerUpPlaced && bp.powerUp && powerUps.length < 8) {
+        coins.push(
+          { x: highX + 8, y: highY - 11 },
+          { x: highX + 36, y: highY - 11 }
+        );
+        tryPlacePowerUp(highX + 22, highY - 14);
+      } else {
+        addCoinArc(coins, highX + 8, highX + 36, highY - 10, 6, 3);
+      }
       bandIdx = nextBand;
       cursorX = landX + 48 + gapStep;
       continue;

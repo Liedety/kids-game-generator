@@ -481,4 +481,33 @@ describe("Platformer Block Builder", () => {
     expect(sanitizedLvl.keys![0].y).toBeLessThanOrEqual(plat.y - 11);
     expect(sanitizedLvl.powerUps![0].y).toBeLessThanOrEqual(plat.y - 12);
   });
+
+  it("never places coins overlapping powerUps or keys in builder or validator", () => {
+    for (const seed of [11, 22, 33, 44, 55, 66]) {
+      const bp = makeBaseBlueprint({
+        seed,
+        levels: [
+          {
+            name: "Предметы",
+            biome: "forest",
+            weather: "clouds",
+            itemSprite: "coin",
+            enemySprite: "slime",
+            goalSprite: "flag",
+            powerUp: "superJump",
+            blocks: ["start", "bounce", "key_high", "goal"],
+          },
+        ],
+      });
+      const built = buildPlatformerFromBlueprint(bp);
+      const lvl = validateAndSanitizePlatformerGame(built).levels![0];
+      const special = [...(lvl.powerUps ?? []), ...(lvl.keys ?? [])];
+      for (const coin of lvl.coins) {
+        for (const sp of special) {
+          const overlaps = Math.abs(coin.x - sp.x) < 12 && Math.abs(coin.y - sp.y) < 12;
+          expect(overlaps).toBe(false);
+        }
+      }
+    }
+  });
 });
