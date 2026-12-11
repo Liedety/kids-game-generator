@@ -9,7 +9,7 @@ import {
   type WorldPalette,
 } from "@kids-game/shared";
 import {
-  drawPixelSprite,
+  drawPixelSprite16Bit,
   ENEMY_MATRICES,
   GOAL_MATRICES,
   HERO_MATRICES,
@@ -20,6 +20,14 @@ import {
   SWITCH_OFF_MATRIX,
   SWITCH_ON_MATRIX,
 } from "./pixelSprites.ts";
+import { deriveVisualPalette } from "./paletteShade.ts";
+import {
+  renderContactShadow16Bit,
+  renderHudAndOverlays16Bit,
+  renderPlatformsAndDecor16Bit,
+  renderSkyAndParallax16Bit,
+  renderWeather16Bit,
+} from "./pixelRenderer16Bit.ts";
 import type { RetroSfxKind } from "./retroAudio.ts";
 
 export const VIEW_W = 160;
@@ -98,6 +106,17 @@ export interface RuntimeSpark {
   color: string;
 }
 
+export interface RuntimeDust {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  life: number;
+  maxLife: number;
+  size: number;
+  color: string;
+}
+
 export interface PlatformerSimState {
   levelIndex: number;
   totalLevels: number;
@@ -145,6 +164,13 @@ export interface PlatformerSimState {
   powerUpsGot: boolean[];
   checkpointsHit: boolean[];
   sparks: RuntimeSpark[];
+  animTime: number;
+  squashX: number;
+  squashY: number;
+  shakeT: number;
+  shakeMag: number;
+  lookAheadX: number;
+  dusts: RuntimeDust[];
 }
 
 function clamp(n: number, min: number, max: number): number {
@@ -182,6 +208,33 @@ function addBurst(
       color,
     });
   }
+}
+
+function addDust(
+  state: PlatformerSimState,
+  x: number,
+  y: number,
+  count = 4,
+  spreadVx = 24
+): void {
+  for (let i = 0; i < count; i += 1) {
+    const dir = i % 2 === 0 ? -1 : 1;
+    state.dusts.push({
+      x: x + (i - count / 2) * 1.4,
+      y,
+      vx: dir * (10 + (i % 3) * (spreadVx * 0.45)),
+      vy: -8 - (i % 3) * 5,
+      life: 0.24,
+      maxLife: 0.24,
+      size: i % 2 === 0 ? 3 : 2,
+      color: "#E8ECE8",
+    });
+  }
+}
+
+function triggerShake(state: PlatformerSimState, duration: number, mag: number): void {
+  state.shakeT = Math.max(state.shakeT, duration);
+  state.shakeMag = Math.max(state.shakeMag, mag);
 }
 
 function getActiveLevel(def: GameDefinition, levelIndex: number): LevelDef {
@@ -312,6 +365,13 @@ function buildLevelFields(
     powerUpsGot: powerUps.map(() => false),
     checkpointsHit: level.checkpoints.map(() => false),
     sparks: [],
+    animTime: 0,
+    squashX: 1,
+    squashY: 1,
+    shakeT: 0,
+    shakeMag: 0,
+    lookAheadX: 0,
+    dusts: [],
   };
 }
 
@@ -359,6 +419,7 @@ function handlePlayerHit(
   sfxOut: RetroSfxKind[],
   allowShield: boolean
 ): void {
+  triggerShake(state, 0.2, 2.5);
   if (allowShield && state.shieldActive) {
     state.shieldActive = false;
     state.hurtFlashT = 0.85;
@@ -398,6 +459,16 @@ export function stepPlatformer(
   }
 
   state.elapsed += dt;
+  if (state.grounded && Math.abs(state.vx) > 6) {
+    state.animTime += dt * 9;
+  }
+  state.squashX += (1 - state.squashX) * Math.min(1, dt * 12);
+  state.squashY += (1 - state.squashY) * Math.min(1, dt * 12);
+  if (state.shakeT > 0) {
+    state.shakeT = Math.max(0, state.shakeT - dt);
+    if (state.shakeT <= 0) state.shakeMag = 0;
+  }
+  const wasGrounded = state.grounded;
   if (state.hurtFlashT > 0) state.hurtFlashT = Math.max(0, state.hurtFlashT - dt);
   if (state.dashCooldownT > 0) state.dashCooldownT = Math.max(0, state.dashCooldownT - dt);
   if (state.shootCooldownT > 0) state.shootCooldownT = Math.max(0, state.shootCooldownT - dt);
@@ -513,6 +584,9 @@ export function stepPlatformer(
       state.dashCooldownT = 0.45;
       state.vx = state.dir * Math.max(150, effectiveSpeed * 2.15);
       state.vy = Math.min(state.vy, 0);
+      state.squashX = 1.22;
+      state.squashY = 0.82;
+      addDust(state, state.px + (state.dir > 0 ? 1 : PLAYER_SIZE - 1), state.py + PLAYER_SIZE - 1, 4, 28);
       addBurst(state, state.px + 4, state.py + 4, hero.color, 4);
       sfxOut.push("dash");
     }
@@ -551,12 +625,18 @@ export function stepPlatformer(
       state.coyoteT = 0;
       state.jumpBufferT = 0;
       state.jumpsLeft = Math.max(0, hero.maxJumps - 1);
+      state.squashX = 0.82;
+      state.squashY = 1.22;
+      addDust(state, state.px + 4, state.py + PLAYER_SIZE, 4, 22);
       addBurst(state, state.px + 4, state.py + PLAYER_SIZE, "#FFFFFF", 3);
       sfxOut.push("jump");
     } else if (state.jumpsLeft > 0) {
       state.vy = -effectiveJump * 0.94;
       state.jumpsLeft -= 1;
       state.jumpBufferT = 0;
+      state.squashX = 0.84;
+      state.squashY = 1.18;
+      addDust(state, state.px + 4, state.py + PLAYER_SIZE, 4, 20);
       addBurst(state, state.px + 4, state.py + PLAYER_SIZE, palette.accent, 4);
       sfxOut.push("doubleJump");
     }
@@ -667,6 +747,11 @@ export function stepPlatformer(
     }
   }
 
+  if (!wasGrounded && newGrounded) {
+    state.squashX = 1.24;
+    state.squashY = 0.78;
+    addDust(state, state.px + 4, state.py + PLAYER_SIZE, 5, 26);
+  }
   state.grounded = newGrounded;
   state.standingPlatIndex = newStandingIndex;
   state.onIce = newOnIce;
@@ -756,6 +841,7 @@ export function stepPlatformer(
       state.score += 15;
       state.toastText = "МОСТ ОТКРЫТ";
       state.toastT = 1.4;
+      triggerShake(state, 0.14, 1.5);
       addBurst(state, sw.x + 4, sw.y + 4, sw.color ?? palette.accent, 6);
       addBurst(state, sw.bridgeX + (sw.bridgeW ?? 44) * 0.5, sw.bridgeY + 3, sw.color ?? palette.accent, 6);
       sfxOut.push("switch");
@@ -1060,6 +1146,7 @@ export function stepPlatformer(
     } else if (state.levelIndex + 1 < state.totalLevels) {
       state.score += 50;
       state.levelTransitionT = 1.5;
+      triggerShake(state, 0.18, 1.5);
       addBurst(state, level.goal.x + 4, level.goal.y + 4, palette.accent, 10);
       sfxOut.push("levelClear");
     } else {
@@ -1085,6 +1172,7 @@ function damageBoss(
 ): void {
   boss.hp -= 1;
   boss.hitFlashT = 0.25;
+  triggerShake(state, 0.16, 2.2);
   addBurst(state, boss.x + 8, boss.y + 8, palette.accent, 7);
   sfxOut.push("bossHit");
   if (boss.hp <= 0) {
@@ -1092,6 +1180,7 @@ function damageBoss(
     state.score += 100;
     state.toastText = "БОСС ПОВЕРЖЕН!";
     state.toastT = 1.8;
+    triggerShake(state, 0.24, 2.8);
     addBurst(state, boss.x + 8, boss.y + 8, "#FFFFFF", 12);
   }
 }
@@ -1101,7 +1190,13 @@ function updateCamera(
   level: LevelDef,
   dt: number
 ): void {
-  const targetX = clamp(state.px - VIEW_W * 0.42, 0, Math.max(0, level.width - VIEW_W));
+  const desiredLook = level.height > 200 && level.width <= 200 ? 0 : state.dir * 12;
+  state.lookAheadX += (desiredLook - state.lookAheadX) * Math.min(1, dt * 4);
+  const targetX = clamp(
+    state.px + state.lookAheadX - VIEW_W * 0.42,
+    0,
+    Math.max(0, level.width - VIEW_W)
+  );
   const targetY = clamp(state.py - VIEW_H * 0.55, 0, Math.max(0, level.height - VIEW_H));
   const lerp = Math.min(1, dt * 10);
   state.camX += (targetX - state.camX) * lerp;
@@ -1116,192 +1211,15 @@ function updateSparks(state: PlatformerSimState, dt: number): void {
     s.life -= dt;
     return s.life > 0;
   });
+  state.dusts = state.dusts.filter((d) => {
+    d.x += d.vx * dt;
+    d.y += d.vy * dt;
+    d.life -= dt;
+    return d.life > 0;
+  });
 }
 
-function renderBiomeParallax(
-  ctx: CanvasRenderingContext2D,
-  biome: BiomeType,
-  palette: WorldPalette,
-  cx: number,
-  cy: number
-): void {
-  const farShift = Math.floor(cx * 0.16);
-  const midShift = Math.floor(cx * 0.34);
-
-  // Layer 1: Far silhouettes
-  ctx.fillStyle = "rgba(255,255,255,0.08)";
-  if (biome === "space") {
-    // Distant ringed planet + moon
-    const px = ((118 - farShift) % 200 + 200) % 200 - 20;
-    ctx.fillStyle = "rgba(255,255,255,0.14)";
-    ctx.fillRect(px, 16, 16, 16);
-    ctx.fillRect(px - 5, 22, 26, 3);
-    ctx.fillStyle = "rgba(255,255,255,0.09)";
-    const mx = ((34 - Math.floor(cx * 0.1)) % 200 + 200) % 200 - 16;
-    ctx.fillRect(mx, 34, 8, 8);
-  } else if (biome === "castle") {
-    // Distant battlements / towers
-    for (let i = 0; i < 6; i += 1) {
-      const tx = ((i * 38 - farShift) % 228 + 228) % 228 - 30;
-      const h = i % 2 === 0 ? 44 : 32;
-      ctx.fillRect(tx, VIEW_H - h, 18, h);
-      ctx.fillRect(tx, VIEW_H - h - 4, 5, 4);
-      ctx.fillRect(tx + 13, VIEW_H - h - 4, 5, 4);
-    }
-  } else if (biome === "desert") {
-    // Pyramids
-    for (let i = 0; i < 4; i += 1) {
-      const px = ((i * 56 - farShift) % 224 + 224) % 224 - 30;
-      for (let step = 0; step < 6; step += 1) {
-        ctx.fillRect(px + step * 3, VIEW_H - 12 - step * 4, 36 - step * 6, 4);
-      }
-    }
-  } else if (biome === "lava") {
-    // Volcano cones
-    for (let i = 0; i < 4; i += 1) {
-      const vx = ((i * 54 - farShift) % 216 + 216) % 216 - 28;
-      ctx.fillStyle = "rgba(255,140,80,0.1)";
-      ctx.fillRect(vx + 8, VIEW_H - 42, 16, 42);
-      ctx.fillRect(vx, VIEW_H - 26, 32, 26);
-    }
-  } else if (biome === "snow") {
-    // Sharp icy peaks
-    ctx.fillStyle = "rgba(220,245,255,0.13)";
-    for (let i = 0; i < 5; i += 1) {
-      const mx = ((i * 44 - farShift) % 220 + 220) % 220 - 24;
-      ctx.fillRect(mx + 10, VIEW_H - 46, 8, 46);
-      ctx.fillRect(mx + 4, VIEW_H - 34, 20, 34);
-      ctx.fillRect(mx, VIEW_H - 20, 28, 20);
-    }
-  } else if (biome === "underwater") {
-    // Coral arches
-    ctx.fillStyle = "rgba(120,220,210,0.1)";
-    for (let i = 0; i < 5; i += 1) {
-      const rx = ((i * 42 - farShift) % 210 + 210) % 210 - 20;
-      ctx.fillRect(rx, VIEW_H - 34, 8, 34);
-      ctx.fillRect(rx + 14, VIEW_H - 28, 8, 28);
-      ctx.fillRect(rx, VIEW_H - 36, 22, 5);
-    }
-  } else if (biome === "sky") {
-    // Distant cloud islands
-    ctx.fillStyle = "rgba(255,255,255,0.14)";
-    for (let i = 0; i < 4; i += 1) {
-      const ix = ((i * 52 - farShift) % 208 + 208) % 208 - 24;
-      const iy = 38 + (i % 2) * 16;
-      ctx.fillRect(ix, iy, 28, 7);
-      ctx.fillRect(ix + 5, iy - 4, 18, 4);
-    }
-  } else {
-    // Forest distant hills
-    for (let i = 0; i < 5; i += 1) {
-      const hx = ((i * 46 - farShift) % 230 + 230) % 230 - 30;
-      ctx.fillRect(hx, VIEW_H - 34, 34, 34);
-      ctx.fillRect(hx + 6, VIEW_H - 40, 22, 6);
-    }
-  }
-
-  // Layer 2: Mid-ground silhouettes
-  ctx.fillStyle = "rgba(0,0,0,0.18)";
-  if (biome === "forest" || biome === "snow") {
-    for (let i = 0; i < 7; i += 1) {
-      const tx = ((i * 30 - midShift) % 210 + 210) % 210 - 20;
-      ctx.fillRect(tx + 4, VIEW_H - 24, 4, 24);
-      ctx.fillRect(tx, VIEW_H - 22, 12, 10);
-      ctx.fillRect(tx + 2, VIEW_H - 28, 8, 6);
-    }
-  } else if (biome === "space") {
-    // Floating mid asteroids
-    ctx.fillStyle = "rgba(255,255,255,0.1)";
-    for (let i = 0; i < 6; i += 1) {
-      const ax = ((i * 34 - midShift) % 204 + 204) % 204 - 16;
-      const ay = ((i * 29 - Math.floor(cy * 0.25)) % VIEW_H + VIEW_H) % VIEW_H;
-      ctx.fillRect(ax, ay, 6, 4);
-    }
-  } else if (biome === "underwater") {
-    // Swaying kelp
-    ctx.fillStyle = "rgba(60,160,120,0.22)";
-    for (let i = 0; i < 8; i += 1) {
-      const kx = ((i * 26 - midShift) % 208 + 208) % 208 - 10;
-      ctx.fillRect(kx, VIEW_H - 22, 3, 22);
-      ctx.fillRect(kx + 2, VIEW_H - 16, 3, 6);
-    }
-  } else if (biome === "lava" || biome === "castle") {
-    // Stone pillars
-    for (let i = 0; i < 6; i += 1) {
-      const px = ((i * 36 - midShift) % 216 + 216) % 216 - 18;
-      ctx.fillRect(px, VIEW_H - 26, 8, 26);
-      ctx.fillStyle = palette.accent;
-      ctx.fillRect(px + 2, VIEW_H - 28, 4, 2);
-      ctx.fillStyle = "rgba(0,0,0,0.18)";
-    }
-  } else if (biome === "desert") {
-    // Cacti silhouettes
-    for (let i = 0; i < 6; i += 1) {
-      const dx = ((i * 34 - midShift) % 204 + 204) % 204 - 16;
-      ctx.fillRect(dx + 3, VIEW_H - 20, 4, 20);
-      ctx.fillRect(dx, VIEW_H - 14, 3, 5);
-      ctx.fillRect(dx + 7, VIEW_H - 16, 3, 5);
-    }
-  } else if (biome === "sky") {
-    ctx.fillStyle = "rgba(255,255,255,0.2)";
-    for (let i = 0; i < 4; i += 1) {
-      const sx = ((i * 48 - midShift) % 192 + 192) % 192 - 20;
-      ctx.fillRect(sx, 72 + (i % 2) * 14, 22, 5);
-    }
-  }
-}
-
-function renderWeather(
-  ctx: CanvasRenderingContext2D,
-  weather: WeatherType,
-  cx: number,
-  cy: number,
-  nowMs: number
-): void {
-  if (weather === "none") return;
-  const t = nowMs / 1000;
-
-  if (weather === "stars") {
-    ctx.fillStyle = "rgba(255,255,255,0.55)";
-    for (let i = 0; i < 16; i += 1) {
-      const sx = (i * 37 + 11) % VIEW_W;
-      const sy = ((i * 53 - Math.floor(cy * 0.25)) % VIEW_H + VIEW_H) % VIEW_H;
-      const twinkle = (Math.floor(t * 2 + i) % 3) === 0 ? 2 : 1;
-      ctx.fillRect(sx, sy, twinkle, twinkle);
-    }
-  } else if (weather === "clouds") {
-    ctx.fillStyle = "rgba(255,255,255,0.2)";
-    for (let i = 0; i < 3; i += 1) {
-      const x = (((i * 64 + 14 - Math.floor(cx * 0.22 + t * 5)) % 200) + 200) % 200 - 24;
-      const y = 12 + i * 9;
-      ctx.fillRect(x, y, 22, 5);
-      ctx.fillRect(x + 4, y - 3, 12, 3);
-    }
-  } else if (weather === "snow") {
-    ctx.fillStyle = "rgba(240,250,255,0.75)";
-    for (let i = 0; i < 20; i += 1) {
-      const sx = (((i * 23 + Math.sin(t + i) * 8 - cx * 0.15) % VIEW_W) + VIEW_W) % VIEW_W;
-      const sy = (((i * 19 + t * (16 + (i % 3) * 6)) % VIEW_H) + VIEW_H) % VIEW_H;
-      ctx.fillRect(Math.round(sx), Math.round(sy), i % 4 === 0 ? 2 : 1, i % 4 === 0 ? 2 : 1);
-    }
-  } else if (weather === "rain") {
-    ctx.fillStyle = "rgba(170,225,245,0.5)";
-    for (let i = 0; i < 22; i += 1) {
-      const rx = (((i * 19 - t * 28 - cx * 0.2) % VIEW_W) + VIEW_W) % VIEW_W;
-      const ry = (((i * 29 + t * 92) % VIEW_H) + VIEW_H) % VIEW_H;
-      ctx.fillRect(Math.round(rx), Math.round(ry), 1, 4);
-    }
-  } else if (weather === "embers") {
-    for (let i = 0; i < 16; i += 1) {
-      ctx.fillStyle = i % 2 === 0 ? "rgba(245,168,62,0.8)" : "rgba(225,85,48,0.7)";
-      const ex = (((i * 29 + Math.sin(t * 2 + i) * 6 - cx * 0.18) % VIEW_W) + VIEW_W) % VIEW_W;
-      const ey = (((VIEW_H - ((i * 21 + t * (18 + (i % 4) * 5)) % VIEW_H)) % VIEW_H) + VIEW_H) % VIEW_H;
-      ctx.fillRect(Math.round(ex), Math.round(ey), 1, 1);
-    }
-  }
-}
-
-/** Renders the 160x120 GBC pixel-art game viewport cleanly onto a 2D canvas. */
+/** Renders the 16-bit Deluxe 320x240 game world and crisp 640x480 GBA HUD onto a 2D canvas. */
 export function renderPlatformerFrame(
   ctx: CanvasRenderingContext2D,
   state: PlatformerSimState,
@@ -1313,8 +1231,18 @@ export function renderPlatformerFrame(
   const palette: WorldPalette = level.palette ?? def.palette;
   const biome = inferBiome(def, level);
   const weather = inferWeather(def, level, biome);
-  const cx = Math.round(state.camX);
-  const cy = Math.round(state.camY);
+  const vp = deriveVisualPalette(palette, biome, hero.color);
+
+  const shakeX =
+    state.shakeT > 0
+      ? Math.round(Math.sin(nowMs * 0.085) * state.shakeMag)
+      : 0;
+  const shakeY =
+    state.shakeT > 0
+      ? Math.round(Math.cos(nowMs * 0.11) * state.shakeMag)
+      : 0;
+  const cx = Math.round(state.camX + shakeX);
+  const cy = Math.round(state.camY + shakeY);
 
   const scaleX =
     ctx.canvas && ctx.canvas.width >= VIEW_W * 2 ? ctx.canvas.width / VIEW_W : 1;
@@ -1322,253 +1250,249 @@ export function renderPlatformerFrame(
     ctx.canvas && ctx.canvas.height >= VIEW_H * 2 ? ctx.canvas.height / VIEW_H : 1;
   const s = Math.min(scaleX, scaleY);
 
-  if (s !== 1 && typeof ctx.save === "function" && typeof ctx.scale === "function") {
+  if (s >= 2 && typeof ctx.save === "function" && typeof ctx.scale === "function") {
     ctx.save();
     ctx.imageSmoothingEnabled = false;
-    ctx.scale(scaleX, scaleY);
+    ctx.scale(scaleX / 2, scaleY / 2);
   }
 
-  // Sky
-  ctx.fillStyle = palette.sky;
-  ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+  // 1. 3-band sky + celestial + 2-layer 16-bit parallax + weather (320x240)
+  renderSkyAndParallax16Bit(ctx, biome, vp, cx, cy, nowMs);
+  renderWeather16Bit(ctx, weather, cx, cy, nowMs);
 
-  // 2-layer Biome Parallax + Weather
-  renderBiomeParallax(ctx, biome, palette, cx, cy);
-  renderWeather(ctx, weather, cx, cy, nowMs);
-
-  // Inactive Switch Bridges (dotted outline)
+  // 2. Platforms, bridges, and biome surface decor
   const switches = level.switches ?? [];
-  for (let i = 0; i < switches.length; i += 1) {
-    if (state.switchesActivated[i]) continue;
-    const sw = switches[i];
-    const bx = Math.round(sw.bridgeX - cx);
-    const by = Math.round(sw.bridgeY - cy);
-    const bw = sw.bridgeW ?? 44;
-    ctx.fillStyle = "rgba(255,255,255,0.28)";
-    for (let x = bx; x < bx + bw; x += 6) {
-      ctx.fillRect(x, by, 3, 2);
-      ctx.fillRect(x, by + 5, 3, 1);
-    }
-  }
-
-  // Platforms
-  for (const p of state.platforms) {
-    if (p.disappearPhase === "gone") continue;
-    const shake =
+  const renderPlatforms = state.platforms.map((p) => {
+    const shakeOff =
       p.disappearPhase === "shaking" ? (Math.floor(nowMs / 45) % 2 === 0 ? 1 : -1) : 0;
-    const rx = Math.round(p.x - cx + shake);
-    const ry = Math.round(p.y - cy + (p.bounceAnim > 0 ? 1 : 0));
-    if (rx + p.w < -4 || rx > VIEW_W + 4 || ry + p.h < -4 || ry > VIEW_H + 4) continue;
+    return {
+      ...p.def,
+      x: p.x + shakeOff,
+      y: p.y + (p.bounceAnim > 0 ? 1 : 0),
+      w: p.w,
+      h: p.h,
+      visible: p.disappearPhase !== "gone",
+      blinkT: p.disappearPhase === "shaking" ? p.disappearTimer : 0,
+    };
+  });
+  renderPlatformsAndDecor16Bit(
+    ctx,
+    renderPlatforms,
+    switches,
+    state.switchesActivated,
+    biome,
+    vp,
+    cx,
+    cy,
+    nowMs
+  );
 
-    if (p.def.kind === "hazard") {
-      ctx.fillStyle = palette.hazard;
-      ctx.fillRect(rx, ry, p.w, p.h);
-      ctx.fillStyle = "#F2B650";
-      const waveOffset = Math.floor(nowMs / 180) % 6;
-      for (let x = rx + waveOffset; x < rx + p.w - 2; x += 6) {
-        ctx.fillRect(x, ry, 3, 2);
-      }
-    } else if (p.def.kind === "bounce") {
-      ctx.fillStyle = palette.platform;
-      ctx.fillRect(rx, ry + 2, p.w, Math.max(3, p.h - 2));
-      ctx.fillStyle = palette.accent;
-      ctx.fillRect(rx + 2, ry, p.w - 4, 3);
-    } else if (p.def.kind === "ice") {
-      ctx.fillStyle = "#7EB5BD";
-      ctx.fillRect(rx, ry, p.w, p.h);
-      ctx.fillStyle = "#D4F0F2";
-      ctx.fillRect(rx, ry, p.w, 2);
-    } else if (p.def.kind === "conveyor") {
-      ctx.fillStyle = "#485258";
-      ctx.fillRect(rx, ry, p.w, p.h);
-      ctx.fillStyle = palette.accent;
-      const dirSign = (p.def.conveyorSpeed ?? 25) >= 0 ? 1 : -1;
-      const shift = Math.floor((nowMs / 80) * dirSign) % 6;
-      for (let x = rx + ((shift + 6) % 6); x < rx + p.w - 2; x += 6) {
-        ctx.fillRect(x, ry + 1, 2, 2);
-      }
-    } else if (p.fromSwitchIndex !== undefined) {
-      const swColor = switches[p.fromSwitchIndex]?.color ?? palette.accent;
-      ctx.fillStyle = swColor;
-      ctx.fillRect(rx, ry, p.w, p.h);
-      ctx.fillStyle = "rgba(255,255,255,0.4)";
-      ctx.fillRect(rx, ry, p.w, 2);
-    } else {
-      ctx.fillStyle = p.def.h >= 14 ? palette.ground : palette.platform;
-      ctx.fillRect(rx, ry, p.w, p.h);
-      ctx.fillStyle =
-        p.def.kind === "disappearing" ? palette.accent : "rgba(255,255,255,0.22)";
-      ctx.fillRect(rx, ry, p.w, 2);
-    }
-  }
-
-  // Teleports
+  // 3. Teleports (320x240)
   for (const tp of level.teleports) {
-    const tx = Math.round(tp.x - cx);
-    const ty = Math.round(tp.y - cy);
+    const tx = Math.round((tp.x - cx) * 2);
+    const ty = Math.round((tp.y - cy) * 2);
     const pulse = Math.floor(nowMs / 160) % 2 === 0;
+    ctx.fillStyle = vp.platOutline;
+    ctx.fillRect(tx - 1, ty - 1, 18, 18);
     ctx.fillStyle = tp.color ?? "#50B7F9";
-    ctx.fillRect(tx, ty, 8, 8);
-    ctx.fillStyle = pulse ? "#FFFFFF" : palette.sky;
-    ctx.fillRect(tx + 2, ty + 2, 4, 4);
+    ctx.fillRect(tx, ty, 16, 16);
+    ctx.fillStyle = pulse ? "#FFFFFF" : vp.skyMid;
+    ctx.fillRect(tx + 4, ty + 4, 8, 8);
+    ctx.fillStyle = pulse ? vp.accentLight : tp.color ?? "#50B7F9";
+    ctx.fillRect(tx + 6, ty + 6, 4, 4);
   }
 
-  // Switches
+  // 4. Switches (16x16 in 320x240)
   for (let i = 0; i < switches.length; i += 1) {
     const sw = switches[i];
     const active = state.switchesActivated[i];
-    drawPixelSprite(
+    drawPixelSprite16Bit(
       ctx,
       active ? SWITCH_ON_MATRIX : SWITCH_OFF_MATRIX,
-      sw.x - cx,
-      sw.y - cy,
-      sw.color ?? palette.accent,
-      "#6AA332",
-      false,
-      1
+      (sw.x - cx) * 2,
+      (sw.y - cy) * 2,
+      {
+        primary: sw.color ?? vp.accent,
+        primaryLight: vp.accentLight,
+        primaryDark: vp.accentDark,
+        accent: "#6AA332",
+        scale: 2,
+      }
     );
   }
 
-  // Checkpoints
+  // 5. Checkpoints (16-bit flag pole)
   for (let i = 0; i < level.checkpoints.length; i += 1) {
     const cp = level.checkpoints[i];
-    const rx = Math.round(cp.x - cx);
-    const ry = Math.round(cp.y - cy);
+    const rx = Math.round((cp.x - cx) * 2);
+    const ry = Math.round((cp.y - cy) * 2);
+    ctx.fillStyle = vp.platOutline;
+    ctx.fillRect(rx + 1, ry - 9, 6, 26);
     ctx.fillStyle = "#DCEAE5";
-    ctx.fillRect(rx + 1, ry - 4, 2, 12);
-    ctx.fillStyle = state.checkpointsHit[i] ? "#6AA332" : palette.hazard;
-    ctx.fillRect(rx + 3, ry - 4, 5, 4);
+    ctx.fillRect(rx + 2, ry - 8, 4, 24);
+    ctx.fillStyle = vp.platOutline;
+    ctx.fillRect(rx + 5, ry - 9, 12, 10);
+    ctx.fillStyle = state.checkpointsHit[i] ? "#6AA332" : vp.hazard;
+    ctx.fillRect(rx + 6, ry - 8, 10, 8);
+    ctx.fillStyle = state.checkpointsHit[i] ? "#AEE375" : vp.hazardLight;
+    ctx.fillRect(rx + 6, ry - 8, 10, 3);
   }
 
-  const bob = Math.round(Math.sin(nowMs / 200));
+  const bob2 = Math.round(Math.sin(nowMs / 190) * 2);
 
-  // Keys
+  // 6. Keys (16x16 with subtle glow)
   const keys = level.keys ?? [];
   for (let i = 0; i < keys.length; i += 1) {
     if (state.keysGot[i]) continue;
     const k = keys[i];
-    drawPixelSprite(
+    drawPixelSprite16Bit(
       ctx,
       ITEM_MATRICES.key,
-      Math.round(k.x - 4 - cx),
-      Math.round(k.y - 4 - cy + bob),
-      "#F2C94C",
-      "#FFF4C2",
-      false,
-      1
+      (k.x - 4 - cx) * 2,
+      (k.y - 4 - cy) * 2 + bob2,
+      {
+        primary: "#F2C94C",
+        primaryLight: "#FFF7C2",
+        primaryDark: "#B5841A",
+        accent: "#FFF4C2",
+        scale: 2,
+      }
     );
   }
 
-  // Power-ups
+  // 7. Power-ups (16x16 with aura)
   const powerUps = level.powerUps ?? [];
-  const powerUpColors: Record<string, string> = {
-    shield: "#50B7F9",
-    superJump: "#6AA332",
-    magnet: "#C9483B",
-    speed: "#F2C94C",
+  const powerUpColors: Record<string, { main: string; light: string; dark: string }> = {
+    shield: { main: "#50B7F9", light: "#BCE8FF", dark: "#226FA3" },
+    superJump: { main: "#6AA332", light: "#B8EB81", dark: "#3D6914" },
+    magnet: { main: "#C9483B", light: "#F59A90", dark: "#7D231B" },
+    speed: { main: "#F2C94C", light: "#FFF5B8", dark: "#B08618" },
   };
   for (let i = 0; i < powerUps.length; i += 1) {
     if (state.powerUpsGot[i]) continue;
     const pu = powerUps[i];
     const mat = POWERUP_MATRICES[pu.kind] ?? POWERUP_MATRICES.shield;
-    drawPixelSprite(
-      ctx,
-      mat,
-      Math.round(pu.x - 4 - cx),
-      Math.round(pu.y - 4 - cy + bob),
-      powerUpColors[pu.kind] ?? palette.accent,
-      "#FFFFFF",
-      false,
-      1
-    );
+    const pcol = powerUpColors[pu.kind] ?? {
+      main: vp.accent,
+      light: vp.accentLight,
+      dark: vp.accentDark,
+    };
+    const px = Math.round((pu.x - 4 - cx) * 2);
+    const py = Math.round((pu.y - 4 - cy) * 2 + bob2);
+    ctx.fillStyle = "rgba(255,255,255,0.16)";
+    ctx.fillRect(px - 2, py - 2, 20, 20);
+    drawPixelSprite16Bit(ctx, mat, px, py, {
+      primary: pcol.main,
+      primaryLight: pcol.light,
+      primaryDark: pcol.dark,
+      accent: "#FFFFFF",
+      scale: 2,
+    });
   }
 
-  // Coins / Collectibles
+  // 8. Coins / Collectibles (16x16)
   const defaultItemMatrix = ITEM_MATRICES[level.itemSprite] ?? ITEM_MATRICES.coin;
   for (let i = 0; i < state.coinPositions.length; i += 1) {
     if (state.coinsGot[i]) continue;
     const c = state.coinPositions[i];
-    const rx = Math.round(c.x - 4 - cx);
-    const ry = Math.round(c.y - 4 - cy + bob);
-    if (rx < -10 || rx > VIEW_W + 10 || ry < -10 || ry > VIEW_H + 10) continue;
+    const rx = Math.round((c.x - 4 - cx) * 2);
+    const ry = Math.round((c.y - 4 - cy) * 2 + bob2);
+    if (rx < -20 || rx > 340 || ry < -20 || ry > 260) continue;
     const coinSprite = level.coins[i]?.sprite;
     const itemMatrix =
       (coinSprite ? ITEM_MATRICES[coinSprite] : undefined) ?? defaultItemMatrix;
-    drawPixelSprite(ctx, itemMatrix, rx, ry, palette.accent, "#FFF4C2", false, 1);
+    drawPixelSprite16Bit(ctx, itemMatrix, rx, ry, {
+      primary: vp.accent,
+      primaryLight: vp.accentLight,
+      primaryDark: vp.accentDark,
+      accent: "#FFF4C2",
+      scale: 2,
+    });
   }
 
-  // Goal (+ lock overlay when keys missing)
+  // 9. Goal (+ lock overlay when keys or boss block exit)
   const goalMatrix = GOAL_MATRICES[level.goal.sprite] ?? GOAL_MATRICES.flag;
   const goalLocked =
     (state.totalKeys > 0 && state.keysCollected < state.totalKeys) ||
     Boolean(state.boss && state.boss.alive);
-  drawPixelSprite(
+  if (!goalLocked) {
+    ctx.fillStyle = "rgba(255,255,255,0.18)";
+    ctx.fillRect((level.goal.x - cx) * 2 - 2, (level.goal.y - cy) * 2 - 2, 20, 20);
+  }
+  drawPixelSprite16Bit(
     ctx,
     goalMatrix,
-    level.goal.x - cx,
-    level.goal.y - cy,
-    goalLocked ? "#7E8C92" : palette.accent,
-    "#FFFFFF",
-    false,
-    1
+    (level.goal.x - cx) * 2,
+    (level.goal.y - cy) * 2,
+    {
+      primary: goalLocked ? "#7E8C92" : vp.accent,
+      primaryLight: goalLocked ? "#A8B5BC" : vp.accentLight,
+      primaryDark: goalLocked ? "#4E5A60" : vp.accentDark,
+      accent: "#FFFFFF",
+      scale: 2,
+    }
   );
   if (goalLocked) {
-    drawPixelSprite(
+    drawPixelSprite16Bit(
       ctx,
       LOCK_MATRIX,
-      level.goal.x - cx,
-      level.goal.y - cy - 7,
-      "#D9A414",
-      "#FFF4C2",
-      false,
-      1
+      (level.goal.x - cx) * 2,
+      (level.goal.y - cy - 7) * 2,
+      {
+        primary: "#D9A414",
+        primaryLight: "#FFF4C2",
+        primaryDark: "#8C6514",
+        accent: "#FFF4C2",
+        scale: 2,
+      }
     );
   }
 
-  // Enemies
+  const walkFrame: 0 | 1 = Math.floor(nowMs / 160) % 2 === 0 ? 0 : 1;
+
+  // 10. Enemies (16x16 with contact shadow & walk frame)
   for (let i = 0; i < state.enemies.length; i += 1) {
     const en = state.enemies[i];
     if (!en.alive) continue;
     const edef = level.enemies[i];
     const em = ENEMY_MATRICES[edef.sprite] ?? ENEMY_MATRICES.slime;
-    drawPixelSprite(
-      ctx,
-      em,
-      en.x - cx,
-      en.y - cy,
-      palette.hazard,
-      palette.accent,
-      en.dir < 0,
-      1
-    );
+    const ex = (en.x - cx) * 2;
+    const ey = (en.y - cy) * 2;
+    if (edef.behavior !== "flyer") {
+      renderContactShadow16Bit(ctx, ex + 8, ey + 16, 12);
+    }
+    drawPixelSprite16Bit(ctx, em, ex, ey, {
+      primary: vp.hazard,
+      primaryLight: vp.hazardLight,
+      primaryDark: vp.hazardDark,
+      accent: vp.accent,
+      flipX: en.dir < 0,
+      scale: 2,
+      walkFrame,
+    });
   }
 
-  // Mini-boss (16x16 scaled + HP bar)
+  // 11. Mini-boss (32x32 scaled with crown & contact shadow)
   if (state.boss && state.boss.alive && level.boss) {
     const b = state.boss;
     const bm = ENEMY_MATRICES[level.boss.sprite] ?? ENEMY_MATRICES.dragon;
-    const bx = Math.round(b.x - cx);
-    const by = Math.round(b.y - cy);
-    drawPixelSprite(
-      ctx,
-      bm,
-      bx,
-      by,
-      b.hitFlashT > 0 ? "#FFFFFF" : palette.hazard,
-      palette.accent,
-      b.dir < 0,
-      2
-    );
-    // Boss HP bar
-    const barW = 18;
-    const fillW = Math.max(0, Math.round((b.hp / Math.max(1, b.maxHp)) * barW));
-    ctx.fillStyle = "#14181C";
-    ctx.fillRect(bx - 1, by - 5, barW + 2, 4);
-    ctx.fillStyle = "#C9483B";
-    ctx.fillRect(bx, by - 4, fillW, 2);
+    const bx = Math.round((b.x - cx) * 2);
+    const by = Math.round((b.y - cy) * 2);
+    renderContactShadow16Bit(ctx, bx + 16, by + 32, 26);
+    drawPixelSprite16Bit(ctx, bm, bx, by, {
+      primary: vp.hazard,
+      primaryLight: vp.hazardLight,
+      primaryDark: vp.hazardDark,
+      accent: vp.accent,
+      flipX: b.dir < 0,
+      scale: 4,
+      walkFrame,
+      flashWhite: b.hitFlashT > 0,
+      crown: true,
+    });
   }
 
-  // Projectiles
+  // 12. Projectiles (8x8 in 320x240)
   for (const proj of state.projectiles) {
     const pm = PROJECTILE_MATRICES[proj.kind] ?? PROJECTILE_MATRICES.star;
     const projPrimary =
@@ -1578,167 +1502,72 @@ export function renderPlatformerFrame(
           ? "#50B7F9"
           : proj.kind === "fireball"
             ? "#D95724"
-            : palette.accent;
-    drawPixelSprite(
-      ctx,
-      pm,
-      proj.x - cx,
-      proj.y - cy,
-      projPrimary,
-      "#FFF4C2",
-      proj.vx < 0,
-      1
-    );
+            : vp.accent;
+    drawPixelSprite16Bit(ctx, pm, (proj.x - cx) * 2, (proj.y - cy) * 2, {
+      primary: projPrimary,
+      primaryLight: "#FFFFFF",
+      primaryDark: vp.accentDark,
+      accent: "#FFF4C2",
+      flipX: proj.vx < 0,
+      scale: 2,
+    });
   }
 
-  // Hero (blinks briefly after hurt flash; shield outline when active)
+  // 13. Hero (16x16 with contact shadow, walk cycle, airborne pose, squash & stretch)
   if (state.hurtFlashT <= 0 || Math.floor(nowMs / 70) % 2 === 0) {
     const hm = HERO_MATRICES[hero.sprite] ?? HERO_MATRICES.cat;
+    const hx = (state.px - cx) * 2;
+    const hy = (state.py - cy) * 2;
+    if (state.grounded) {
+      renderContactShadow16Bit(ctx, hx + 8, hy + 16, 12);
+    }
     if (state.dashT > 0) {
       ctx.fillStyle = "rgba(255,255,255,0.45)";
       ctx.fillRect(
-        Math.round(state.px - cx - state.dir * 5),
-        Math.round(state.py - cy + 1),
-        6,
-        6
+        Math.round(hx - state.dir * 10),
+        Math.round(hy + 2),
+        12,
+        12
       );
     }
     if (state.shieldActive) {
       ctx.strokeStyle = "#50B7F9";
       ctx.lineWidth = 1;
-      ctx.strokeRect(
-        Math.round(state.px - cx) - 1,
-        Math.round(state.py - cy) - 1,
-        PLAYER_SIZE + 2,
-        PLAYER_SIZE + 2
-      );
+      ctx.strokeRect(Math.round(hx) - 3, Math.round(hy) - 3, 22, 22);
     }
-    drawPixelSprite(
-      ctx,
-      hm,
-      state.px - cx,
-      state.py - cy,
-      hero.color,
-      palette.accent,
-      state.dir < 0,
-      1
-    );
+    const heroWalkFrame: 0 | 1 =
+      state.grounded && Math.abs(state.vx) > 6 && Math.floor(state.animTime) % 2 === 1
+        ? 1
+        : 0;
+    const airborne = state.grounded ? "none" : state.vy < 0 ? "jump" : "fall";
+    drawPixelSprite16Bit(ctx, hm, hx, hy, {
+      primary: vp.heroPrimary,
+      primaryLight: vp.heroLight,
+      primaryDark: vp.heroDark,
+      accent: vp.accent,
+      flipX: state.dir < 0,
+      scale: 2,
+      walkFrame: heroWalkFrame,
+      airborne,
+      squashX: state.squashX,
+      squashY: state.squashY,
+    });
   }
 
-  // Sparks
-  for (const s of state.sparks) {
-    ctx.fillStyle = s.color;
-    ctx.fillRect(Math.round(s.x - cx), Math.round(s.y - cy), 2, 2);
+  // 14. Dust puffs & Sparks
+  for (const d of state.dusts) {
+    ctx.fillStyle = d.color;
+    ctx.fillRect(Math.round((d.x - cx) * 2), Math.round((d.y - cy) * 2), d.size, d.size);
+  }
+  for (const sp of state.sparks) {
+    ctx.fillStyle = sp.color;
+    ctx.fillRect(Math.round((sp.x - cx) * 2), Math.round((sp.y - cy) * 2), 3, 3);
   }
 
-  if (s !== 1 && typeof ctx.restore === "function") {
+  if (s >= 2 && typeof ctx.restore === "function") {
     ctx.restore();
   }
 
-  const fontStack = "ui-monospace, 'JetBrains Mono', 'SFMono-Regular', Menlo, monospace";
-  const measure = (text: string, fallbackCharW: number): number =>
-    typeof ctx.measureText === "function"
-      ? ctx.measureText(text).width
-      : text.length * fallbackCharW;
-
-  // Crisp native-resolution HUD
-  const hudParts: string[] = [`PTS:${state.score}`];
-  if (state.totalLevels > 1) {
-    hudParts.push(`L${state.levelIndex + 1}/${state.totalLevels}`);
-  }
-  if (state.totalKeys > 0) {
-    hudParts.push(`K:${state.keysCollected}/${state.totalKeys}`);
-  }
-  const hudLine = hudParts.join(" ");
-  ctx.font = `700 ${Math.round(6.5 * s)}px ${fontStack}`;
-  const hudW = Math.min(
-    (VIEW_W - 6) * scaleX,
-    Math.max(54 * scaleX, measure(hudLine, 4.5 * s) + 10 * scaleX)
-  );
-  ctx.fillStyle = "rgba(0, 0, 0, 0.62)";
-  ctx.fillRect(3 * scaleX, 3 * scaleY, hudW, 12 * scaleY);
-  ctx.fillStyle = "#F7F4E8";
-  ctx.textBaseline = "middle";
-  ctx.fillText(hudLine, 7 * scaleX, 9 * scaleY);
-
-  // Active power-up micro badges on top-right
-  let badgeX = VIEW_W * scaleX - 13 * scaleX;
-  const drawBadge = (letter: string, bg: string) => {
-    ctx.fillStyle = bg;
-    ctx.fillRect(badgeX, 3 * scaleY, 10 * scaleX, 11 * scaleY);
-    ctx.fillStyle = "#14181C";
-    ctx.font = `700 ${Math.round(6.5 * s)}px ${fontStack}`;
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText(letter, badgeX + 5 * scaleX, 8.5 * scaleY);
-    badgeX -= 12 * scaleX;
-  };
-  if (state.shieldActive) drawBadge("S", "#50B7F9");
-  if (state.superJumpT > 0) drawBadge("J", "#6AA332");
-  if (state.magnetT > 0) drawBadge("M", "#C9483B");
-  if (state.speedT > 0) drawBadge("V", "#F2C94C");
-  ctx.textAlign = "left";
-  ctx.textBaseline = "alphabetic";
-
-  // Toast message
-  if (state.toastT > 0 && state.toastText && !state.won && state.levelTransitionT <= 0) {
-    ctx.font = `700 ${Math.round(6.5 * s)}px ${fontStack}`;
-    const toastW = Math.min(
-      (VIEW_W - 12) * scaleX,
-      Math.max(76 * scaleX, measure(state.toastText, 4.5 * s) + 14 * scaleX)
-    );
-    const toastX = (VIEW_W * scaleX - toastW) / 2;
-    ctx.fillStyle = "rgba(0, 0, 0, 0.74)";
-    ctx.fillRect(toastX, 18 * scaleY, toastW, 13 * scaleY);
-    ctx.fillStyle = palette.accent;
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText(state.toastText, (VIEW_W * scaleX) / 2, 24.5 * scaleY);
-    ctx.textAlign = "left";
-    ctx.textBaseline = "alphabetic";
-  }
-
-  // Level transition overlay
-  if (state.levelTransitionT > 0 && !state.won) {
-    const nextNum = Math.min(state.totalLevels, state.levelIndex + 2);
-    const nextLevel = getActiveLevel(def, state.levelIndex + 1);
-    ctx.fillStyle = "rgba(10, 18, 20, 0.86)";
-    ctx.fillRect(14 * scaleX, 28 * scaleY, 132 * scaleX, 62 * scaleY);
-    ctx.strokeStyle = palette.accent;
-    ctx.lineWidth = 2 * s;
-    ctx.strokeRect(15 * scaleX, 29 * scaleY, 130 * scaleX, 60 * scaleY);
-
-    ctx.textAlign = "center";
-    ctx.fillStyle = palette.accent;
-    ctx.font = `700 ${Math.round(9 * s)}px ${fontStack}`;
-    ctx.fillText(`УРОВЕНЬ ${nextNum}/${state.totalLevels}`, (VIEW_W * scaleX) / 2, 48 * scaleY);
-
-    ctx.fillStyle = "#F7F4E8";
-    ctx.font = `700 ${Math.round(6.5 * s)}px ${fontStack}`;
-    if (nextLevel.name) {
-      ctx.fillText(nextLevel.name.slice(0, 20), (VIEW_W * scaleX) / 2, 62 * scaleY);
-    }
-    ctx.fillText(`ОЧКИ: ${state.score}`, (VIEW_W * scaleX) / 2, 76 * scaleY);
-    ctx.textAlign = "left";
-  }
-
-  // Win overlay
-  if (state.won) {
-    ctx.fillStyle = "rgba(10, 18, 20, 0.82)";
-    ctx.fillRect(18 * scaleX, 30 * scaleY, 124 * scaleX, 58 * scaleY);
-    ctx.strokeStyle = palette.accent;
-    ctx.lineWidth = 2 * s;
-    ctx.strokeRect(19 * scaleX, 31 * scaleY, 122 * scaleX, 56 * scaleY);
-
-    ctx.textAlign = "center";
-    ctx.fillStyle = palette.accent;
-    ctx.font = `700 ${Math.round(9 * s)}px ${fontStack}`;
-    ctx.fillText("ПОБЕДА!", (VIEW_W * scaleX) / 2, 48 * scaleY);
-
-    ctx.fillStyle = "#F7F4E8";
-    ctx.font = `700 ${Math.round(6.5 * s)}px ${fontStack}`;
-    ctx.fillText(`ОЧКИ: ${state.score}`, (VIEW_W * scaleX) / 2, 62 * scaleY);
-    ctx.fillText("START — ЕЩЁ РАЗ", (VIEW_W * scaleX) / 2, 76 * scaleY);
-    ctx.textAlign = "left";
-  }
+  // 15. Native 640x480 16-bit GBA HUD, Boss HP Bar, Toasts & Overlays
+  renderHudAndOverlays16Bit(ctx, state, def, vp, scaleX, scaleY, nowMs);
 }

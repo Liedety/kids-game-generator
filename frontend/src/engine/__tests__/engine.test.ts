@@ -491,8 +491,8 @@ describe("Modular 2D Pixel-Art Platformer Engine", () => {
     expect(saveCount).toBe(2);
     expect(restoreCount).toBe(2);
     expect(scaleCalls).toEqual([
-      [RENDER_SCALE, RENDER_SCALE],
-      [RENDER_SCALE, RENDER_SCALE],
+      [RENDER_SCALE / 2, RENDER_SCALE / 2],
+      [RENDER_SCALE / 2, RENDER_SCALE / 2],
     ]);
     expect(
       drawCalls.every(
@@ -504,7 +504,7 @@ describe("Modular 2D Pixel-Art Platformer Engine", () => {
       )
     ).toBe(true);
 
-    const hudEntry = textEntries.find((e) => e.text.includes("PTS:390"));
+    const hudEntry = textEntries.find((e) => e.text.includes("390"));
     const toastEntry = textEntries.find((e) => e.text === "CHECKPOINT");
     const levelEntry = textEntries.find((e) => e.text.includes("УРОВЕНЬ 2/3"));
     expect(hudEntry).toBeDefined();
@@ -552,5 +552,37 @@ describe("Modular 2D Pixel-Art Platformer Engine", () => {
     expect(allSfx).not.toContain("hurt");
     expect(Math.abs(st.px - boss.x)).toBeLessThan(16);
     expect(st.py).toBeLessThan(boss.y);
+    expect(st.shakeT).toBeGreaterThan(0);
+  });
+
+  it("triggers squash-and-stretch and dust puffs on jump and landing", () => {
+    const game = SAMPLE_GAMES[0];
+    const st = createPlatformerState(game, 0);
+    st.grounded = true;
+    st.coyoteT = 0.1;
+
+    stepPlatformer(
+      st,
+      game,
+      { left: false, right: true, jumpPressed: true, jumpHeld: true, dashPressed: false },
+      1 / 60
+    );
+    expect(st.squashX).toBeLessThan(1);
+    expect(st.squashY).toBeGreaterThan(1);
+    expect(st.dusts.length).toBeGreaterThan(0);
+
+    // Simulate landing back onto the starting platform
+    const startPlat = st.platforms[0];
+    st.px = startPlat.x + 12;
+    st.py = startPlat.y - 8;
+    st.vy = 80;
+    st.grounded = false;
+    st.dusts = [];
+
+    stepPlatformer(st, game, IDLE_INPUT, 1 / 60);
+    expect(st.grounded).toBe(true);
+    expect(st.squashX).toBeGreaterThan(1);
+    expect(st.squashY).toBeLessThan(1);
+    expect(st.dusts.length).toBeGreaterThan(0);
   });
 });
