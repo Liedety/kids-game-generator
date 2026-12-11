@@ -956,6 +956,7 @@ export function stepPlatformer(
   if (state.boss && state.boss.alive && level.boss) {
     const b = state.boss;
     const bdef = level.boss;
+    const prevBossY = b.y;
     if (b.hitFlashT > 0) b.hitFlashT = Math.max(0, b.hitFlashT - dt);
     b.phase += dt * 2.4;
 
@@ -1012,14 +1013,20 @@ export function stepPlatformer(
         BOSS_SIZE - 2
       )
     ) {
-      const stompedBoss = state.vy > 0 && prevY + PLAYER_SIZE <= b.y + 7;
+      const bossTopRef = Math.max(b.y, prevBossY);
+      const stompedBoss =
+        state.vy >= 0 &&
+        (prevY + PLAYER_SIZE <= bossTopRef + 10 ||
+          state.py + PLAYER_SIZE * 0.5 <= b.y + BOSS_SIZE * 0.55);
       if (stompedBoss) {
-        state.vy = -145;
+        state.py = Math.min(state.py, b.y - PLAYER_SIZE);
+        state.vy = -155;
+        state.hurtFlashT = Math.max(state.hurtFlashT, 0.35);
         state.jumpsLeft = Math.max(1, hero.maxJumps - 1);
         if (b.hitFlashT <= 0) {
           damageBoss(state, b, palette, sfxOut);
         }
-      } else if (state.hurtFlashT <= 0) {
+      } else if (state.hurtFlashT <= 0 && b.hitFlashT <= 0) {
         handlePlayerHit(state, sfxOut, true);
       }
     }

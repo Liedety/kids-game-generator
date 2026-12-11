@@ -518,4 +518,39 @@ describe("Modular 2D Pixel-Art Platformer Engine", () => {
       expect(Number.isFinite(entry.x) && Number.isFinite(entry.y)).toBe(true);
     }
   });
+
+  it("stomping a multi-HP hopping mini-boss from above damages it without killing the player", () => {
+    const base = structuredClone(SAMPLE_GAMES[0]);
+    const lvl = base.levels![2];
+    expect(lvl.boss).toBeDefined();
+    lvl.boss = {
+      ...lvl.boss!,
+      pattern: "hop",
+      hp: 4,
+      speed: 10,
+      range: 20,
+    };
+
+    const st = createPlatformerState(base, 2);
+    expect(st.boss).toBeDefined();
+    const boss = st.boss!;
+    // Simulate boss jumping slightly upward while player falls onto its top half
+    boss.hopCooldown = 0;
+    st.px = boss.x + 4;
+    st.py = boss.y - 10;
+    st.vx = 0;
+    st.vy = 110;
+    st.grounded = false;
+
+    const allSfx: string[] = [];
+    for (let f = 0; f < 10; f += 1) {
+      allSfx.push(...stepPlatformer(st, base, IDLE_INPUT, 1 / 60));
+    }
+
+    expect(boss.hp).toBe(3);
+    expect(allSfx).toContain("bossHit");
+    expect(allSfx).not.toContain("hurt");
+    expect(Math.abs(st.px - boss.x)).toBeLessThan(16);
+    expect(st.py).toBeLessThan(boss.y);
+  });
 });
