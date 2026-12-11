@@ -191,3 +191,9 @@ export const LikeToggleResponseSchema = z.object({
   likedByMe: z.boolean(),
 });
 export type LikeToggleResponse = z.infer<typeof LikeToggleResponseSchema>;
+
+export const DeleteGameResponseSchema = z.object({
+  deleted: z.literal(true),
+  id: z.string(),
+});
+export type DeleteGameResponse = z.infer<typeof DeleteGameResponseSchema>;

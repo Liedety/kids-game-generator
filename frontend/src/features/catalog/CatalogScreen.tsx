@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
 import type { CatalogItem, CatalogSort, GameRecord } from "@kids-game/shared";
-import { Check, Clock, Globe, RefreshCw, Share2, Sliders, Star } from "lucide-react";
+import { Check, Clock, Globe, Pencil, RefreshCw, Share2, Star, Trash2 } from "lucide-react";
 import { Link, useSearchParams } from "react-router-dom";
 import { ApiClientError, apiClient } from "../../api/client.ts";
 import { CartridgeCover } from "../../components/CartridgeCover.tsx";
+import { ConfirmDeleteModal } from "../../components/ConfirmDeleteModal.tsx";
 import { TactileButton } from "../../components/TactileButton.tsx";
 import { useAuth } from "../auth/AuthContext.tsx";
 import { GameCard } from "./GameCard.tsx";
@@ -34,6 +35,10 @@ export function CatalogScreen() {
   const [publishingId, setPublishingId] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
+  const [deleteTarget, setDeleteTarget] = useState<GameRecord | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+
   useEffect(() => {
     const next = new URLSearchParams();
     if (tab === "mine") next.set("tab", "mine");
@@ -58,7 +63,7 @@ export function CatalogScreen() {
       setError(
         err instanceof ApiClientError
           ? err.message
-          : "Не удалось загрузить картриджи."
+          : "Не удалось загрузить игры."
       );
     } finally {
       setLoading(false);
@@ -102,26 +107,44 @@ export function CatalogScreen() {
     }
   };
 
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    setDeleteError(null);
+    try {
+      await apiClient.deleteGame(deleteTarget.id);
+      setMyGames((prev) => prev.filter((g) => g.id !== deleteTarget.id));
+      setItems((prev) => prev.filter((g) => g.id !== deleteTarget.id));
+      setDeleteTarget(null);
+    } catch (err) {
+      setDeleteError(
+        err instanceof ApiClientError
+          ? err.message
+          : "Не удалось удалить игру. Попробуй снова."
+      );
+    } finally {
+      setDeleting(false);
+    }
+  };
+
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
-      {/* Clean 2-tab switch: Community Feed (Лента) vs My Cartridges (Мои) */}
+      {/* Clean segmented Feed / Mine switch + compact Sort & Refresh */}
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px" }}>
-        <div style={{ display: "flex", gap: "8px" }}>
+        <div className="gbc-segmented">
           <button
             type="button"
-            className={`clay-chip ${tab === "feed" ? "clay-chip--active" : ""}`}
+            className={`gbc-seg-btn ${tab === "feed" ? "is-active" : ""}`}
             onClick={() => setTab("feed")}
           >
-            <Globe size={14} />
-            <span>Лента</span>
+            Лента
           </button>
-
           <button
             type="button"
-            className={`clay-chip ${tab === "mine" ? "clay-chip--active" : ""}`}
+            className={`gbc-seg-btn ${tab === "mine" ? "is-active" : ""}`}
             onClick={() => setTab("mine")}
           >
-            <span>Мои</span>
+            Мои
           </button>
         </div>
 
@@ -141,7 +164,7 @@ export function CatalogScreen() {
           <button
             type="button"
             className="clay-icon-btn"
-            aria-label="Обновить список"
+            aria-label="Обновить"
             onClick={() => void loadData()}
           >
             <RefreshCw size={14} />
@@ -155,20 +178,18 @@ export function CatalogScreen() {
         </div>
       )}
 
-      {error && (
-        <div className="clay-alert clay-alert--error">{error}</div>
-      )}
+      {error && <div className="clay-alert clay-alert--error">{error}</div>}
 
-      {/* Community Feed (Лента): 1-tap launch into Play */}
+      {/* Community Feed (Лента): Wide Horizontal Rows */}
       {!loading && tab === "feed" && (
         items.length === 0 ? (
           <div className="clay-card" style={{ textAlign: "center", padding: "24px" }}>
             <Link to="/create" className="clay-btn clay-btn--butter clay-btn--sm">
-              Создать первую игру
+              Создать игру
             </Link>
           </div>
         ) : (
-          <div className="gbc-cart-grid">
+          <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
             {items.map((item) => (
               <GameCard key={item.id} item={item} />
             ))}
@@ -176,12 +197,12 @@ export function CatalogScreen() {
         )
       )}
 
-      {/* My Cartridges (Мои): 1-tap Play, Edit, or Publish to Feed */}
+      {/* My Games (Мои): Wide Horizontal Rows with Play on Cover + Edit / Publish-Share / Delete */}
       {!loading && tab === "mine" && (
         !user ? (
           <div className="clay-card" style={{ textAlign: "center", padding: "22px", display: "flex", flexDirection: "column", gap: "10px", alignItems: "center" }}>
-            <div style={{ fontWeight: 800, fontSize: "14px" }}>Войди, чтобы видеть свои картриджи</div>
-            <Link to="/auth" className="clay-btn clay-btn--coral clay-btn--sm">
+            <div style={{ fontWeight: 800, fontSize: "14px" }}>Войди, чтобы видеть свои игры</div>
+            <Link to="/auth" className="clay-btn clay-btn--butter clay-btn--sm">
               Войти по нику
             </Link>
           </div>
@@ -193,62 +214,64 @@ export function CatalogScreen() {
             </Link>
           </div>
         ) : (
-          <div className="gbc-cart-grid">
+          <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
             {myGames.map((g) => (
-              <div key={g.id} className="gbc-cart-card is-mine">
-                <Link to={`/play/${g.id}`}>
-                  <div className="gbc-cart-ribs">
-                    <span
+              <div
+                key={g.id}
+                className="gbc-wide-card"
+                style={{
+                  borderColor: g.status === "published" ? "var(--gbc-card-border)" : "var(--gbc-accent)",
+                }}
+              >
+                <Link
+                  to={`/play/${g.id}`}
+                  style={{ display: "flex", alignItems: "center", gap: "11px", flex: 1, minWidth: 0 }}
+                >
+                  <div className="gbc-wide-thumb">
+                    <CartridgeCover
+                      subgenre={g.definition.subgenre}
+                      heroSprite={g.definition.hero.sprite}
+                      palette={g.definition.palette}
+                      accentColor={g.definition.accentColor}
+                      title={g.title}
+                    />
+                  </div>
+
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div
                       style={{
-                        fontSize: "9.5px",
+                        fontWeight: 900,
+                        fontSize: "14px",
+                        lineHeight: 1.2,
+                        overflow: "hidden",
+                        textOverflow: "ellipsis",
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      {g.title}
+                    </div>
+                    <div
+                      style={{
+                        marginTop: "4px",
+                        fontSize: "11px",
                         fontWeight: 800,
                         color: g.status === "published" ? "var(--gbc-mint)" : "var(--gbc-accent)",
                       }}
                     >
                       {g.status === "published" ? "В ленте" : "Черновик"}
-                    </span>
-                    <span className="gbc-mono" style={{ fontSize: "9.5px", fontWeight: 800, color: "var(--gbc-muted)" }}>
-                      v{g.version}
-                    </span>
-                  </div>
-
-                  <div className="gbc-cover-wrap">
-                    <div className="gbc-cover-frame">
-                      <CartridgeCover
-                        subgenre={g.definition.subgenre}
-                        heroSprite={g.definition.hero.sprite}
-                        palette={g.definition.palette}
-                        accentColor={g.definition.accentColor}
-                        title={g.title}
-                      />
                     </div>
-                  </div>
-
-                  <div
-                    style={{
-                      padding: "7px 8px 4px",
-                      fontWeight: 900,
-                      fontSize: "12.5px",
-                      lineHeight: 1.2,
-                      overflow: "hidden",
-                      textOverflow: "ellipsis",
-                      whiteSpace: "nowrap",
-                      textAlign: "center",
-                    }}
-                  >
-                    {g.title}
                   </div>
                 </Link>
 
-                <div style={{ display: "flex", gap: "6px", padding: "4px 8px 8px" }}>
+                <div style={{ display: "flex", alignItems: "center", gap: "6px", flexShrink: 0 }}>
                   <Link
                     to={`/editor/${g.id}`}
-                    state={{ game: g }}
-                    className="clay-btn clay-btn--neutral clay-btn--sm"
-                    style={{ flex: 1, padding: "5px 4px", fontSize: "11px" }}
+                    state={{ game: g, tab: "edit" }}
+                    className="clay-icon-btn"
+                    aria-label={`Править ${g.title}`}
+                    title="Править"
                   >
-                    <Sliders size={12} />
-                    <span>Править</span>
+                    <Pencil size={15} />
                   </Link>
 
                   {g.status !== "published" ? (
@@ -257,28 +280,57 @@ export function CatalogScreen() {
                       size="sm"
                       loading={publishingId === g.id}
                       onClick={() => void handlePublish(g.id)}
-                      style={{ flex: 1, padding: "5px 4px", fontSize: "11px" }}
+                      aria-label={`Выложить ${g.title}`}
+                      title="Выложить в ленту"
+                      style={{ width: "38px", padding: 0 }}
                     >
-                      <Globe size={12} />
-                      <span>Выложить</span>
+                      <Globe size={15} />
                     </TactileButton>
                   ) : (
                     <TactileButton
-                      variant="mint"
+                      variant="neutral"
                       size="sm"
                       onClick={() => void handleShare(g)}
-                      style={{ flex: 1, padding: "5px 4px", fontSize: "11px" }}
+                      aria-label={`Поделиться ${g.title}`}
+                      title="Скопировать ссылку"
+                      style={{ width: "38px", padding: 0 }}
                     >
-                      {copiedId === g.id ? <Check size={12} /> : <Share2 size={12} />}
-                      <span>{copiedId === g.id ? "Готово" : "Ссылка"}</span>
+                      {copiedId === g.id ? <Check size={15} /> : <Share2 size={15} />}
                     </TactileButton>
                   )}
+
+                  <button
+                    type="button"
+                    className="clay-icon-btn"
+                    aria-label={`Удалить ${g.title}`}
+                    title="Удалить"
+                    onClick={() => {
+                      setDeleteError(null);
+                      setDeleteTarget(g);
+                    }}
+                  >
+                    <Trash2 size={15} />
+                  </button>
                 </div>
               </div>
             ))}
           </div>
         )
       )}
+
+      <ConfirmDeleteModal
+        open={Boolean(deleteTarget)}
+        title={deleteTarget?.title ?? ""}
+        deleting={deleting}
+        error={deleteError}
+        onCancel={() => {
+          if (!deleting) {
+            setDeleteTarget(null);
+            setDeleteError(null);
+          }
+        }}
+        onConfirm={() => void handleConfirmDelete()}
+      />
     </div>
   );
 }

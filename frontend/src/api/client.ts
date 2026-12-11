@@ -3,6 +3,7 @@ import type {
   AuthSessionResponse,
   CatalogQuery,
   CatalogResponse,
+  DeleteGameResponse,
   GameResponse,
   GenerateGameRequest,
   LikeToggleResponse,
@@ -111,9 +112,9 @@ export class ApiClientError extends Error {
 
 async function requestJson<T>(
   path: string,
-  init: RequestInit & { auth?: boolean } = {}
+  init: RequestInit & { auth?: boolean; timeoutMs?: number } = {}
 ): Promise<T> {
-  const { auth = true, headers: customHeaders, ...rest } = init;
+  const { auth = true, timeoutMs = 15000, headers: customHeaders, signal: externalSignal, ...rest } = init;
   const headers = new Headers(customHeaders);
 
   if (auth) {
@@ -128,16 +129,43 @@ async function requestJson<T>(
   }
 
   const url = `${getApiBaseUrl()}${path}`;
+  const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+  let onExternalAbort: (() => void) | null = null;
+  if (controller && externalSignal) {
+    if (externalSignal.aborted) {
+      controller.abort();
+    } else {
+      onExternalAbort = () => controller.abort();
+      externalSignal.addEventListener("abort", onExternalAbort, { once: true });
+    }
+  }
+
+  const timeoutId =
+    controller && timeoutMs > 0
+      ? globalThis.setTimeout(() => controller.abort(), timeoutMs)
+      : null;
+
   let response: Response;
   try {
-    response = await fetch(url, { ...rest, headers });
+    response = await fetch(url, {
+      ...rest,
+      headers,
+      ...(controller ? { signal: controller.signal } : {}),
+    });
   } catch {
     throw new ApiClientError({
       status: 0,
       code: "NETWORK_ERROR",
-      message: "Не удалось связаться с сервером. Проверь подключение и попробуй ещё раз.",
+      message: "Сервер не отвечает. Проверь, включён ли Tailscale и запущен ли сервер.",
       retryable: true,
     });
+  } finally {
+    if (timeoutId !== null) {
+      globalThis.clearTimeout(timeoutId);
+    }
+    if (externalSignal && onExternalAbort) {
+      externalSignal.removeEventListener("abort", onExternalAbort);
+    }
   }
 
   let data: unknown = null;
@@ -205,6 +233,7 @@ export const apiClient = {
     return requestJson("/api/auth/transfer-code", {
       method: "POST",
       auth: true,
+      body: JSON.stringify({}),
     });
   },
 
@@ -222,6 +251,7 @@ export const apiClient = {
     return requestJson("/api/voice/parse-idea", {
       method: "POST",
       auth: true,
+      timeoutMs: 90000,
       body: form,
     });
   },
@@ -230,6 +260,7 @@ export const apiClient = {
     return requestJson("/api/games/generate", {
       method: "POST",
       auth: true,
+      timeoutMs: 90000,
       body: JSON.stringify(payload),
     });
   },
@@ -238,6 +269,7 @@ export const apiClient = {
     return requestJson(`/api/games/${encodeURIComponent(gameId)}/revise`, {
       method: "POST",
       auth: true,
+      timeoutMs: 90000,
       body: JSON.stringify(payload),
     });
   },
@@ -256,6 +288,14 @@ export const apiClient = {
   publishGame(gameId: string): Promise<GameResponse> {
     return requestJson(`/api/games/${encodeURIComponent(gameId)}/publish`, {
       method: "POST",
+      auth: true,
+      body: JSON.stringify({}),
+    });
+  },
+
+  deleteGame(gameId: string): Promise<DeleteGameResponse> {
+    return requestJson(`/api/games/${encodeURIComponent(gameId)}`, {
+      method: "DELETE",
       auth: true,
     });
   },
@@ -278,6 +318,7 @@ export const apiClient = {
     return requestJson(`/api/catalog/${encodeURIComponent(gameId)}/play`, {
       method: "POST",
       auth: false,
+      body: JSON.stringify({}),
     });
   },
 
@@ -285,6 +326,7 @@ export const apiClient = {
     return requestJson(`/api/catalog/${encodeURIComponent(gameId)}/like`, {
       method: "POST",
       auth: true,
+      body: JSON.stringify({}),
     });
   },
 };

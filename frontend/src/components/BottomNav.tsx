@@ -13,9 +13,24 @@ export function BottomNav() {
         : 0;
 
   const tabs = [
-    { to: "/create", label: "Создать", icon: <Sparkles size={15} />, active: activeIdx === 0 },
-    { to: "/games", label: "Игры", icon: <Gamepad2 size={15} />, active: activeIdx === 1 },
-    { to: "/profile", label: "Профиль", icon: <User size={15} />, active: activeIdx === 2 },
+    {
+      to: "/create",
+      label: "Создать",
+      icon: <Sparkles size={25} strokeWidth={2.3} />,
+      active: activeIdx === 0,
+    },
+    {
+      to: "/games",
+      label: "Игры",
+      icon: <Gamepad2 size={26} strokeWidth={2.3} />,
+      active: activeIdx === 1,
+    },
+    {
+      to: "/profile",
+      label: "Профиль",
+      icon: <User size={25} strokeWidth={2.3} />,
+      active: activeIdx === 2,
+    },
   ];
 
   return (
@@ -29,10 +44,11 @@ export function BottomNav() {
           <NavLink
             key={tab.to}
             to={tab.to}
+            aria-label={tab.label}
+            title={tab.label}
             className={`gbc-dock-tab ${tab.active ? "is-active" : ""}`}
           >
             {tab.icon}
-            <span>{tab.label}</span>
           </NavLink>
         ))}
       </div>

@@ -2,6 +2,7 @@ import type { FastifyPluginAsync } from "fastify";
 import {
   GameDefinitionSchema,
   type CatalogItem,
+  type DeleteGameResponse,
   type GameMode,
   type GameRecord,
   type GameResponse,
@@ -122,6 +123,10 @@ export const gamesCatalogRoutes: FastifyPluginAsync = async (app) => {
          published_at = COALESCE(published_at, ?),
          updated_at = ?
      WHERE id = ?`
+  );
+
+  const deleteGameStmt = app.ctx.db.prepare<[string]>(
+    `DELETE FROM games WHERE id = ?`
   );
 
   app.get(
@@ -294,6 +299,44 @@ export const gamesCatalogRoutes: FastifyPluginAsync = async (app) => {
 
       return {
         game: mapGameRowToRecord(updatedRow),
+      };
+    }
+  );
+
+  app.delete<{ Params: { id: string } }>(
+    "/api/games/:id",
+    { preHandler: [app.ctx.requireAuth] },
+    async (request): Promise<DeleteGameResponse> => {
+      if (!request.user) {
+        throw new AppError({
+          statusCode: 401,
+          code: "UNAUTHORIZED",
+          message: "Войди по никнейму, чтобы удалить игру.",
+        });
+      }
+
+      const row = findByIdStmt.get(request.user.id, request.params.id);
+      if (!row) {
+        throw new AppError({
+          statusCode: 404,
+          code: "GAME_NOT_FOUND",
+          message: "Игра не найдена.",
+        });
+      }
+
+      if (row.author_id !== request.user.id) {
+        throw new AppError({
+          statusCode: 403,
+          code: "FORBIDDEN",
+          message: "Удалить игру может только её автор.",
+        });
+      }
+
+      deleteGameStmt.run(row.id);
+
+      return {
+        deleted: true,
+        id: row.id,
       };
     }
   );
