@@ -1,31 +1,46 @@
 import {
   HORIZONTAL_BLOCK_TYPES,
   VERTICAL_BLOCK_TYPES,
+  type BiomeType,
   type BossDef,
   type CheckpointDef,
   type CoinDef,
   type Difficulty,
+  type EnemyBehavior,
   type EnemyDef,
+  type EnemySpriteId,
   type GameDefinition,
   type HorizontalBlockType,
   type KeyDef,
   type LevelBlueprint,
   type LevelDef,
   type PlatformerBlueprint,
+  type PlatformKind,
   type PlatformTile,
   type PowerUpDef,
   type SwitchDef,
+  type TeleportDef,
   type VerticalBlockType,
 } from "@kids-game/shared";
 
-const LOW_Y = 114;
-const HIGH_Y = 86;
+const ELEVATION_BANDS = [114, 100, 88] as const;
 const LEVEL_H = 144;
 const GROUND_H = 16;
 const PLAT_H = 7;
 
 const HORIZ_SET = new Set<string>(HORIZONTAL_BLOCK_TYPES);
 const VERT_SET = new Set<string>(VERTICAL_BLOCK_TYPES);
+
+const FLYER_SPRITES = new Set<string>([
+  "bat",
+  "bee",
+  "ufo",
+  "ghost",
+  "dragon",
+  "meteor",
+]);
+
+const JUMPER_SPRITES = new Set<string>(["slime", "snowman", "spider"]);
 
 function mulberry32(seed: number): () => number {
   let a = seed >>> 0;
@@ -44,6 +59,39 @@ function diffSpeedMult(difficulty: Difficulty): number {
   return 1.0;
 }
 
+export function inferEnemyBehavior(sprite: EnemySpriteId): EnemyBehavior {
+  if (FLYER_SPRITES.has(sprite)) return "flyer";
+  if (JUMPER_SPRITES.has(sprite)) return "jumper";
+  return "patrol";
+}
+
+function stepElevation(
+  currentBandIdx: number,
+  rng: () => number,
+  preferredDelta?: -1 | 0 | 1
+): number {
+  let delta = preferredDelta;
+  if (delta === undefined) {
+    const r = rng();
+    delta = r < 0.35 ? -1 : r < 0.7 ? 1 : 0;
+  }
+  const next = currentBandIdx + delta;
+  return Math.max(0, Math.min(ELEVATION_BANDS.length - 1, next));
+}
+
+function biomeSurfaceKind(
+  biome: BiomeType,
+  subgenre: PlatformerBlueprint["subgenre"],
+  rng: () => number
+): PlatformKind {
+  if (biome === "snow") return "ice";
+  if (biome === "space" || subgenre === "runner") return "conveyor";
+  if ((biome === "lava" || subgenre === "obby") && rng() < 0.45) {
+    return "disappearing";
+  }
+  return "solid";
+}
+
 function normalizeHorizontalBlocks(
   rawBlocks: string[],
   isFinalLevel: boolean,
@@ -56,6 +104,7 @@ function normalizeHorizontalBlocks(
     "key_high",
     "hazard_moving",
     "bounce",
+    "teleport_shortcut",
   ];
 
   const middle: HorizontalBlockType[] = [];
@@ -124,110 +173,220 @@ function buildHorizontalLevel(
   const isFinal = levelIndex === totalLevels - 1;
   const blocks = normalizeHorizontalBlocks(bp.blocks, isFinal, rng);
   const spdMult = diffSpeedMult(difficulty);
+  const defaultBehavior = inferEnemyBehavior(bp.enemySprite);
+  const allowSecondEnemy = difficulty !== "easy" && levelIndex >= 1;
 
   const platforms: PlatformTile[] = [];
   const enemies: EnemyDef[] = [];
   const coins: CoinDef[] = [];
   const checkpoints: CheckpointDef[] = [];
+  const teleports: TeleportDef[] = [];
   const keys: KeyDef[] = [];
   const switches: SwitchDef[] = [];
   const powerUps: PowerUpDef[] = [];
   let boss: BossDef | undefined;
 
   let cursorX = 0;
-  let spawn = { x: 18, y: LOW_Y - 10 };
-  let goal = { x: 420, y: LOW_Y - 10, sprite: bp.goalSprite };
+  let bandIdx = 0; // Starts at ELEVATION_BANDS[0] = 114
+  let spawn = { x: 18, y: ELEVATION_BANDS[0] - 10 };
+  let goal = { x: 420, y: ELEVATION_BANDS[0] - 10, sprite: bp.goalSprite };
   let powerUpPlaced = false;
 
-  const tryPlacePowerUp = (x: number, y: number) => {
-    if (!powerUpPlaced && bp.powerUp && powerUps.length < 4) {
-      powerUps.push({ x: Math.round(x), y: Math.round(y), kind: bp.powerUp });
+  const tryPlacePowerUp = (x: number, y: number, force = false) => {
+    if ((force || (!powerUpPlaced && bp.powerUp)) && powerUps.length < 8) {
+      powerUps.push({
+        x: Math.round(x),
+        y: Math.round(y),
+        kind: bp.powerUp ?? "shield",
+      });
       powerUpPlaced = true;
     }
   };
 
+  const pushEnemy = (
+    x: number,
+    groundY: number,
+    range: number,
+    overGap = false
+  ) => {
+    if (enemies.length >= 20) return;
+    if (overGap && defaultBehavior === "flyer") {
+      const lift = difficulty === "easy" || subgenre === "runner" ? 26 : 16;
+      enemies.push({
+        x: Math.round(x),
+        y: Math.max(24, Math.round(groundY - lift)),
+        sprite: bp.enemySprite,
+        behavior: "flyer",
+        speed: Math.round(28 * spdMult),
+        range: Math.max(12, Math.round(range)),
+        stompable: true,
+      });
+      return;
+    }
+    const behavior: EnemyBehavior =
+      defaultBehavior === "flyer" ? "flyer" : defaultBehavior;
+    const y =
+      behavior === "flyer" ? Math.max(24, groundY - 18) : groundY - 8;
+    enemies.push({
+      x: Math.round(x),
+      y: Math.round(y),
+      sprite: bp.enemySprite,
+      behavior,
+      speed: Math.round(26 * spdMult),
+      range: Math.max(12, Math.round(range)),
+      stompable: true,
+    });
+  };
+
   for (let i = 0; i < blocks.length; i += 1) {
     const block = blocks[i];
+    const cursorY = ELEVATION_BANDS[bandIdx];
+    const jitterW = Math.round((rng() - 0.5) * 8); // [-4..+4]
+    const gapStep = 22 + Math.round(rng() * 4); // [22..26]
 
     if (block === "start") {
-      const w = 90;
-      platforms.push({ x: cursorX, y: LOW_Y, w, h: GROUND_H, kind: "solid" });
-      spawn = { x: cursorX + 18, y: LOW_Y - 10 };
+      const w = 90 + jitterW;
+      platforms.push({ x: cursorX, y: cursorY, w, h: GROUND_H, kind: "solid" });
+      spawn = { x: cursorX + 18, y: cursorY - 10 };
       coins.push(
-        { x: cursorX + 46, y: LOW_Y - 10 },
-        { x: cursorX + 60, y: LOW_Y - 10 },
-        { x: cursorX + 74, y: LOW_Y - 10 }
+        { x: cursorX + 46, y: cursorY - 10 },
+        { x: cursorX + 60, y: cursorY - 10 },
+        { x: cursorX + 74, y: cursorY - 10 }
       );
-      if (!isFinal && bp.powerUp && rng() < 0.4) {
-        tryPlacePowerUp(cursorX + 68, LOW_Y - 12);
+      if (!isFinal && bp.powerUp && rng() < 0.35) {
+        tryPlacePowerUp(cursorX + 68, cursorY - 12);
       }
-      cursorX += w + 24;
+      cursorX += w + gapStep;
       continue;
     }
 
     if (block === "gap") {
-      const leftW = 46;
-      const gapW = 30;
-      const rightW = 54;
-      platforms.push({ x: cursorX, y: LOW_Y, w: leftW, h: GROUND_H, kind: "solid" });
-      const rightX = cursorX + leftW + gapW;
-      platforms.push({ x: rightX, y: LOW_Y, w: rightW, h: GROUND_H, kind: "solid" });
+      const variant = Math.floor(rng() * 3);
+      if (variant === 1) {
+        // Double mini-hop with center island
+        const leftW = 40 + jitterW;
+        const islandX = cursorX + leftW + 24;
+        const islandW = 28;
+        const nextBand = stepElevation(bandIdx, rng);
+        const nextY = ELEVATION_BANDS[nextBand];
+        const rightX = islandX + islandW + 24;
+        const rightW = 48;
 
-      addCoinArc(coins, cursorX + leftW - 4, rightX + 6, LOW_Y - 10, 18, 3);
-      enemies.push({
-        x: rightX + 26,
-        y: LOW_Y - 8,
-        sprite: bp.enemySprite,
-        behavior: "patrol",
-        speed: Math.round(28 * spdMult),
-        range: 14,
-        stompable: true,
-      });
-      cursorX = rightX + rightW + 24;
+        platforms.push({ x: cursorX, y: cursorY, w: leftW, h: GROUND_H, kind: "solid" });
+        platforms.push({
+          x: islandX,
+          y: Math.round((cursorY + nextY) / 2),
+          w: islandW,
+          h: PLAT_H,
+          kind: biomeSurfaceKind(bp.biome, subgenre, rng),
+          ...(bp.biome === "space" || subgenre === "runner" ? { conveyorSpeed: 26 } : {}),
+        });
+        platforms.push({ x: rightX, y: nextY, w: rightW, h: GROUND_H, kind: "solid" });
+
+        addCoinArc(coins, cursorX + leftW - 2, islandX + 8, cursorY - 8, 12, 2);
+        addCoinArc(coins, islandX + 18, rightX + 6, nextY - 8, 12, 2);
+        if (defaultBehavior === "flyer") {
+          pushEnemy(islandX + 14, Math.min(cursorY, nextY), 16, true);
+        } else {
+          pushEnemy(rightX + 24, nextY, 12);
+        }
+        bandIdx = nextBand;
+        cursorX = rightX + rightW + gapStep;
+        continue;
+      }
+
+      if (variant === 2) {
+        // High-low step gap with smooth descent/ascent
+        const leftW = 46;
+        const gapW = 28 + Math.round(rng() * 4);
+        const nextBand = stepElevation(bandIdx, rng, bandIdx > 0 ? -1 : 1);
+        const nextY = ELEVATION_BANDS[nextBand];
+        const rightX = cursorX + leftW + gapW;
+        const rightW = 54 + jitterW;
+
+        platforms.push({ x: cursorX, y: cursorY, w: leftW, h: GROUND_H, kind: "solid" });
+        platforms.push({ x: rightX, y: nextY, w: rightW, h: GROUND_H, kind: "solid" });
+        addCoinArc(
+          coins,
+          cursorX + leftW - 2,
+          rightX + 6,
+          Math.min(cursorY, nextY) - 8,
+          16,
+          3
+        );
+        pushEnemy(
+          defaultBehavior === "flyer" ? cursorX + leftW + gapW / 2 : rightX + 26,
+          Math.min(cursorY, nextY),
+          14,
+          defaultBehavior === "flyer"
+        );
+        bandIdx = nextBand;
+        cursorX = rightX + rightW + gapStep;
+        continue;
+      }
+
+      // Variant 0: classic clean gap
+      const leftW = 46 + jitterW;
+      const gapW = 28 + Math.round(rng() * 4);
+      const rightW = 54;
+      const rightX = cursorX + leftW + gapW;
+      platforms.push({ x: cursorX, y: cursorY, w: leftW, h: GROUND_H, kind: "solid" });
+      platforms.push({ x: rightX, y: cursorY, w: rightW, h: GROUND_H, kind: "solid" });
+      addCoinArc(coins, cursorX + leftW - 4, rightX + 6, cursorY - 10, 18, 3);
+      pushEnemy(
+        defaultBehavior === "flyer" ? cursorX + leftW + gapW / 2 : rightX + 26,
+        cursorY,
+        14,
+        defaultBehavior === "flyer"
+      );
+      cursorX = rightX + rightW + gapStep;
       continue;
     }
 
     if (block === "stairs") {
+      const ascending = bandIdx === 0 || (bandIdx === 1 && rng() < 0.5);
       const step1X = cursorX;
-      const step2X = cursorX + 48;
-      const step3X = cursorX + 96;
-      const landX = cursorX + 146;
+      const step2X = cursorX + 46;
+      const step3X = cursorX + 94;
+      const landX = cursorX + 144;
 
-      platforms.push({ x: step1X, y: LOW_Y, w: 40, h: GROUND_H, kind: "solid" });
-      platforms.push({ x: step2X, y: LOW_Y - 18, w: 40, h: PLAT_H, kind: "solid" });
-      platforms.push({ x: step3X, y: HIGH_Y, w: 44, h: PLAT_H, kind: "solid" });
-      platforms.push({ x: landX, y: LOW_Y, w: 50, h: GROUND_H, kind: "solid" });
+      const s2Y = ascending ? cursorY - 16 : cursorY + 10;
+      const nextBand = ascending ? Math.min(2, bandIdx + 1) : Math.max(0, bandIdx - 1);
+      const landY = ELEVATION_BANDS[nextBand];
+      const s3Y = ascending ? Math.max(54, landY - 12) : Math.max(54, cursorY - 8);
+
+      platforms.push({ x: step1X, y: cursorY, w: 40, h: GROUND_H, kind: "solid" });
+      platforms.push({ x: step2X, y: s2Y, w: 40, h: PLAT_H, kind: "solid" });
+      platforms.push({ x: step3X, y: s3Y, w: 44, h: PLAT_H, kind: "solid" });
+      platforms.push({ x: landX, y: landY, w: 52, h: GROUND_H, kind: "solid" });
 
       coins.push(
-        { x: step2X + 20, y: LOW_Y - 28 },
-        { x: step3X + 16, y: HIGH_Y - 10 },
-        { x: step3X + 30, y: HIGH_Y - 10 }
+        { x: step2X + 20, y: s2Y - 10 },
+        { x: step3X + 16, y: s3Y - 10 },
+        { x: step3X + 30, y: s3Y - 10 }
       );
-      enemies.push({
-        x: step3X + 22,
-        y: HIGH_Y - 8,
-        sprite: bp.enemySprite,
-        behavior: "patrol",
-        speed: Math.round(24 * spdMult),
-        range: 12,
-        stompable: true,
-      });
-      if (checkpoints.length < 4) {
-        checkpoints.push({ x: landX + 24, y: LOW_Y - 8 });
+      pushEnemy(step3X + 22, s3Y, 12);
+      if (allowSecondEnemy) {
+        pushEnemy(landX + 32, landY, 12);
       }
-      cursorX = landX + 50 + 24;
+      if (checkpoints.length < 4) {
+        checkpoints.push({ x: landX + 20, y: landY - 8 });
+      }
+      bandIdx = nextBand;
+      cursorX = landX + 52 + gapStep;
       continue;
     }
 
     if (block === "bridge_chasm") {
       // True chasm: NO ground underneath bridge area
-      const leftW = 50;
+      const isRunner = subgenre === "runner";
+      const leftW = isRunner ? 60 : 50;
       const chasmW = 64;
       const rightW = 48;
       const rightX = cursorX + leftW + chasmW;
 
-      platforms.push({ x: cursorX, y: LOW_Y, w: leftW, h: GROUND_H, kind: "solid" });
-      if (subgenre === "obby") {
+      platforms.push({ x: cursorX, y: cursorY, w: leftW, h: GROUND_H, kind: "solid" });
+      if (subgenre === "obby" || bp.biome === "lava") {
         platforms.push({
           x: cursorX + leftW + 2,
           y: 136,
@@ -236,47 +395,74 @@ function buildHorizontalLevel(
           kind: "hazard",
         });
       }
-      platforms.push({ x: rightX, y: LOW_Y, w: rightW, h: GROUND_H, kind: "solid" });
+      platforms.push({ x: rightX, y: cursorY, w: rightW, h: GROUND_H, kind: "solid" });
 
       switches.push({
-        x: cursorX + 28,
-        y: LOW_Y - 8,
+        x: isRunner ? cursorX + 16 : cursorX + 28,
+        y: cursorY - 8,
         bridgeX: cursorX + leftW + 4,
-        bridgeY: LOW_Y,
+        bridgeY: cursorY,
         bridgeW: chasmW - 8,
         color: accentColor,
       });
-      addCoinArc(coins, cursorX + leftW + 8, rightX - 6, LOW_Y - 12, 6, 3);
-      cursorX = rightX + rightW + 24;
+      addCoinArc(coins, cursorX + leftW + 8, rightX - 6, cursorY - 12, 6, 3);
+      cursorX = rightX + rightW + gapStep;
       continue;
     }
 
     if (block === "key_high") {
+      if (subgenre === "runner") {
+        // Pass-through forward arc for auto-runner (no backtracking)
+        const entryW = 46;
+        const arcPlatX = cursorX + 52;
+        const exitX = cursorX + 102;
+        const exitW = 48;
+        const arcY = Math.max(54, cursorY - 24);
+
+        platforms.push({ x: cursorX, y: cursorY, w: entryW, h: GROUND_H, kind: "solid" });
+        platforms.push({
+          x: arcPlatX,
+          y: arcY,
+          w: 44,
+          h: PLAT_H,
+          kind: "conveyor",
+          conveyorSpeed: 30,
+        });
+        platforms.push({ x: exitX, y: cursorY, w: exitW, h: GROUND_H, kind: "solid" });
+
+        if (keys.length < 4) {
+          keys.push({ x: arcPlatX + 22, y: arcY - 10 });
+        }
+        coins.push(
+          { x: arcPlatX + 10, y: arcY - 10 },
+          { x: arcPlatX + 34, y: arcY - 10 }
+        );
+        cursorX = exitX + exitW + gapStep;
+        continue;
+      }
+
       const baseW = 128;
+      const stepY = Math.max(66, cursorY - 22);
+      const highY = Math.max(46, cursorY - 38);
       const stepX = cursorX + 18;
       const highX = cursorX + 56;
 
-      platforms.push({ x: cursorX, y: LOW_Y, w: baseW, h: GROUND_H, kind: "solid" });
-      platforms.push({ x: stepX, y: LOW_Y - 22, w: 32, h: PLAT_H, kind: "solid" });
-      platforms.push({ x: highX, y: HIGH_Y - 10, w: 46, h: PLAT_H, kind: "solid" });
+      platforms.push({ x: cursorX, y: cursorY, w: baseW, h: GROUND_H, kind: "solid" });
+      platforms.push({ x: stepX, y: stepY, w: 32, h: PLAT_H, kind: "solid" });
+      platforms.push({ x: highX, y: highY, w: 46, h: PLAT_H, kind: "solid" });
 
       if (keys.length < 4) {
-        keys.push({ x: highX + 23, y: HIGH_Y - 20 });
+        keys.push({ x: highX + 23, y: highY - 10 });
       }
       coins.push(
-        { x: highX + 12, y: HIGH_Y - 20 },
-        { x: highX + 34, y: HIGH_Y - 20 }
+        { x: highX + 12, y: highY - 10 },
+        { x: highX + 34, y: highY - 10 }
       );
-      enemies.push({
-        x: cursorX + 86,
-        y: LOW_Y - 8,
-        sprite: bp.enemySprite,
-        behavior: "patrol",
-        speed: Math.round(28 * spdMult),
-        range: 20,
-        stompable: true,
-      });
-      cursorX += baseW + 24;
+      pushEnemy(cursorX + 86, cursorY, 20);
+      if (allowSecondEnemy) {
+        pushEnemy(highX + 23, highY, 12);
+      }
+      cursorX += baseW + gapStep;
       continue;
     }
 
@@ -287,55 +473,56 @@ function buildHorizontalLevel(
       const pitX = cursorX + entryW;
       const exitX = pitX + pitW;
 
-      platforms.push({ x: cursorX, y: LOW_Y, w: entryW, h: GROUND_H, kind: "solid" });
+      platforms.push({ x: cursorX, y: cursorY, w: entryW, h: GROUND_H, kind: "solid" });
       platforms.push({ x: pitX + 2, y: 132, w: pitW - 4, h: 12, kind: "hazard" });
       platforms.push({
         x: pitX + 8,
-        y: LOW_Y - 4,
+        y: cursorY - 4,
         w: 28,
         h: PLAT_H,
-        kind: subgenre === "obby" ? "disappearing" : "moving",
-        ...(subgenre === "obby"
+        kind: subgenre === "obby" || bp.biome === "lava" ? "disappearing" : "moving",
+        ...(subgenre === "obby" || bp.biome === "lava"
           ? {}
           : { moveAxis: "x" as const, moveRange: 20, moveSpeed: Math.round(22 * spdMult) }),
       });
       platforms.push({
         x: pitX + 62,
-        y: LOW_Y - 8,
+        y: cursorY - 8,
         w: 24,
         h: PLAT_H,
         kind: "solid",
       });
-      platforms.push({ x: exitX, y: LOW_Y, w: exitW, h: GROUND_H, kind: "solid" });
+      platforms.push({ x: exitX, y: cursorY, w: exitW, h: GROUND_H, kind: "solid" });
 
       if (checkpoints.length < 4) {
-        checkpoints.push({ x: cursorX + 18, y: LOW_Y - 8 });
+        checkpoints.push({ x: cursorX + 18, y: cursorY - 8 });
       }
-      tryPlacePowerUp(cursorX + 32, LOW_Y - 12);
+      tryPlacePowerUp(cursorX + 32, cursorY - 12);
       coins.push(
-        { x: pitX + 32, y: LOW_Y - 18 },
-        { x: pitX + 74, y: LOW_Y - 20 }
+        { x: pitX + 32, y: cursorY - 18 },
+        { x: pitX + 74, y: cursorY - 20 }
       );
-      cursorX = exitX + exitW + 24;
+      if (defaultBehavior === "flyer") {
+        pushEnemy(pitX + 46, cursorY, 16, true);
+      }
+      cursorX = exitX + exitW + gapStep;
       continue;
     }
 
     if (block === "bounce") {
+      const variant = Math.floor(rng() * 2);
       const entryW = 40;
       const bounceX = cursorX + 44;
       const highX = cursorX + 82;
       const landX = cursorX + 136;
+      const nextBand = variant === 1 ? stepElevation(bandIdx, rng, 1) : bandIdx;
+      const landY = ELEVATION_BANDS[nextBand];
+      const highY = Math.max(46, Math.min(cursorY, landY) - 38);
 
-      const surfaceKind =
-        bp.biome === "snow"
-          ? "ice"
-          : subgenre === "runner" || bp.biome === "space"
-            ? "conveyor"
-            : "solid";
-
+      const surfaceKind = biomeSurfaceKind(bp.biome, subgenre, rng);
       platforms.push({
         x: cursorX,
-        y: LOW_Y,
+        y: cursorY,
         w: entryW,
         h: GROUND_H,
         kind: surfaceKind,
@@ -343,55 +530,106 @@ function buildHorizontalLevel(
       });
       platforms.push({
         x: bounceX,
-        y: LOW_Y,
+        y: cursorY,
         w: 28,
         h: 8,
         kind: "bounce",
         bounceForce: 215,
       });
-      platforms.push({ x: highX, y: HIGH_Y - 12, w: 46, h: PLAT_H, kind: "solid" });
-      platforms.push({ x: landX, y: LOW_Y, w: 44, h: GROUND_H, kind: "solid" });
+      platforms.push({ x: highX, y: highY, w: 46, h: PLAT_H, kind: "solid" });
+      platforms.push({ x: landX, y: landY, w: 46, h: GROUND_H, kind: "solid" });
 
-      addCoinArc(coins, highX + 8, highX + 38, HIGH_Y - 22, 6, 3);
-      tryPlacePowerUp(highX + 23, HIGH_Y - 22);
-      cursorX = landX + 44 + 24;
+      addCoinArc(coins, highX + 8, highX + 38, highY - 10, 6, 3);
+      tryPlacePowerUp(highX + 23, highY - 12);
+      bandIdx = nextBand;
+      cursorX = landX + 46 + gapStep;
+      continue;
+    }
+
+    if (block === "teleport_shortcut") {
+      const entryW = 54;
+      const lowPathX = cursorX + entryW + 24;
+      const lowPathW = 68;
+      const nextBand = stepElevation(bandIdx, rng);
+      const exitY = ELEVATION_BANDS[nextBand];
+      const exitX = lowPathX + lowPathW + 24;
+      const exitW = 52;
+
+      platforms.push({ x: cursorX, y: cursorY, w: entryW, h: GROUND_H, kind: "solid" });
+      platforms.push({
+        x: lowPathX,
+        y: cursorY,
+        w: lowPathW,
+        h: GROUND_H,
+        kind: biomeSurfaceKind(bp.biome, subgenre, rng),
+        ...(bp.biome === "space" || subgenre === "runner" ? { conveyorSpeed: 26 } : {}),
+      });
+      platforms.push({ x: exitX, y: exitY, w: exitW, h: GROUND_H, kind: "solid" });
+
+      if (teleports.length < 6) {
+        teleports.push({
+          x: cursorX + 34,
+          y: cursorY - 10,
+          targetX: exitX + 12,
+          targetY: exitY - 12,
+          color: accentColor,
+        });
+      }
+      coins.push(
+        { x: lowPathX + 20, y: cursorY - 10 },
+        { x: lowPathX + 44, y: cursorY - 10 },
+        { x: exitX + 26, y: exitY - 10 }
+      );
+      pushEnemy(lowPathX + 34, cursorY, 18);
+      if (allowSecondEnemy) {
+        pushEnemy(exitX + 34, exitY, 10);
+      }
+      bandIdx = nextBand;
+      cursorX = exitX + exitW + gapStep;
       continue;
     }
 
     if (block === "boss_goal" && isFinal) {
-      const arenaW = 156;
-      platforms.push({ x: cursorX, y: LOW_Y, w: arenaW, h: GROUND_H, kind: "solid" });
-      // Elevated side platforms for dodging & stomping
-      platforms.push({ x: cursorX + 18, y: HIGH_Y, w: 38, h: PLAT_H, kind: "solid" });
-      platforms.push({ x: cursorX + 94, y: HIGH_Y, w: 38, h: PLAT_H, kind: "solid" });
+      // Smooth step down if arriving from highest band so boss arena has headroom
+      const arenaY = ELEVATION_BANDS[0];
+      if (bandIdx === 2) {
+        platforms.push({ x: cursorX, y: ELEVATION_BANDS[1], w: 34, h: PLAT_H, kind: "solid" });
+        cursorX += 56;
+      }
+      const arenaW = 158;
+      const sidePlatY = arenaY - 28;
+      platforms.push({ x: cursorX, y: arenaY, w: arenaW, h: GROUND_H, kind: "solid" });
+      platforms.push({ x: cursorX + 18, y: sidePlatY, w: 38, h: PLAT_H, kind: "solid" });
+      platforms.push({ x: cursorX + 96, y: sidePlatY, w: 38, h: PLAT_H, kind: "solid" });
 
-      tryPlacePowerUp(cursorX + 14, LOW_Y - 12);
+      // Guaranteed combat power-up before boss arena
+      tryPlacePowerUp(cursorX + 14, arenaY - 12, true);
       coins.push(
-        { x: cursorX + 37, y: HIGH_Y - 10 },
-        { x: cursorX + 113, y: HIGH_Y - 10 }
+        { x: cursorX + 37, y: sidePlatY - 10 },
+        { x: cursorX + 115, y: sidePlatY - 10 }
       );
       boss = {
         x: cursorX + 74,
-        y: LOW_Y - 16,
+        y: arenaY - 16,
         sprite: bp.bossSprite ?? bp.enemySprite,
         hp: bp.bossHp ?? (difficulty === "hard" ? 5 : 4),
         pattern: bp.bossPattern ?? "hop",
         speed: Math.round(30 * spdMult),
         range: 34,
       };
-      goal = { x: cursorX + arenaW - 22, y: LOW_Y - 10, sprite: bp.goalSprite };
+      goal = { x: cursorX + arenaW - 22, y: arenaY - 10, sprite: bp.goalSprite };
       cursorX += arenaW + 12;
       continue;
     }
 
     // Default / "goal"
     const goalW = 76;
-    platforms.push({ x: cursorX, y: LOW_Y, w: goalW, h: GROUND_H, kind: "solid" });
+    platforms.push({ x: cursorX, y: cursorY, w: goalW, h: GROUND_H, kind: "solid" });
     coins.push(
-      { x: cursorX + 20, y: LOW_Y - 10 },
-      { x: cursorX + 34, y: LOW_Y - 10 }
+      { x: cursorX + 20, y: cursorY - 10 },
+      { x: cursorX + 34, y: cursorY - 10 }
     );
-    goal = { x: cursorX + goalW - 22, y: LOW_Y - 10, sprite: bp.goalSprite };
+    goal = { x: cursorX + goalW - 22, y: cursorY - 10, sprite: bp.goalSprite };
     cursorX += goalW + 12;
   }
 
@@ -409,7 +647,7 @@ function buildHorizontalLevel(
     enemies: enemies.slice(0, 20),
     coins: coins.slice(0, 40),
     checkpoints: checkpoints.slice(0, 12),
-    teleports: [],
+    teleports: teleports.slice(0, 6),
     keys: keys.length > 0 ? keys.slice(0, 6) : undefined,
     switches: switches.length > 0 ? switches.slice(0, 6) : undefined,
     powerUps: powerUps.length > 0 ? powerUps.slice(0, 8) : undefined,
@@ -428,6 +666,7 @@ function buildVerticalLevel(
   const blocks = normalizeVerticalBlocks(bp.blocks, rng);
   const spdMult = diffSpeedMult(difficulty);
   const totalHeight = Math.max(380, 90 + blocks.length * 64);
+  const defaultBehavior = inferEnemyBehavior(bp.enemySprite);
 
   const platforms: PlatformTile[] = [];
   const enemies: EnemyDef[] = [];
@@ -446,12 +685,14 @@ function buildVerticalLevel(
     const block = blocks[i];
 
     if (block === "v_start") {
+      const sx1 = 56 + Math.round(rng() * 20);
+      const sx2 = 16 + Math.round(rng() * 18);
       platforms.push({ x: 0, y: cursorY, w: 160, h: 20, kind: "solid" });
-      platforms.push({ x: 64, y: cursorY - 26, w: 52, h: PLAT_H, kind: "solid" });
-      platforms.push({ x: 20, y: cursorY - 52, w: 50, h: PLAT_H, kind: "solid" });
+      platforms.push({ x: sx1, y: cursorY - 26, w: 52, h: PLAT_H, kind: "solid" });
+      platforms.push({ x: sx2, y: cursorY - 52, w: 50, h: PLAT_H, kind: "solid" });
       coins.push(
-        { x: 90, y: cursorY - 36 },
-        { x: 45, y: cursorY - 62 }
+        { x: sx1 + 26, y: cursorY - 36 },
+        { x: sx2 + 25, y: cursorY - 62 }
       );
       cursorY -= 52;
       continue;
@@ -460,17 +701,38 @@ function buildVerticalLevel(
     if (block === "v_climb") {
       const y1 = cursorY - 26;
       const y2 = cursorY - 52;
-      platforms.push({ x: 86, y: y1, w: 52, h: PLAT_H, kind: "solid" });
-      platforms.push({ x: 24, y: y2, w: 56, h: PLAT_H, kind: "solid" });
-      coins.push({ x: 112, y: y1 - 10 }, { x: 52, y: y2 - 10 });
-      if (i === 2 && !isFinal && keys.length < 2) {
-        keys.push({ x: 112, y: y1 - 12 });
+      const x1 = 76 + Math.round(rng() * 20);
+      const x2 = 16 + Math.round(rng() * 24);
+      const kind1: PlatformKind =
+        levelIndex >= 1 && bp.biome === "snow" ? "ice" : "solid";
+      const useMoving = levelIndex >= 1 && i % 2 === 1;
+
+      if (useMoving) {
+        const mx = 22 + Math.round(rng() * 28);
+        platforms.push({
+          x: mx,
+          y: y1,
+          w: 44,
+          h: PLAT_H,
+          kind: "moving",
+          moveAxis: "x",
+          moveRange: 22,
+          moveSpeed: Math.round(20 * spdMult),
+        });
       } else {
+        platforms.push({ x: x1, y: y1, w: 52, h: PLAT_H, kind: kind1 });
+      }
+      platforms.push({ x: x2, y: y2, w: 56, h: PLAT_H, kind: kind1 });
+      coins.push({ x: (useMoving ? 54 : x1 + 26), y: y1 - 10 }, { x: x2 + 28, y: y2 - 10 });
+
+      if (i === 2 && !isFinal && keys.length < 2) {
+        keys.push({ x: x2 + 28, y: y2 - 12 });
+      } else if (enemies.length < 20) {
         enemies.push({
-          x: 52,
-          y: y2 - 8,
+          x: x2 + 28,
+          y: defaultBehavior === "flyer" ? y2 - 16 : y2 - 8,
           sprite: bp.enemySprite,
-          behavior: "patrol",
+          behavior: defaultBehavior,
           speed: Math.round(24 * spdMult),
           range: 14,
           stompable: true,
@@ -483,25 +745,33 @@ function buildVerticalLevel(
     if (block === "v_bounce") {
       const yPad = cursorY - 24;
       const yLand = cursorY - 64;
+      const padX = 50 + Math.round(rng() * 24);
+      const landX = 20 + Math.round(rng() * 28);
       platforms.push({
-        x: 60,
+        x: padX,
         y: yPad,
         w: 42,
         h: 8,
         kind: "bounce",
         bounceForce: 225,
       });
-      platforms.push({ x: 26, y: yLand, w: 54, h: PLAT_H, kind: "solid" });
+      platforms.push({
+        x: landX,
+        y: yLand,
+        w: 54,
+        h: PLAT_H,
+        kind: levelIndex >= 2 && bp.biome === "snow" ? "ice" : "solid",
+      });
       coins.push(
-        { x: 81, y: yPad - 16 },
-        { x: 81, y: yPad - 28 },
-        { x: 53, y: yLand - 10 }
+        { x: padX + 21, y: yPad - 16 },
+        { x: padX + 21, y: yPad - 28 },
+        { x: landX + 27, y: yLand - 10 }
       );
       if (!powerUpPlaced && bp.powerUp) {
-        powerUps.push({ x: 40, y: yLand - 12, kind: bp.powerUp });
+        powerUps.push({ x: landX + 16, y: yLand - 12, kind: bp.powerUp });
         powerUpPlaced = true;
       }
-      checkpoints.push({ x: 64, y: yLand - 8 });
+      checkpoints.push({ x: landX + 38, y: yLand - 8 });
       cursorY = yLand;
       continue;
     }
@@ -510,9 +780,12 @@ function buildVerticalLevel(
     const topY = Math.max(36, cursorY - 28);
     platforms.push({ x: 12, y: topY, w: 136, h: 10, kind: "solid" });
     if (isFinal) {
-      if (!powerUpPlaced && bp.powerUp) {
-        powerUps.push({ x: 24, y: topY - 12, kind: bp.powerUp });
-        powerUpPlaced = true;
+      if (powerUps.length < 8) {
+        powerUps.push({
+          x: 24,
+          y: topY - 12,
+          kind: bp.powerUp ?? "shield",
+        });
       }
       boss = {
         x: 62,

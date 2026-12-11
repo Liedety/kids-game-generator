@@ -1,1 +1,4 @@
-export { buildPlatformerFromBlueprint } from "./platformerBuilder.js";
+export {
+  buildPlatformerFromBlueprint,
+  inferEnemyBehavior,
+} from "./platformerBuilder.js";

@@ -3,7 +3,10 @@ import {
   type PlatformerBlueprint,
 } from "@kids-game/shared";
 import { describe, expect, it } from "vitest";
-import { buildPlatformerFromBlueprint } from "../services/builders/index.js";
+import {
+  buildPlatformerFromBlueprint,
+  inferEnemyBehavior,
+} from "../services/builders/index.js";
 import { generateGame, resolveTargetLevelCount } from "../services/gameGenerator.js";
 import { reviseGame } from "../services/gameReviser.js";
 import { LlmClient } from "../services/llmClient.js";
@@ -269,5 +272,123 @@ describe("Platformer Block Builder", () => {
     expect(resolveTargetLevelCount({ freeIdea: "приключение" }, () => 0.0)).toBe(3);
     expect(resolveTargetLevelCount({ freeIdea: "приключение" }, () => 0.5)).toBe(4);
     expect(resolveTargetLevelCount({ freeIdea: "приключение" }, () => 0.95)).toBe(5);
+  });
+
+  it("assigns flyer/jumper/patrol enemy behaviors by sprite and varies terrain elevations & teleport_shortcut", () => {
+    expect(inferEnemyBehavior("bat")).toBe("flyer");
+    expect(inferEnemyBehavior("ufo")).toBe("flyer");
+    expect(inferEnemyBehavior("bee")).toBe("flyer");
+    expect(inferEnemyBehavior("slime")).toBe("jumper");
+    expect(inferEnemyBehavior("snowman")).toBe("jumper");
+    expect(inferEnemyBehavior("golem")).toBe("patrol");
+
+    const bpA = makeBaseBlueprint({
+      seed: 101,
+      levels: [
+        {
+          name: "Уровень 1",
+          biome: "snow",
+          weather: "snow",
+          itemSprite: "gem",
+          enemySprite: "bat",
+          goalSprite: "flag",
+          powerUp: "shield",
+          blocks: ["start", "stairs", "teleport_shortcut", "gap", "goal"],
+        },
+        {
+          name: "Финал",
+          biome: "space",
+          weather: "stars",
+          itemSprite: "star",
+          enemySprite: "ufo",
+          goalSprite: "rocket",
+          powerUp: "speed",
+          bossSprite: "dragon",
+          bossPattern: "hop",
+          blocks: ["start", "hazard_moving", "bounce", "boss_goal"],
+        },
+      ],
+    });
+    const bpB = makeBaseBlueprint({ ...bpA, seed: 20202 });
+
+    const gameA = validateAndSanitizePlatformerGame(buildPlatformerFromBlueprint(bpA));
+    const gameB = validateAndSanitizePlatformerGame(buildPlatformerFromBlueprint(bpB));
+
+    // Distinct seeds must produce distinct geometries
+    expect(gameA.levels![0].platforms).not.toEqual(gameB.levels![0].platforms);
+
+    // Elevation varies across blocks (not all ground slabs at 114)
+    const groundYs = new Set(
+      gameA.levels![0].platforms.filter((p) => p.h >= 14).map((p) => p.y)
+    );
+    expect(groundYs.size).toBeGreaterThanOrEqual(2);
+
+    // teleport_shortcut creates a teleport and snow biome adds ice surface
+    expect(gameA.levels![0].teleports.length).toBeGreaterThanOrEqual(1);
+    expect(gameA.levels![0].enemies.some((e) => e.behavior === "flyer")).toBe(true);
+    expect(
+      gameA.levels![1].platforms.some((p) => p.kind === "conveyor")
+    ).toBe(true);
+
+    // Final level guarantees a combat powerUp near the boss arena even if earlier block placed one
+    const finalLevel = gameA.levels![1];
+    expect(finalLevel.powerUps?.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("polishes runner bridge_chasm early switch and jumper L2+ moving/ice platforms", () => {
+    const runnerBp = makeBaseBlueprint({
+      subgenre: "runner",
+      seed: 4242,
+      levels: [
+        {
+          name: "Раннер",
+          biome: "desert",
+          weather: "clouds",
+          itemSprite: "coin",
+          enemySprite: "crab",
+          goalSprite: "flag",
+          blocks: ["start", "bridge_chasm", "key_high", "gap", "boss_goal"],
+        },
+      ],
+    });
+    const runnerBuilt = validateAndSanitizePlatformerGame(
+      buildPlatformerFromBlueprint(runnerBp)
+    );
+    const sw = runnerBuilt.levels![0].switches![0];
+    // Switch placed early before chasm edge (bridgeX - sw.x >= 36)
+    expect(sw.bridgeX - sw.x).toBeGreaterThanOrEqual(36);
+    expect(runnerBuilt.levels![0].keys?.length).toBe(1);
+
+    const jumperBp = makeBaseBlueprint({
+      subgenre: "jumper",
+      seed: 7777,
+      levels: [
+        {
+          name: "Башня 1",
+          biome: "forest",
+          weather: "clouds",
+          itemSprite: "coin",
+          enemySprite: "slime",
+          goalSprite: "flag",
+          blocks: ["v_start", "v_climb", "v_boss_top"],
+        },
+        {
+          name: "Башня 2",
+          biome: "snow",
+          weather: "snow",
+          itemSprite: "crystal",
+          enemySprite: "snowman",
+          goalSprite: "trophy",
+          bossSprite: "dragon",
+          blocks: ["v_start", "v_climb", "v_bounce", "v_climb", "v_boss_top"],
+        },
+      ],
+    });
+    const jumperBuilt = validateAndSanitizePlatformerGame(
+      buildPlatformerFromBlueprint(jumperBp)
+    );
+    const l2Platforms = jumperBuilt.levels![1].platforms;
+    expect(l2Platforms.some((p) => p.kind === "moving")).toBe(true);
+    expect(l2Platforms.some((p) => p.kind === "ice")).toBe(true);
   });
 });

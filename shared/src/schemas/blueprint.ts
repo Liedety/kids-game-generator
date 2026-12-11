@@ -52,6 +52,7 @@ export const HORIZONTAL_BLOCK_TYPES = [
   "key_high",
   "hazard_moving",
   "bounce",
+  "teleport_shortcut",
   "goal",
   "boss_goal",
 ] as const;
