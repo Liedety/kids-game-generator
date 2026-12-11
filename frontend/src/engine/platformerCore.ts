@@ -745,7 +745,7 @@ export function stepPlatformer(
     ) {
       if (p.def.kind === "bounce") {
         state.py = p.y - PLAYER_SIZE;
-        state.vy = -(p.def.bounceForce ?? 220);
+        state.vy = -((p.def.bounceForce ?? 205) * 0.86);
         state.bounceLaunch = true;
         state.jumpsLeft = Math.max(1, hero.maxJumps - 1);
         p.bounceAnim = 0.22;

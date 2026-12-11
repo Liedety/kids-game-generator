@@ -574,7 +574,7 @@ function buildHorizontalLevel(
         w: 28,
         h: 8,
         kind: "bounce",
-        bounceForce: 228,
+        bounceForce: 215,
       });
       platforms.push({ x: highX, y: highY, w: 44, h: PLAT_H, kind: "solid" });
       platforms.push({ x: landX, y: landY, w: 48, h: GROUND_H, kind: "solid" });
@@ -794,7 +794,7 @@ function buildVerticalLevel(
         w: 42,
         h: 8,
         kind: "bounce",
-        bounceForce: 225,
+        bounceForce: 220,
       });
       platforms.push({
         x: landX,
