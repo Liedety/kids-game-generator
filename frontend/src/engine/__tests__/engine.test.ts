@@ -1,13 +1,16 @@
 import {
   BIOME_TYPES,
+  ENEMY_SPRITES,
   HAZARD_STYLE_TYPES,
+  HERO_SPRITES,
   ITEM_SPRITES,
   SAMPLE_GAMES,
   WEATHER_TYPES,
   type GameDefinition,
 } from "@kids-game/shared";
 import { describe, expect, it } from "vitest";
-import { ITEM_MATRICES } from "../pixelSprites.ts";
+import { renderPixelGlow16Bit } from "../pixelRenderer16Bit.ts";
+import { ENEMY_MATRICES, HERO_MATRICES, ITEM_MATRICES } from "../pixelSprites.ts";
 import {
   createPlatformerState,
   RENDER_SCALE,
@@ -673,5 +676,76 @@ describe("Modular 2D Pixel-Art Platformer Engine", () => {
       const st = createPlatformerState(clone, 0);
       expect(() => renderPlatformerFrame(mockCtx, st, clone, 1500)).not.toThrow();
     }
+  });
+
+  it("uses 12x12 matrices for all heroes & enemies and renders rails, pixel glow, foreground, and ghost trails", () => {
+    for (const heroId of HERO_SPRITES) {
+      expect(HERO_MATRICES[heroId]).toHaveLength(12);
+      for (const row of HERO_MATRICES[heroId]) {
+        expect(row).toHaveLength(12);
+      }
+    }
+    for (const enemyId of ENEMY_SPRITES) {
+      expect(ENEMY_MATRICES[enemyId]).toHaveLength(12);
+      for (const row of ENEMY_MATRICES[enemyId]) {
+        expect(row).toHaveLength(12);
+      }
+    }
+
+    const mockCtx = {
+      canvas: { width: VIEW_W * RENDER_SCALE, height: VIEW_H * RENDER_SCALE },
+      fillStyle: "",
+      strokeStyle: "",
+      lineWidth: 1,
+      globalAlpha: 1,
+      font: "",
+      textAlign: "left",
+      fillRect() {},
+      strokeRect() {},
+      fillText() {},
+    } as unknown as CanvasRenderingContext2D;
+
+    expect(() => renderPixelGlow16Bit(mockCtx, 40, 40, 12, "#FFE58F", 0.25)).not.toThrow();
+    expect(mockCtx.globalAlpha).toBe(1);
+
+    const base = structuredClone(SAMPLE_GAMES[0]);
+    base.levels![0].platforms.push(
+      {
+        x: 60,
+        y: 86,
+        w: 30,
+        h: 7,
+        kind: "moving",
+        moveAxis: "x",
+        moveRange: 28,
+        moveSpeed: 20,
+      },
+      {
+        x: 100,
+        y: 66,
+        w: 28,
+        h: 7,
+        kind: "moving",
+        moveAxis: "y",
+        moveRange: 22,
+        moveSpeed: 18,
+      }
+    );
+    base.level = base.levels![0];
+
+    const st = createPlatformerState(base, 0);
+    // Trigger dash to populate afterimage ghost trails
+    stepPlatformer(
+      st,
+      base,
+      { left: false, right: true, jumpPressed: false, jumpHeld: false, dashPressed: true },
+      1 / 60
+    );
+    for (let i = 0; i < 4; i += 1) {
+      stepPlatformer(st, base, IDLE_INPUT, 0.035);
+    }
+    expect(st.trails.length).toBeGreaterThan(0);
+    expect(() => renderPlatformerFrame(mockCtx, st, base, 2000)).not.toThrow();
+    expect(mockCtx.globalAlpha).toBe(1);
   });
 });

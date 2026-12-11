@@ -24,7 +24,9 @@ import {
 import { deriveVisualPalette } from "./paletteShade.ts";
 import {
   renderContactShadow16Bit,
+  renderForeground16Bit,
   renderHudAndOverlays16Bit,
+  renderPixelGlow16Bit,
   renderPlatformsAndDecor16Bit,
   renderSkyAndParallax16Bit,
   renderWeather16Bit,
@@ -118,6 +120,14 @@ export interface RuntimeDust {
   color: string;
 }
 
+export interface RuntimeTrail {
+  x: number;
+  y: number;
+  dir: 1 | -1;
+  life: number;
+  maxLife: number;
+}
+
 export interface PlatformerSimState {
   levelIndex: number;
   totalLevels: number;
@@ -173,6 +183,8 @@ export interface PlatformerSimState {
   shakeMag: number;
   lookAheadX: number;
   dusts: RuntimeDust[];
+  trails: RuntimeTrail[];
+  trailCooldownT: number;
 }
 
 function clamp(n: number, min: number, max: number): number {
@@ -375,6 +387,8 @@ function buildLevelFields(
     shakeMag: 0,
     lookAheadX: 0,
     dusts: [],
+    trails: [],
+    trailCooldownT: 0,
   };
 }
 
@@ -409,6 +423,8 @@ function respawnPlayer(state: PlatformerSimState, sfxOut: RetroSfxKind[]): void 
   state.grounded = false;
   state.standingPlatIndex = null;
   state.projectiles = [];
+  state.trails = [];
+  state.trailCooldownT = 0;
   for (const p of state.platforms) {
     if (p.def.kind === "disappearing") {
       p.disappearPhase = "solid";
@@ -481,6 +497,22 @@ export function stepPlatformer(
   if (state.magnetT > 0) state.magnetT = Math.max(0, state.magnetT - dt);
   if (state.speedT > 0) state.speedT = Math.max(0, state.speedT - dt);
   if (state.toastT > 0) state.toastT = Math.max(0, state.toastT - dt);
+  if (state.trailCooldownT > 0) state.trailCooldownT = Math.max(0, state.trailCooldownT - dt);
+  state.trails = state.trails.filter((tr) => {
+    tr.life -= dt;
+    return tr.life > 0;
+  });
+  if ((state.dashT > 0 || state.bounceLaunch) && state.trailCooldownT <= 0) {
+    state.trails.push({
+      x: state.px,
+      y: state.py,
+      dir: state.dir,
+      life: 0.16,
+      maxLife: 0.16,
+    });
+    if (state.trails.length > 4) state.trails.shift();
+    state.trailCooldownT = 0.032;
+  }
 
   const { hero, subgenre } = def;
   const level = getActiveLevel(def, state.levelIndex);
@@ -1281,6 +1313,8 @@ export function renderPlatformerFrame(
       p.disappearPhase === "shaking" ? (Math.floor(nowMs / 45) % 2 === 0 ? 1 : -1) : 0;
     return {
       ...p.def,
+      baseX: p.def.x,
+      baseY: p.def.y,
       x: p.x + shakeOff,
       y: p.y + (p.bounceAnim > 0 ? 1 : 0),
       w: p.w,
@@ -1302,14 +1336,16 @@ export function renderPlatformerFrame(
     weather
   );
 
-  // 3. Teleports (320x240)
+  // 3. Teleports (320x240 with pixel glow)
   for (const tp of level.teleports) {
     const tx = Math.round((tp.x - cx) * 2);
     const ty = Math.round((tp.y - cy) * 2);
     const pulse = Math.floor(nowMs / 160) % 2 === 0;
+    const tpColor = tp.color ?? "#50B7F9";
+    renderPixelGlow16Bit(ctx, tx + 8, ty + 8, 12, tpColor, 0.24);
     ctx.fillStyle = vp.platOutline;
     ctx.fillRect(tx - 1, ty - 1, 18, 18);
-    ctx.fillStyle = tp.color ?? "#50B7F9";
+    ctx.fillStyle = tpColor;
     ctx.fillRect(tx, ty, 16, 16);
     ctx.fillStyle = pulse ? "#FFFFFF" : vp.skyMid;
     ctx.fillRect(tx + 4, ty + 4, 8, 8);
@@ -1355,16 +1391,19 @@ export function renderPlatformerFrame(
 
   const bob2 = Math.round(Math.sin(nowMs / 190) * 2);
 
-  // 6. Keys (16x16 with subtle glow)
+  // 6. Keys (16x16 with pixel glow)
   const keys = level.keys ?? [];
   for (let i = 0; i < keys.length; i += 1) {
     if (state.keysGot[i]) continue;
     const k = keys[i];
+    const kx = (k.x - 4 - cx) * 2;
+    const ky = (k.y - 4 - cy) * 2 + bob2;
+    renderPixelGlow16Bit(ctx, kx + 8, ky + 8, 10, "#F2C94C", 0.22);
     drawPixelSprite16Bit(
       ctx,
       ITEM_MATRICES.key,
-      (k.x - 4 - cx) * 2,
-      (k.y - 4 - cy) * 2 + bob2,
+      kx,
+      ky,
       {
         primary: "#F2C94C",
         primaryLight: "#FFF7C2",
@@ -1431,8 +1470,14 @@ export function renderPlatformerFrame(
     (state.totalKeys > 0 && state.keysCollected < state.totalKeys) ||
     Boolean(state.boss && state.boss.alive);
   if (!goalLocked) {
-    ctx.fillStyle = "rgba(255,255,255,0.18)";
-    ctx.fillRect((level.goal.x - cx) * 2 - 2, (level.goal.y - cy) * 2 - 2, 20, 20);
+    renderPixelGlow16Bit(
+      ctx,
+      (level.goal.x - cx) * 2 + 8,
+      (level.goal.y - cy) * 2 + 8,
+      14,
+      vp.accentLight,
+      0.26
+    );
   }
   drawPixelSprite16Bit(
     ctx,
@@ -1465,7 +1510,7 @@ export function renderPlatformerFrame(
 
   const walkFrame: 0 | 1 = Math.floor(nowMs / 160) % 2 === 0 ? 0 : 1;
 
-  // 10. Enemies (16x16 with contact shadow & walk frame)
+  // 10. Enemies (12x12 at scale 2 = 24x24, aligned to 16x16 hitbox feet)
   for (let i = 0; i < state.enemies.length; i += 1) {
     const en = state.enemies[i];
     if (!en.alive) continue;
@@ -1474,9 +1519,9 @@ export function renderPlatformerFrame(
     const ex = (en.x - cx) * 2;
     const ey = (en.y - cy) * 2;
     if (edef.behavior !== "flyer") {
-      renderContactShadow16Bit(ctx, ex + 8, ey + 16, 12);
+      renderContactShadow16Bit(ctx, ex + 8, ey + 16, 16);
     }
-    drawPixelSprite16Bit(ctx, em, ex, ey, {
+    drawPixelSprite16Bit(ctx, em, ex - 4, ey - 8, {
       primary: vp.hazard,
       primaryLight: vp.hazardLight,
       primaryDark: vp.hazardDark,
@@ -1487,20 +1532,20 @@ export function renderPlatformerFrame(
     });
   }
 
-  // 11. Mini-boss (32x32 scaled with crown & contact shadow)
+  // 11. Mini-boss (12x12 at scale 3 = 36x36 with crown & contact shadow)
   if (state.boss && state.boss.alive && level.boss) {
     const b = state.boss;
     const bm = ENEMY_MATRICES[level.boss.sprite] ?? ENEMY_MATRICES.dragon;
     const bx = Math.round((b.x - cx) * 2);
     const by = Math.round((b.y - cy) * 2);
-    renderContactShadow16Bit(ctx, bx + 16, by + 32, 26);
-    drawPixelSprite16Bit(ctx, bm, bx, by, {
+    renderContactShadow16Bit(ctx, bx + 16, by + 32, 30);
+    drawPixelSprite16Bit(ctx, bm, bx - 2, by - 4, {
       primary: vp.hazard,
       primaryLight: vp.hazardLight,
       primaryDark: vp.hazardDark,
       accent: vp.accent,
       flipX: b.dir < 0,
-      scale: 4,
+      scale: 3,
       walkFrame,
       flashWhite: b.hitFlashT > 0,
       crown: true,
@@ -1528,34 +1573,41 @@ export function renderPlatformerFrame(
     });
   }
 
-  // 13. Hero (16x16 with contact shadow, walk cycle, airborne pose, squash & stretch)
+  // 13. Hero (12x12 at scale 2 = 24x24, afterimage ghost trail, contact shadow, idle breath, walk cycle)
+  const hm = HERO_MATRICES[hero.sprite] ?? HERO_MATRICES.cat;
+  for (const tr of state.trails) {
+    drawPixelSprite16Bit(ctx, hm, (tr.x - cx) * 2 - 4, (tr.y - cy) * 2 - 8, {
+      primary: vp.accentLight,
+      primaryLight: vp.accentLight,
+      primaryDark: vp.accent,
+      accent: "#FFFFFF",
+      outline: vp.accentDark,
+      flipX: tr.dir < 0,
+      scale: 2,
+      alpha: (tr.life / tr.maxLife) * 0.42,
+    });
+  }
   if (state.hurtFlashT <= 0 || Math.floor(nowMs / 70) % 2 === 0) {
-    const hm = HERO_MATRICES[hero.sprite] ?? HERO_MATRICES.cat;
     const hx = (state.px - cx) * 2;
     const hy = (state.py - cy) * 2;
     if (state.grounded) {
-      renderContactShadow16Bit(ctx, hx + 8, hy + 16, 12);
-    }
-    if (state.dashT > 0) {
-      ctx.fillStyle = "rgba(255,255,255,0.45)";
-      ctx.fillRect(
-        Math.round(hx - state.dir * 10),
-        Math.round(hy + 2),
-        12,
-        12
-      );
+      renderContactShadow16Bit(ctx, hx + 8, hy + 16, 16);
     }
     if (state.shieldActive) {
       ctx.strokeStyle = "#50B7F9";
       ctx.lineWidth = 1;
-      ctx.strokeRect(Math.round(hx) - 3, Math.round(hy) - 3, 22, 22);
+      ctx.strokeRect(Math.round(hx - 6), Math.round(hy - 10), 28, 28);
     }
     const heroWalkFrame: 0 | 1 =
       state.grounded && Math.abs(state.vx) > 6 && Math.floor(state.animTime) % 2 === 1
         ? 1
         : 0;
     const airborne = state.grounded ? "none" : state.vy < 0 ? "jump" : "fall";
-    drawPixelSprite16Bit(ctx, hm, hx, hy, {
+    const idleOffsetY =
+      state.grounded && Math.abs(state.vx) <= 6 && Math.floor(nowMs / 420) % 2 === 1
+        ? 1
+        : 0;
+    drawPixelSprite16Bit(ctx, hm, hx - 4, hy - 8, {
       primary: vp.heroPrimary,
       primaryLight: vp.heroLight,
       primaryDark: vp.heroDark,
@@ -1564,12 +1616,13 @@ export function renderPlatformerFrame(
       scale: 2,
       walkFrame: heroWalkFrame,
       airborne,
+      idleOffsetY,
       squashX: state.squashX,
       squashY: state.squashY,
     });
   }
 
-  // 14. Dust puffs & Sparks
+  // 14. Dust puffs, Sparks & subtle foreground parallax
   for (const d of state.dusts) {
     ctx.fillStyle = d.color;
     ctx.fillRect(Math.round((d.x - cx) * 2), Math.round((d.y - cy) * 2), d.size, d.size);
@@ -1578,6 +1631,8 @@ export function renderPlatformerFrame(
     ctx.fillStyle = sp.color;
     ctx.fillRect(Math.round((sp.x - cx) * 2), Math.round((sp.y - cy) * 2), 3, 3);
   }
+
+  renderForeground16Bit(ctx, vs, vp, cx);
 
   if (s >= 2 && typeof ctx.restore === "function") {
     ctx.restore();

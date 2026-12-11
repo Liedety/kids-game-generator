@@ -20,6 +20,40 @@ import {
 export const RENDER_W = 320;
 export const RENDER_H = 240;
 
+/**
+ * Stepped 16-bit pixel glow (no blur/gradient AI-slop), reusable across genres.
+ */
+export function renderPixelGlow16Bit(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  radius: number,
+  color: string,
+  alpha = 0.22
+): void {
+  const r1 = Math.max(4, Math.round(radius));
+  const r2 = Math.max(3, Math.round(radius * 0.65));
+  const r3 = Math.max(2, Math.round(radius * 0.35));
+  const cx = Math.round(x);
+  const cy = Math.round(y);
+  const prevAlpha = typeof ctx.globalAlpha === "number" ? ctx.globalAlpha : 1;
+
+  ctx.fillStyle = color;
+
+  ctx.globalAlpha = prevAlpha * alpha * 0.45;
+  ctx.fillRect(cx - r1, cy - r1 + 2, r1 * 2, r1 * 2 - 4);
+  ctx.fillRect(cx - r1 + 2, cy - r1, r1 * 2 - 4, r1 * 2);
+
+  ctx.globalAlpha = prevAlpha * alpha * 0.7;
+  ctx.fillRect(cx - r2, cy - r2 + 1, r2 * 2, r2 * 2 - 2);
+  ctx.fillRect(cx - r2 + 1, cy - r2, r2 * 2 - 2, r2 * 2);
+
+  ctx.globalAlpha = prevAlpha * alpha;
+  ctx.fillRect(cx - r3, cy - r3, r3 * 2, r3 * 2);
+
+  ctx.globalAlpha = prevAlpha;
+}
+
 export interface HudRenderState {
   score: number;
   levelIndex: number;
@@ -402,6 +436,17 @@ export function renderSkyAndParallax16Bit(
       ctx.fillRect(sx, sy, 8, 6);
     }
   }
+
+  // 4. Atmospheric depth haze separating parallax from gameplay layer
+  const darkBackdrop =
+    backdrop === "space" ||
+    backdrop === "cave" ||
+    backdrop === "sky_night" ||
+    backdrop === "indoor_wall";
+  ctx.fillStyle = darkBackdrop ? "rgba(12, 18, 28, 0.16)" : "rgba(246, 250, 255, 0.12)";
+  ctx.fillRect(0, 128, RENDER_W, 36);
+  ctx.fillStyle = darkBackdrop ? "rgba(12, 18, 28, 0.22)" : "rgba(246, 250, 255, 0.16)";
+  ctx.fillRect(0, 164, RENDER_W, RENDER_H - 164);
 }
 
 export function renderWeather16Bit(
@@ -518,6 +563,7 @@ function renderPlatformDecor16Bit(
   } else if (propStyle === "lamps") {
     // Cozy lamp post near left edge
     const lx = px + 10;
+    renderPixelGlow16Bit(ctx, lx + 2, py - 10, 10, "#FFE58F", 0.22);
     ctx.fillStyle = vp.platOutline;
     ctx.fillRect(lx - 1, py - 12, 6, 12);
     ctx.fillStyle = "#4E5A68";
@@ -530,13 +576,14 @@ function renderPlatformDecor16Bit(
     // Stone torch sconce near left edge on wide ground (skip when raining)
     if (pw >= 112 && weather !== "rain" && seed % 2 === 0) {
       const tx = px + 10;
+      const flicker = Math.floor(t * 8 + seed) % 2 === 0;
+      renderPixelGlow16Bit(ctx, tx + 2, py - 9, flicker ? 11 : 9, "#F2C94C", 0.24);
       ctx.fillStyle = vp.platOutline;
       ctx.fillRect(tx - 1, py - 10, 6, 10);
       ctx.fillStyle = "#5A6470";
       ctx.fillRect(tx, py - 6, 4, 6);
       ctx.fillStyle = "#3E4650";
       ctx.fillRect(tx + 1, py - 5, 2, 5);
-      const flicker = Math.floor(t * 8 + seed) % 2 === 0;
       ctx.fillStyle = "#F2C94C";
       ctx.fillRect(tx - 1, py - 10, 6, 4);
       ctx.fillStyle = flicker ? "#FFF5C8" : "#E89B38";
@@ -546,6 +593,9 @@ function renderPlatformDecor16Bit(
     // Compact lab terminal / blinking beacon near left edge
     const mx = px + 10;
     const on = Math.floor(t * 2 + seed) % 2 === 0;
+    if (on) {
+      renderPixelGlow16Bit(ctx, mx + 4, py - 5, 9, "#50E3C2", 0.2);
+    }
     ctx.fillStyle = vp.platOutline;
     ctx.fillRect(mx - 1, py - 9, 10, 9);
     ctx.fillStyle = "#2E3A46";
@@ -554,6 +604,7 @@ function renderPlatformDecor16Bit(
     ctx.fillRect(mx + 1, py - 7, 6, 4);
   } else if (propStyle === "crystals") {
     const cxPos = px + 10;
+    renderPixelGlow16Bit(ctx, cxPos + 3, py - 4, 8, vp.decorPrimary, 0.2);
     ctx.fillStyle = vp.platOutline;
     ctx.fillRect(cxPos - 1, py - 8, 8, 8);
     ctx.fillStyle = vp.decorPrimary;
@@ -589,6 +640,9 @@ function renderHazard16Bit(
   ctx.fillRect(px, py + 2, pw, ph - 2);
 
   if (hazardStyle === "lava") {
+    for (let gx = px + 12; gx < px + pw - 8; gx += 28) {
+      renderPixelGlow16Bit(ctx, gx, py + 2, 10, "#FF8C3B", 0.22);
+    }
     ctx.fillStyle = "#7D2318";
     ctx.fillRect(px + 1, py + 4, pw - 2, ph - 5);
     ctx.fillStyle = "#E85A24";
@@ -602,6 +656,9 @@ function renderHazard16Bit(
   }
 
   if (hazardStyle === "electric") {
+    for (let gx = px + 12; gx < px + pw - 8; gx += 28) {
+      renderPixelGlow16Bit(ctx, gx, py + 1, 9, "#4DEEEA", 0.22);
+    }
     ctx.fillStyle = "#2A333D";
     ctx.fillRect(px + 1, py + ph - 5, pw - 2, 4);
     const phase = Math.floor(t * 10) % 2;
@@ -616,6 +673,9 @@ function renderHazard16Bit(
   }
 
   if (hazardStyle === "acid") {
+    for (let gx = px + 12; gx < px + pw - 8; gx += 28) {
+      renderPixelGlow16Bit(ctx, gx, py + 2, 9, "#5CE65C", 0.2);
+    }
     ctx.fillStyle = "#1E4D2B";
     ctx.fillRect(px + 1, py + 4, pw - 2, ph - 5);
     ctx.fillStyle = "#5CE65C";
@@ -761,9 +821,65 @@ function renderTileBody16Bit(
   }
 }
 
+function renderFloatingUnderside16Bit(
+  ctx: CanvasRenderingContext2D,
+  px: number,
+  py: number,
+  pw: number,
+  ph: number,
+  tileStyle: TileStyleType,
+  vp: VisualPalette
+): void {
+  const bottomY = py + ph;
+  if (tileStyle === "grass") {
+    for (let ux = px + 6; ux < px + pw - 8; ux += 14) {
+      ctx.fillStyle = vp.platOutline;
+      ctx.fillRect(ux, bottomY, 4, 3);
+      ctx.fillStyle = vp.platBodyDark;
+      ctx.fillRect(ux + 1, bottomY, 2, 2);
+    }
+  } else if (tileStyle === "wood_desk") {
+    ctx.fillStyle = vp.platOutline;
+    ctx.fillRect(px + 6, bottomY, 4, 4);
+    ctx.fillRect(px + pw - 10, bottomY, 4, 4);
+    ctx.fillStyle = vp.platBodyDark;
+    ctx.fillRect(px + 7, bottomY, 2, 3);
+    ctx.fillRect(px + pw - 9, bottomY, 2, 3);
+  } else if (tileStyle === "metal") {
+    ctx.fillStyle = "#3E4A56";
+    ctx.fillRect(px + 8, bottomY, 6, 3);
+    ctx.fillRect(px + pw - 14, bottomY, 6, 3);
+    ctx.fillStyle = vp.accent;
+    ctx.fillRect(px + 10, bottomY + 1, 2, 2);
+    ctx.fillRect(px + pw - 12, bottomY + 1, 2, 2);
+  } else if (tileStyle === "ice") {
+    for (let ix = px + 6; ix < px + pw - 6; ix += 12) {
+      ctx.fillStyle = "#7AD1EA";
+      ctx.fillRect(ix, bottomY, 4, 3);
+      ctx.fillStyle = "#DCF7FF";
+      ctx.fillRect(ix + 1, bottomY + 2, 2, 2);
+    }
+  } else if (tileStyle === "candy") {
+    for (let cxPos = px + 6; cxPos < px + pw - 6; cxPos += 14) {
+      ctx.fillStyle = "#FFF4F7";
+      ctx.fillRect(cxPos, bottomY, 4, 3);
+    }
+  } else {
+    // stone / brick / sand / dark_rock stepped corbel
+    if (pw >= 24) {
+      ctx.fillStyle = vp.platOutline;
+      ctx.fillRect(px + 4, bottomY, pw - 8, 2);
+      ctx.fillStyle = vp.platBodyDark;
+      ctx.fillRect(px + 5, bottomY, pw - 10, 1);
+    }
+  }
+}
+
 export function renderPlatformsAndDecor16Bit(
   ctx: CanvasRenderingContext2D,
-  platforms: Array<PlatformTile & { visible: boolean; blinkT: number }>,
+  platforms: Array<
+    PlatformTile & { visible: boolean; blinkT: number; baseX?: number; baseY?: number }
+  >,
   switches: SwitchDef[],
   switchesActivated: boolean[],
   vs: ResolvedVisualStyle,
@@ -773,6 +889,41 @@ export function renderPlatformsAndDecor16Bit(
   nowMs: number,
   weather: WeatherType = "none"
 ): void {
+  // 0. Moving-platform dashed tracks behind platforms
+  for (const p of platforms) {
+    if (!p.visible || p.kind !== "moving") continue;
+    const range = (p.moveRange ?? 30) * 2;
+    const bx = Math.round(((p.baseX ?? p.x) - cx) * 2);
+    const by = Math.round(((p.baseY ?? p.y) - cy) * 2);
+    const pw = Math.round(p.w * 2);
+    const ph = Math.max(10, Math.round(p.h * 2));
+    if (p.moveAxis === "y") {
+      const rx = bx + Math.floor(pw / 2) - 1;
+      const startY = Math.round(by - range * 0.25);
+      const endY = Math.round(by + range + Math.floor(ph / 2));
+      ctx.fillStyle = "rgba(18, 24, 32, 0.45)";
+      ctx.fillRect(rx - 1, startY, 4, endY - startY);
+      ctx.fillStyle = "rgba(255, 255, 255, 0.32)";
+      for (let ty = startY + 2; ty < endY - 4; ty += 10) {
+        ctx.fillRect(rx, ty, 2, 5);
+      }
+      ctx.fillRect(rx - 1, startY, 4, 4);
+      ctx.fillRect(rx - 1, endY - 3, 4, 4);
+    } else {
+      const ry = by + Math.floor(ph / 2) - 1;
+      const startX = bx + 4;
+      const endX = bx + range + pw - 4;
+      ctx.fillStyle = "rgba(18, 24, 32, 0.45)";
+      ctx.fillRect(startX, ry - 1, Math.max(4, endX - startX), 4);
+      ctx.fillStyle = "rgba(255, 255, 255, 0.32)";
+      for (let tx = startX + 2; tx < endX - 4; tx += 10) {
+        ctx.fillRect(tx, ry, 5, 2);
+      }
+      ctx.fillRect(startX - 1, ry - 1, 4, 4);
+      ctx.fillRect(endX - 3, ry - 1, 4, 4);
+    }
+  }
+
   // Inactive switch bridges (dotted outline in 320x240)
   for (let i = 0; i < switches.length; i += 1) {
     if (switchesActivated[i]) continue;
@@ -802,9 +953,10 @@ export function renderPlatformsAndDecor16Bit(
       continue;
     }
 
-    // Outer 1px dark outline around platform
+    // Beveled 1px dark outline around platform (skip outer 1x1 corners for volume)
     ctx.fillStyle = vp.platOutline;
-    ctx.fillRect(px - 1, py - 1, pw + 2, ph + 2);
+    ctx.fillRect(px, py - 1, pw, ph + 2);
+    ctx.fillRect(px - 1, py, pw + 2, ph);
 
     if (p.kind === "bounce") {
       ctx.fillStyle = vp.platBodyDark;
@@ -860,6 +1012,10 @@ export function renderPlatformsAndDecor16Bit(
     const isBlinking = p.kind === "disappearing" && p.blinkT > 0;
     renderTileBody16Bit(ctx, px, py, pw, ph, vs.tileStyle, isBlinking, vp);
 
+    if (p.h < 14) {
+      renderFloatingUnderside16Bit(ctx, px, py, pw, ph, vs.tileStyle, vp);
+    }
+
     // Cracks on disappearing platforms
     if (p.kind === "disappearing") {
       ctx.fillStyle = vp.platOutline;
@@ -872,6 +1028,43 @@ export function renderPlatformsAndDecor16Bit(
     // Surface decor (books, lamps, torches, monitors, crystals, candy canes)
     renderPlatformDecor16Bit(ctx, p, px, py, pw, vs.propStyle, weather, vp, nowMs);
   }
+}
+
+/**
+ * Subtle dark foreground parallax silhouettes along the very bottom edge (1.18x speed).
+ */
+export function renderForeground16Bit(
+  ctx: CanvasRenderingContext2D,
+  vs: ResolvedVisualStyle,
+  vp: VisualPalette,
+  cx: number
+): void {
+  const fgShift = Math.floor(cx * 1.18);
+  const prevAlpha = typeof ctx.globalAlpha === "number" ? ctx.globalAlpha : 1;
+  ctx.globalAlpha = prevAlpha * 0.28;
+  ctx.fillStyle = vp.platOutline;
+
+  for (let i = 0; i < 6; i += 1) {
+    const fx = ((i * 86 - fgShift) % 516 + 516) % 516 - 24;
+    if (vs.bgMotif === "trees" || vs.propStyle === "flowers") {
+      // Low grass / bush tufts
+      ctx.fillRect(fx, RENDER_H - 7, 18, 7);
+      ctx.fillRect(fx + 4, RENDER_H - 12, 10, 5);
+    } else if (vs.backdrop === "indoor_wall") {
+      // Subtle floorboard/desk edge corner silhouette
+      ctx.fillRect(fx, RENDER_H - 6, 22, 6);
+    } else if (vs.bgMotif === "lab_monitors" || vs.backdrop === "space") {
+      // Pipe / cable brackets at bottom rim
+      ctx.fillRect(fx, RENDER_H - 8, 16, 8);
+      ctx.fillRect(fx + 5, RENDER_H - 12, 6, 4);
+    } else {
+      // Stone / rock parapet silhouette
+      ctx.fillRect(fx, RENDER_H - 8, 20, 8);
+      ctx.fillRect(fx + 4, RENDER_H - 12, 12, 4);
+    }
+  }
+
+  ctx.globalAlpha = prevAlpha;
 }
 
 export function renderContactShadow16Bit(
