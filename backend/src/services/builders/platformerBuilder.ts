@@ -282,7 +282,7 @@ function buildHorizontalLevel(
 
     if (block === "hazard_moving") {
       const entryW = 46;
-      const pitW = 86;
+      const pitW = 92;
       const exitW = 46;
       const pitX = cursorX + entryW;
       const exitX = pitX + pitW;
@@ -290,19 +290,19 @@ function buildHorizontalLevel(
       platforms.push({ x: cursorX, y: LOW_Y, w: entryW, h: GROUND_H, kind: "solid" });
       platforms.push({ x: pitX + 2, y: 132, w: pitW - 4, h: 12, kind: "hazard" });
       platforms.push({
-        x: pitX + 14,
+        x: pitX + 8,
         y: LOW_Y - 4,
-        w: 32,
+        w: 28,
         h: PLAT_H,
         kind: subgenre === "obby" ? "disappearing" : "moving",
         ...(subgenre === "obby"
           ? {}
-          : { moveAxis: "x" as const, moveRange: 26, moveSpeed: Math.round(24 * spdMult) }),
+          : { moveAxis: "x" as const, moveRange: 20, moveSpeed: Math.round(22 * spdMult) }),
       });
       platforms.push({
-        x: pitX + 54,
+        x: pitX + 62,
         y: LOW_Y - 8,
-        w: 28,
+        w: 24,
         h: PLAT_H,
         kind: "solid",
       });
@@ -313,8 +313,8 @@ function buildHorizontalLevel(
       }
       tryPlacePowerUp(cursorX + 32, LOW_Y - 12);
       coins.push(
-        { x: pitX + 30, y: LOW_Y - 18 },
-        { x: pitX + 68, y: LOW_Y - 20 }
+        { x: pitX + 32, y: LOW_Y - 18 },
+        { x: pitX + 74, y: LOW_Y - 20 }
       );
       cursorX = exitX + exitW + 24;
       continue;

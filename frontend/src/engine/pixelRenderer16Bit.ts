@@ -317,53 +317,52 @@ function renderPlatformDecor16Bit(
   py: number,
   pw: number,
   biome: BiomeType,
+  weather: WeatherType,
   vp: VisualPalette,
   nowMs: number
 ): void {
-  if (p.kind !== "solid" || pw < 28) return;
+  // Only place decor on wide solid ground blocks so narrow/floating ledges remain clean
+  if (p.kind !== "solid" || p.h < 14 || pw < 92) return;
   const seed = Math.abs(Math.round(p.x * 7 + p.y * 13));
   const t = nowMs / 1000;
 
   if (biome === "forest") {
-    // Grass tufts + occasional flower/mushroom
-    for (let offset = 8; offset < pw - 12; offset += 24) {
+    for (let offset = 10; offset < pw - 16; offset += 28) {
       const gx = px + offset;
       ctx.fillStyle = vp.platOutline;
       ctx.fillRect(gx - 1, py - 5, 7, 5);
       ctx.fillStyle = vp.decorPrimary;
       ctx.fillRect(gx, py - 4, 2, 4);
       ctx.fillRect(gx + 3, py - 3, 2, 3);
-      if ((seed + offset) % 48 === 0) {
+      if ((seed + offset) % 56 === 0) {
         ctx.fillStyle = vp.decorAccent;
         ctx.fillRect(gx + 1, py - 6, 3, 2);
       }
     }
   } else if (biome === "castle" || biome === "lava") {
-    // Flickering torch on wider platforms
-    if (pw >= 48 && seed % 2 === 0) {
-      const tx = px + Math.floor(pw / 2) - 2;
+    // Stone torch sconce near left edge on wide ground (skip when raining)
+    if (pw >= 112 && weather !== "rain" && seed % 2 === 0) {
+      const tx = px + 10;
       ctx.fillStyle = vp.platOutline;
       ctx.fillRect(tx - 1, py - 10, 6, 10);
-      ctx.fillStyle = "#5C4033";
+      ctx.fillStyle = "#5A6470";
       ctx.fillRect(tx, py - 6, 4, 6);
+      ctx.fillStyle = "#3E4650";
+      ctx.fillRect(tx + 1, py - 5, 2, 5);
       const flicker = Math.floor(t * 8 + seed) % 2 === 0;
-      ctx.fillStyle = vp.hazard;
+      ctx.fillStyle = "#F2C94C";
       ctx.fillRect(tx - 1, py - 10, 6, 4);
-      ctx.fillStyle = flicker ? "#FFF1A8" : vp.accent;
+      ctx.fillStyle = flicker ? "#FFF5C8" : "#E89B38";
       ctx.fillRect(tx, py - (flicker ? 11 : 10), 4, 3);
     }
   } else if (biome === "snow") {
-    // Small snow mound
-    if (pw >= 40) {
-      const sx = px + 10 + (seed % Math.max(8, pw - 26));
-      ctx.fillStyle = vp.platTopLight;
-      ctx.fillRect(sx, py - 3, 10, 3);
-      ctx.fillRect(sx + 2, py - 5, 6, 2);
-    }
+    const sx = px + 10;
+    ctx.fillStyle = vp.platTopLight;
+    ctx.fillRect(sx, py - 3, 10, 3);
+    ctx.fillRect(sx + 2, py - 5, 6, 2);
   } else if (biome === "desert") {
-    // Mini pixel cactus
-    if (pw >= 44 && seed % 3 !== 0) {
-      const cx = px + 12 + (seed % Math.max(8, pw - 26));
+    if (seed % 3 !== 0) {
+      const cx = px + 10;
       ctx.fillStyle = vp.platOutline;
       ctx.fillRect(cx - 1, py - 10, 6, 10);
       ctx.fillStyle = vp.decorPrimary;
@@ -372,14 +371,12 @@ function renderPlatformDecor16Bit(
       ctx.fillRect(cx + 4, py - 6, 3, 3);
     }
   } else if (biome === "underwater") {
-    // Swaying mini coral/kelp
-    const cx = px + 8 + (seed % Math.max(6, pw - 20));
+    const cx = px + 10;
     const sway = Math.round(Math.sin(t * 2.5 + seed) * 1);
     ctx.fillStyle = vp.decorPrimary;
     ctx.fillRect(cx, py - 6, 3, 6);
     ctx.fillRect(cx + sway, py - 10, 3, 4);
   } else if (biome === "space") {
-    // Blinking tech beacon
     const bx = px + pw - 10;
     const on = Math.floor(t * 2 + seed) % 2 === 0;
     ctx.fillStyle = vp.platOutline;
@@ -398,7 +395,8 @@ export function renderPlatformsAndDecor16Bit(
   vp: VisualPalette,
   cx: number,
   cy: number,
-  nowMs: number
+  nowMs: number,
+  weather: WeatherType = "none"
 ): void {
   // Inactive switch bridges (dotted outline in 320x240)
   for (let i = 0; i < switches.length; i += 1) {
@@ -535,7 +533,7 @@ export function renderPlatformsAndDecor16Bit(
     }
 
     // Surface decor (grass tufts, torches, cacti, snow mounds, beacons)
-    renderPlatformDecor16Bit(ctx, p, px, py, pw, biome, vp, nowMs);
+    renderPlatformDecor16Bit(ctx, p, px, py, pw, biome, weather, vp, nowMs);
   }
 }
 

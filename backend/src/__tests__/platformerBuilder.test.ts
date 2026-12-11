@@ -143,6 +143,22 @@ describe("Platformer Block Builder", () => {
     );
     expect(groundUnderBridge).toBe(false);
 
+    // Moving platform sweep [x, x + w + moveRange] must never overlap adjacent solid platforms
+    const movingPlat = lvl2.platforms.find((p) => p.kind === "moving");
+    expect(movingPlat).toBeDefined();
+    const sweepLeft = movingPlat!.x;
+    const sweepRight = movingPlat!.x + movingPlat!.w + (movingPlat!.moveRange ?? 0);
+    const overlapsSolid = lvl2.platforms.some(
+      (p) =>
+        p !== movingPlat &&
+        p.kind === "solid" &&
+        p.y < movingPlat!.y + movingPlat!.h &&
+        p.y + p.h > movingPlat!.y &&
+        p.x < sweepRight &&
+        p.x + p.w > sweepLeft
+    );
+    expect(overlapsSolid).toBe(false);
+
     // Validator should NOT need to insert emergency stepping stones on cleanly built levels
     expect(validated.levels![0].platforms.length).toBe(built.levels![0].platforms.length);
     expect(validated.levels![1].platforms.length).toBe(built.levels![1].platforms.length);

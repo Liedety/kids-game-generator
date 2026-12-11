@@ -692,13 +692,15 @@ export function stepPlatformer(
     }
 
     const isOneWay = subgenre === "jumper" && p.def.y < level.height - 22;
+    const topSnapTol = p.def.kind === "moving" ? 6 : 4;
+    const xMargin = state.standingPlatIndex === p.index && p.def.kind === "moving" ? 0 : 1;
 
     if (
       state.vy >= 0 &&
-      prevY + PLAYER_SIZE <= p.prevY + 4 &&
+      prevY + PLAYER_SIZE <= p.prevY + topSnapTol &&
       state.py + PLAYER_SIZE >= p.y &&
-      state.px + PLAYER_SIZE - 1 > p.x &&
-      state.px + 1 < p.x + p.w
+      state.px + PLAYER_SIZE - xMargin > p.x &&
+      state.px + xMargin < p.x + p.w
     ) {
       if (p.def.kind === "bounce") {
         state.py = p.y - PLAYER_SIZE;
@@ -1284,7 +1286,8 @@ export function renderPlatformerFrame(
     vp,
     cx,
     cy,
-    nowMs
+    nowMs,
+    weather
   );
 
   // 3. Teleports (320x240)
