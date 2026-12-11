@@ -135,7 +135,7 @@ export function AuthScreen() {
           </div>
           <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
             <TactileButton
-              variant="mint"
+              variant="butter"
               size="sm"
               onClick={() => navigate("/create")}
             >
@@ -174,7 +174,7 @@ export function AuthScreen() {
               aria-label="Игровой никнейм"
             />
             <TactileButton
-              variant="butter"
+              variant="neutral"
               loading={suggestLoading}
               onClick={() => void handleSuggestNickname()}
             >
@@ -218,7 +218,7 @@ export function AuthScreen() {
 
           <TactileButton
             type="submit"
-            variant="coral"
+            variant="butter"
             size="lg"
             fullWidth
             loading={submitLoading}
@@ -271,7 +271,7 @@ export function AuthScreen() {
               />
               <TactileButton
                 type="submit"
-                variant="mint"
+                variant="butter"
                 loading={transferLoading}
               >
                 <KeyRound size={15} />

@@ -134,7 +134,7 @@ export function PlayPage() {
   const isAuthor = user?.id === game.authorId;
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+    <div className="gbc-play-page">
       {/* Clean Top Bar: Back · Title + Author · Like / Share / Edit / Publish */}
       <div
         style={{
@@ -142,10 +142,10 @@ export function PlayPage() {
           alignItems: "center",
           justifyContent: "space-between",
           gap: "8px",
-          flexWrap: "wrap",
+          flexWrap: "nowrap",
         }}
       >
-        <div style={{ display: "flex", alignItems: "center", gap: "8px", minWidth: 0 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: "8px", flex: 1, minWidth: 0 }}>
           <Link to="/games" className="clay-icon-btn" aria-label="Назад к играм">
             <ArrowLeft size={16} />
           </Link>
@@ -164,7 +164,7 @@ export function PlayPage() {
           </div>
         </div>
 
-        <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: "8px", flexShrink: 0 }}>
           {game.status === "published" && (
             <>
               <TactileButton
@@ -173,16 +173,18 @@ export function PlayPage() {
                 loading={liking}
                 onClick={() => void handleToggleLike()}
               >
-                <Heart size={13} fill={game.likedByMe ? "#FFFFFF" : "none"} />
+                <Heart size={14} fill={game.likedByMe ? "#FFFFFF" : "none"} />
                 <span className="gbc-mono">{game.likesCount}</span>
               </TactileButton>
 
               <TactileButton
-                variant="sky"
+                variant="neutral"
                 size="sm"
                 onClick={() => void handleShare()}
+                aria-label="Поделиться"
+                style={{ width: "38px", padding: 0 }}
               >
-                {shareFeedback ? <Check size={13} /> : <Share2 size={13} />}
+                {shareFeedback ? <Check size={14} /> : <Share2 size={14} />}
               </TactileButton>
             </>
           )}
@@ -191,10 +193,10 @@ export function PlayPage() {
             <>
               <Link
                 to={`/editor/${game.id}`}
-                state={{ game }}
+                state={{ game, tab: "edit" }}
                 className="clay-btn clay-btn--neutral clay-btn--sm"
               >
-                <Sliders size={13} />
+                <Sliders size={14} />
                 <span>Править</span>
               </Link>
 
@@ -205,7 +207,7 @@ export function PlayPage() {
                   loading={publishing}
                   onClick={() => void handlePublish()}
                 >
-                  <Globe size={13} />
+                  <Globe size={14} />
                   <span>Выложить</span>
                 </TactileButton>
               )}

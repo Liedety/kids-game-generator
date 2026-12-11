@@ -1,6 +1,26 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Capacitor, registerPlugin, type PluginListenerHandle } from "@capacitor/core";
 import type { ThemeConfig, VoiceParseIdeaResponse } from "@kids-game/shared";
 import { ApiClientError, apiClient } from "../api/client.ts";
+
+interface NativeSpeechPlugin {
+  start(options?: { language?: string }): Promise<{ mode?: string; text?: string }>;
+  stop(): Promise<void>;
+  addListener(
+    eventName: "partial" | "result",
+    listenerFunc: (data: { text?: string }) => void
+  ): Promise<PluginListenerHandle>;
+  addListener(
+    eventName: "error",
+    listenerFunc: (data: { code?: string; message?: string }) => void
+  ): Promise<PluginListenerHandle>;
+  addListener(
+    eventName: "end",
+    listenerFunc: () => void
+  ): Promise<PluginListenerHandle>;
+}
+
+const NativeSpeech = registerPlugin<NativeSpeechPlugin>("NativeSpeech");
 
 const MAX_AUDIO_BYTES = 5 * 1024 * 1024;
 const MAX_RECORDING_MS = 30_000;
@@ -105,9 +125,10 @@ export type VoiceRecorderStatus = "idle" | "recording" | "processing";
 export interface UseVoiceRecorderOptions {
   themes: readonly ThemeConfig[];
   onParsed: (result: VoiceParseIdeaResponse) => void;
+  onPartial?: (text: string) => void;
 }
 
-export function useVoiceRecorder({ themes, onParsed }: UseVoiceRecorderOptions) {
+export function useVoiceRecorder({ themes, onParsed, onPartial }: UseVoiceRecorderOptions) {
   const [status, setStatus] = useState<VoiceRecorderStatus>("idle");
   const [error, setError] = useState<string | null>(null);
   const [modeLabel, setModeLabel] = useState<string | null>(null);
@@ -117,10 +138,25 @@ export function useVoiceRecorder({ themes, onParsed }: UseVoiceRecorderOptions) 
   const chunksRef = useRef<BlobPart[]>([]);
   const timerRef = useRef<number | null>(null);
   const speechRef = useRef<SpeechRecognitionLike | null>(null);
+  const nativeListenersRef = useRef<PluginListenerHandle[]>([]);
   const themesRef = useRef(themes);
   themesRef.current = themes;
   const onParsedRef = useRef(onParsed);
   onParsedRef.current = onParsed;
+  const onPartialRef = useRef(onPartial);
+  onPartialRef.current = onPartial;
+
+  const cleanupNativeListeners = useCallback(async () => {
+    const handles = nativeListenersRef.current;
+    nativeListenersRef.current = [];
+    for (const handle of handles) {
+      try {
+        await handle.remove();
+      } catch {
+        // Ignore listener removal errors
+      }
+    }
+  }, []);
 
   const cleanupMedia = useCallback(() => {
     if (timerRef.current !== null) {
@@ -139,6 +175,7 @@ export function useVoiceRecorder({ themes, onParsed }: UseVoiceRecorderOptions) 
   useEffect(() => {
     return () => {
       cleanupMedia();
+      void cleanupNativeListeners();
       if (speechRef.current) {
         try {
           speechRef.current.stop();
@@ -148,7 +185,7 @@ export function useVoiceRecorder({ themes, onParsed }: UseVoiceRecorderOptions) 
         speechRef.current = null;
       }
     };
-  }, [cleanupMedia]);
+  }, [cleanupMedia, cleanupNativeListeners]);
 
   const startWebSpeech = useCallback((): boolean => {
     if (typeof window === "undefined") return false;
@@ -182,6 +219,10 @@ export function useVoiceRecorder({ themes, onParsed }: UseVoiceRecorderOptions) 
     recognition.onerror = (ev) => {
       if (ev?.error === "not-allowed" || ev?.error === "service-not-allowed") {
         setError("Разреши доступ к микрофону в браузере или напиши идею текстом.");
+      } else if (ev?.error === "audio-capture") {
+        setError("Микрофон недоступен или занят другим приложением.");
+      } else if (ev?.error === "network") {
+        setError("Для распознавания голоса нужен интернет. Попробуй снова или напиши текстом.");
       } else if (ev?.error !== "aborted") {
         setError("Не расслышал фразу. Попробуй снова или напиши текстом.");
       }
@@ -205,6 +246,12 @@ export function useVoiceRecorder({ themes, onParsed }: UseVoiceRecorderOptions) 
   }, []);
 
   const stopRecording = useCallback(() => {
+    if (Capacitor.isNativePlatform()) {
+      void NativeSpeech.stop().catch(() => {
+        // Ignore stop errors
+      });
+      return;
+    }
     if (speechRef.current) {
       try {
         speechRef.current.stop();
@@ -222,6 +269,57 @@ export function useVoiceRecorder({ themes, onParsed }: UseVoiceRecorderOptions) 
   const startRecording = useCallback(async () => {
     if (status !== "idle") return;
     setError(null);
+
+    if (Capacitor.isNativePlatform()) {
+      await cleanupNativeListeners();
+      setModeLabel("Слушаю голос...");
+      setStatus("recording");
+
+      try {
+        const partialHandle = await NativeSpeech.addListener("partial", (data) => {
+          const text = typeof data?.text === "string" ? data.text.trim() : "";
+          if (text) {
+            onPartialRef.current?.(text);
+          }
+        });
+        const resultHandle = await NativeSpeech.addListener("result", (data) => {
+          const text = typeof data?.text === "string" ? data.text.trim() : "";
+          if (text) {
+            onParsedRef.current(parseTranscriptLocally(text, themesRef.current));
+          } else {
+            setError("Не расслышал фразу. Попробуй сказать ещё раз.");
+          }
+        });
+        const errorHandle = await NativeSpeech.addListener("error", (data) => {
+          setError(
+            data?.message || "Не удалось распознать голос. Попробуй снова или напиши текстом."
+          );
+          setStatus("idle");
+          void cleanupNativeListeners();
+        });
+        const endHandle = await NativeSpeech.addListener("end", () => {
+          setStatus("idle");
+          void cleanupNativeListeners();
+        });
+        nativeListenersRef.current = [
+          partialHandle,
+          resultHandle,
+          errorHandle,
+          endHandle,
+        ];
+
+        await NativeSpeech.start({ language: "ru-RU" });
+      } catch (err) {
+        await cleanupNativeListeners();
+        setStatus("idle");
+        const message =
+          err instanceof Error && err.message
+            ? err.message
+            : "Не удалось запустить микрофон. Проверь разрешение и напиши идею текстом.";
+        setError(message);
+      }
+      return;
+    }
 
     // Prefer built-in browser Web Speech API on HTTPS for instant zero-config dictation
     if (startWebSpeech()) {
@@ -298,7 +396,7 @@ export function useVoiceRecorder({ themes, onParsed }: UseVoiceRecorderOptions) 
       cleanupMedia();
       setError("Нет доступа к микрофону. Разреши микрофон или впиши игру текстом.");
     }
-  }, [cleanupMedia, startWebSpeech, status]);
+  }, [cleanupMedia, cleanupNativeListeners, startWebSpeech, status]);
 
   return {
     status,

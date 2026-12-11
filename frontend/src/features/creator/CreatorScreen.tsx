@@ -5,7 +5,7 @@ import {
   useState,
   type FormEvent,
 } from "react";
-import type { VoiceParseIdeaResponse } from "@kids-game/shared";
+import type { HeroSpriteId, VoiceParseIdeaResponse } from "@kids-game/shared";
 import { AlertCircle, ArrowRight, Mic, RefreshCw, Square } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { ApiClientError, apiClient } from "../../api/client.ts";
@@ -15,6 +15,19 @@ import { useVoiceRecorder } from "../../hooks/useVoiceRecorder.ts";
 import { useAuth } from "../auth/AuthContext.tsx";
 
 const PENDING_IDEA_KEY = "kg_pending_creator_idea";
+const AVATAR_STORAGE_KEY = "kg_player_avatar";
+
+function readSelectedHero(): HeroSpriteId {
+  try {
+    const val = window.localStorage.getItem(AVATAR_STORAGE_KEY);
+    if (val === "cat" || val === "robot" || val === "dino" || val === "knight") {
+      return val;
+    }
+  } catch {
+    // Ignore storage errors
+  }
+  return "cat";
+}
 
 export function CreatorScreen() {
   const { user } = useAuth();
@@ -115,6 +128,11 @@ export function CreatorScreen() {
   const voice = useVoiceRecorder({
     themes: [],
     onParsed: handleVoiceParsed,
+    onPartial: (text) => {
+      if (text.trim()) {
+        setIdea(text);
+      }
+    },
   });
 
   useEffect(() => {
@@ -130,10 +148,12 @@ export function CreatorScreen() {
   const isListening = voice.status === "recording";
   const isVoiceBusy = voice.status === "processing";
 
-  // Live animated pixel-art toy screen inside top GBC bezel (zero text clutter)
+  // Variant 1: Wide GBC bezel canvas (160x66) with live jumping hero
   useEffect(() => {
     let rafId = 0;
     let startTs = 0;
+    const heroSprite = readSelectedHero();
+    const heroMatrix = HERO_MATRICES[heroSprite] ?? HERO_MATRICES.cat;
 
     const drawMini = (ts: number) => {
       if (!startTs) startTs = ts;
@@ -144,53 +164,53 @@ export function CreatorScreen() {
       if (ctx) {
         ctx.imageSmoothingEnabled = false;
         ctx.fillStyle = "#15363D";
-        ctx.fillRect(0, 0, 128, 56);
+        ctx.fillRect(0, 0, 160, 66);
 
         // Pixel clouds
         ctx.fillStyle = "rgba(255,255,255,0.22)";
-        const cx1 = Math.floor(118 - ((t * 14) % 140));
-        const cx2 = Math.floor(170 - ((t * 10) % 160));
-        ctx.fillRect(cx1, 8, 18, 4);
-        ctx.fillRect(cx1 + 4, 6, 10, 2);
-        ctx.fillRect(cx2, 15, 16, 4);
+        const cx1 = Math.floor(150 - ((t * 15) % 180));
+        const cx2 = Math.floor(220 - ((t * 11) % 210));
+        ctx.fillRect(cx1, 9, 22, 5);
+        ctx.fillRect(cx1 + 5, 6, 12, 3);
+        ctx.fillRect(cx2, 16, 18, 4);
 
-        // Ground & step ledge
+        // Ground & step platform
         ctx.fillStyle = "#487857";
-        ctx.fillRect(0, 44, 128, 12);
+        ctx.fillRect(0, 52, 160, 14);
         ctx.fillStyle = "rgba(255,255,255,0.18)";
-        ctx.fillRect(0, 44, 128, 1);
+        ctx.fillRect(0, 52, 160, 2);
         ctx.fillStyle = "#B87E40";
-        ctx.fillRect(72, 33, 28, 4);
+        ctx.fillRect(96, 36, 36, 5);
 
-        // Hopping hero speed & height respond to mic/generation state
-        const speed = generating ? 5.5 : isListening ? 4.4 : 2.6;
-        const hopAmp = isListening ? 11 : 8;
+        // Floating collectible star
+        const starY = 23 + Math.round(Math.sin(t * 3.2) * 2);
+        drawPixelSprite(ctx, ITEM_MATRICES.star, 110, starY, "#D9A414", "#FFF4C2", false, 1);
+
+        // Jumping hero sprite
+        const speed = generating ? 5.6 : isListening ? 4.6 : 2.7;
+        const hopAmp = isListening ? 14 : 9;
         const hopY = Math.abs(Math.sin(t * speed)) * hopAmp;
-        const heroX = generating ? 24 + ((t * 48) % 72) : 28 + Math.sin(t * 1.1) * 14;
-        const heroY = 36 - hopY;
+        const heroX = generating ? 24 + ((t * 52) % 104) : 34 + Math.sin(t * 1.15) * 18;
+        const heroY = 44 - hopY;
 
         drawPixelSprite(
           ctx,
-          HERO_MATRICES.cat,
+          heroMatrix,
           heroX,
           heroY,
           "#E5B24C",
           "#D9A414",
-          Math.cos(t * 1.1) < 0 && !generating,
+          Math.cos(t * 1.15) < 0 && !generating,
           1
         );
 
-        // Floating star collectible
-        const starY = 21 + Math.round(Math.sin(t * 3) * 2);
-        drawPixelSprite(ctx, ITEM_MATRICES.star, 82, starY, "#D9A414", "#FFF4C2", false, 1);
-
-        // Minimal progress pixels while generating
+        // Minimal loading bar while generating
         if (generating || isVoiceBusy) {
-          ctx.fillStyle = "rgba(0,0,0,0.55)";
-          ctx.fillRect(24, 48, 80, 4);
-          const fillW = Math.floor(((t * 60) % 76) + 4);
+          ctx.fillStyle = "rgba(0,0,0,0.6)";
+          ctx.fillRect(30, 58, 100, 5);
+          const fillW = Math.floor(((t * 70) % 94) + 4);
           ctx.fillStyle = "#D9A414";
-          ctx.fillRect(25, 49, fillW, 2);
+          ctx.fillRect(31, 59, fillW, 3);
         }
       }
 
@@ -218,38 +238,65 @@ export function CreatorScreen() {
     }
   };
 
+  const ridges = (
+    <div className="gbc-grip-ridges" aria-hidden="true">
+      <span className="gbc-grip-ridge" />
+      <span className="gbc-grip-ridge" />
+      <span className="gbc-grip-ridge" />
+      <span className="gbc-grip-ridge" />
+      <span className="gbc-grip-ridge" />
+    </div>
+  );
+
   return (
     <div className="gbc-creator">
-      {/* Playful Animated Pixel Mini Toy Bezel */}
-      <div className="gbc-mini-toy" aria-hidden="true">
-        <div className="gbc-mini-toy-row">
+      {/* Wide GBC Lens Bezel with Live Jumping Hero & Wordmark */}
+      <div className="gbc-lens" aria-hidden="true">
+        <div className="gbc-lens-row" style={{ alignItems: "center" }}>
           <span className="gbc-power-led" />
-          <canvas
-            ref={miniCanvasRef}
-            width={128}
-            height={56}
-            className="gbc-mini-canvas"
-          />
+          <div style={{ flex: 1 }}>
+            <canvas
+              ref={miniCanvasRef}
+              width={160}
+              height={66}
+              className="gbc-wide-mini-canvas"
+            />
+          </div>
+        </div>
+
+        <div className="gbc-wordmark">
+          <span className="gbc-wordmark-gb">GAME BOY</span>
+          <span className="gbc-wordmark-color">
+            <span style={{ color: "#C93256" }}>C</span>
+            <span style={{ color: "#634894" }}>O</span>
+            <span style={{ color: "#6AA332" }}>L</span>
+            <span style={{ color: "#D9A414" }}>O</span>
+            <span style={{ color: "#1C7C94" }}>R</span>
+          </span>
         </div>
       </div>
 
-      {/* Centered Giant Round Tactile Microphone Button */}
-      <div className="gbc-mic-stage">
-        <div className="gbc-mic-wrap">
-          {isListening && <span className="gbc-mic-ring" />}
-          <button
-            type="button"
-            onClick={handleMicToggle}
-            disabled={generating || isVoiceBusy}
-            aria-label={isListening ? "Остановить запись" : "Нажать и рассказать идею"}
-            className={`big-mic-btn ${isListening ? "is-active" : ""}`}
-          >
-            {isListening ? (
-              <Square size={40} fill="currentColor" />
-            ) : (
-              <Mic size={48} strokeWidth={2.2} />
-            )}
-          </button>
+      {/* Centered Big Round Microphone Flanked by Molded Grip Ridges */}
+      <div className="gbc-mic-deck">
+        <div className="gbc-mic-ridge-row">
+          {ridges}
+          <div className="gbc-mic-wrap">
+            {isListening && <span className="gbc-mic-ring" />}
+            <button
+              type="button"
+              onClick={handleMicToggle}
+              disabled={generating || isVoiceBusy}
+              aria-label={isListening ? "Остановить запись" : "Нажать и рассказать идею"}
+              className={`big-mic-btn ${isListening ? "is-active" : ""}`}
+            >
+              {isListening ? (
+                <Square size={40} fill="currentColor" />
+              ) : (
+                <Mic size={48} strokeWidth={2.2} />
+              )}
+            </button>
+          </div>
+          {ridges}
         </div>
 
         <div className="gbc-wave-row">
@@ -264,7 +311,6 @@ export function CreatorScreen() {
         </div>
       </div>
 
-      {/* Inline Error / Retry Alert Only When Needed */}
       {(error || voice.error) && (
         <div
           className="clay-alert clay-alert--error"
@@ -297,7 +343,7 @@ export function CreatorScreen() {
         </div>
       )}
 
-      {/* Clean Single-Line Text Input + Send Button */}
+      {/* Clean Input Row */}
       <form
         onSubmit={handleSubmit}
         style={{ display: "flex", alignItems: "center", gap: "8px" }}

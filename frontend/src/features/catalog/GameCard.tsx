@@ -7,35 +7,25 @@ export interface GameCardProps {
   item: CatalogItem;
 }
 
+/** Wide horizontal Game Boy cartridge row card (Variant 3). */
 export function GameCard({ item }: GameCardProps) {
   return (
-    <Link to={`/play/${item.id}`} className="gbc-cart-card">
-      <div className="gbc-cart-ribs">
-        <span style={{ fontSize: "9.5px", fontWeight: 800, color: "var(--gbc-muted)" }}>
-          {item.genre}
-        </span>
-        <span className="gbc-mono" style={{ fontSize: "9.5px", fontWeight: 800, color: "var(--gbc-muted)" }}>
-          v{item.version}
-        </span>
+    <Link to={`/play/${item.id}`} className="gbc-wide-card">
+      <div className="gbc-wide-thumb">
+        <CartridgeCover
+          subgenre={item.subgenre}
+          heroSprite={item.heroSprite}
+          palette={item.palette}
+          accentColor={item.accentColor}
+          title={item.title}
+        />
       </div>
 
-      <div className="gbc-cover-wrap">
-        <div className="gbc-cover-frame">
-          <CartridgeCover
-            subgenre={item.subgenre}
-            heroSprite={item.heroSprite}
-            palette={item.palette}
-            accentColor={item.accentColor}
-            title={item.title}
-          />
-        </div>
-      </div>
-
-      <div style={{ padding: "8px 9px 9px", display: "flex", flexDirection: "column", gap: "4px" }}>
+      <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: "4px" }}>
         <div
           style={{
             fontWeight: 900,
-            fontSize: "13px",
+            fontSize: "14.5px",
             lineHeight: 1.2,
             overflow: "hidden",
             textOverflow: "ellipsis",
@@ -49,8 +39,8 @@ export function GameCard({ item }: GameCardProps) {
           style={{
             display: "flex",
             alignItems: "center",
-            justifyContent: "space-between",
-            fontSize: "10.5px",
+            gap: "10px",
+            fontSize: "11.5px",
             fontWeight: 700,
             color: "var(--gbc-muted)",
           }}
@@ -60,24 +50,29 @@ export function GameCard({ item }: GameCardProps) {
               overflow: "hidden",
               textOverflow: "ellipsis",
               whiteSpace: "nowrap",
-              maxWidth: "56%",
             }}
           >
             @{item.authorNickname}
           </span>
 
-          <span className="gbc-mono" style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
-            <span style={{ display: "inline-flex", alignItems: "center", gap: "2px" }}>
-              <Play size={10} />
-              <span>{item.playsCount}</span>
-            </span>
-            <span style={{ display: "inline-flex", alignItems: "center", gap: "2px" }}>
-              <Heart size={10} fill={item.likedByMe ? "currentColor" : "none"} />
-              <span>{item.likesCount}</span>
-            </span>
+          <span
+            className="gbc-mono"
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "3px",
+              flexShrink: 0,
+            }}
+          >
+            <Heart size={11} fill={item.likedByMe ? "currentColor" : "none"} />
+            <span>{item.likesCount}</span>
           </span>
         </div>
       </div>
+
+      <span className="gbc-round-play" aria-hidden="true">
+        <Play size={16} fill="currentColor" />
+      </span>
     </Link>
   );
 }

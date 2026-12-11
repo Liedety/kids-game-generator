@@ -17,7 +17,18 @@ export interface PlatformerStageProps {
   bootKey?: string | number;
 }
 
-/** Teal Pebble Game Boy Color handheld console rendering a crisp 4:3 pixel-art canvas + hardware controls. */
+type ButtonKey = "left" | "right" | "up" | "down" | "a" | "b";
+
+const INITIAL_PRESSED: Record<ButtonKey, boolean> = {
+  left: false,
+  right: false,
+  up: false,
+  down: false,
+  a: false,
+  b: false,
+};
+
+/** Teal Pebble Game Boy Color handheld console (Play Variant 1: full-width bezel + lit pressed controls). */
 export function PlatformerStage({ game, bootKey }: PlatformerStageProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const simRef = useRef<PlatformerSimState>(createPlatformerState(game));
@@ -34,6 +45,11 @@ export function PlatformerStage({ game, bootKey }: PlatformerStageProps) {
   mutedRef.current = muted;
 
   const [booting, setBooting] = useState(true);
+  const [pressed, setPressed] = useState<Record<ButtonKey, boolean>>(INITIAL_PRESSED);
+
+  const setBtnPressed = useCallback((key: ButtonKey, isDown: boolean) => {
+    setPressed((prev) => (prev[key] === isDown ? prev : { ...prev, [key]: isDown }));
+  }, []);
 
   const restartGame = useCallback(() => {
     simRef.current = createPlatformerState(game);
@@ -83,7 +99,7 @@ export function PlatformerStage({ game, bootKey }: PlatformerStageProps) {
     return () => window.cancelAnimationFrame(rafId);
   }, [game]);
 
-  // Keyboard support alongside multi-touch hardware buttons
+  // Keyboard support synced cleanly with live button highlights
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -93,18 +109,22 @@ export function PlatformerStage({ game, bootKey }: PlatformerStageProps) {
 
       if (e.key === "ArrowLeft" || e.key === "a" || e.key === "A") {
         inputRef.current.left = true;
+        setBtnPressed("left", true);
       } else if (e.key === "ArrowRight" || e.key === "d" || e.key === "D") {
         inputRef.current.right = true;
+        setBtnPressed("right", true);
       } else if (e.key === " " || e.key === "ArrowUp" || e.key === "w" || e.key === "W") {
         e.preventDefault();
         if (!e.repeat) {
           inputRef.current.jumpPressed = true;
         }
         inputRef.current.jumpHeld = true;
+        setBtnPressed(e.key === "ArrowUp" || e.key === "w" || e.key === "W" ? "up" : "a", true);
       } else if (e.key === "Shift" || e.key === "z" || e.key === "Z" || e.key === "x" || e.key === "X") {
         if (!e.repeat) {
           inputRef.current.dashPressed = true;
         }
+        setBtnPressed("b", true);
       } else if (e.key === "r" || e.key === "R") {
         restartGame();
       } else if (e.key === "m" || e.key === "M") {
@@ -115,10 +135,15 @@ export function PlatformerStage({ game, bootKey }: PlatformerStageProps) {
     const onKeyUp = (e: KeyboardEvent) => {
       if (e.key === "ArrowLeft" || e.key === "a" || e.key === "A") {
         inputRef.current.left = false;
+        setBtnPressed("left", false);
       } else if (e.key === "ArrowRight" || e.key === "d" || e.key === "D") {
         inputRef.current.right = false;
+        setBtnPressed("right", false);
       } else if (e.key === " " || e.key === "ArrowUp" || e.key === "w" || e.key === "W") {
         inputRef.current.jumpHeld = false;
+        setBtnPressed(e.key === "ArrowUp" || e.key === "w" || e.key === "W" ? "up" : "a", false);
+      } else if (e.key === "Shift" || e.key === "z" || e.key === "Z" || e.key === "x" || e.key === "X") {
+        setBtnPressed("b", false);
       }
     };
 
@@ -126,6 +151,7 @@ export function PlatformerStage({ game, bootKey }: PlatformerStageProps) {
       inputRef.current.left = false;
       inputRef.current.right = false;
       inputRef.current.jumpHeld = false;
+      setPressed(INITIAL_PRESSED);
     };
 
     window.addEventListener("keydown", onKeyDown);
@@ -136,57 +162,51 @@ export function PlatformerStage({ game, bootKey }: PlatformerStageProps) {
       window.removeEventListener("keyup", onKeyUp);
       window.removeEventListener("blur", releaseAll);
     };
-  }, [restartGame]);
+  }, [restartGame, setBtnPressed]);
 
   const speakerDots = Array.from({ length: 20 });
 
   return (
     <section className="gbc-play-unit" aria-label={game.title}>
-      {/* Asymmetric dark GBC screen bezel */}
+      {/* Full-width asymmetric dark GBC lens (no left POWER LED, no duplicate title) */}
       <div className="gbc-lens">
-        <div className="gbc-lens-row">
-          <div className="gbc-power-col">
-            <span className="gbc-power-led" />
-            <span className="gbc-power-label">POWER</span>
-          </div>
-
-          <div className="gbc-lcd-col">
-            <div className="gbc-lcd-meta">
-              <span className="gbc-lcd-title">{game.title}</span>
-              <span className="gbc-lcd-sound">{muted ? "ЗВУК ВЫКЛ" : "ЗВУК ВКЛ"}</span>
-            </div>
-
-            <div
-              className="gbc-lcd-frame"
-              onClick={() => {
-                if (simRef.current.won) restartGame();
-              }}
-            >
-              <canvas
-                ref={canvasRef}
-                width={VIEW_W}
-                height={VIEW_H}
-                className="gbc-pixel-canvas"
-              />
-              {booting && <div className="lcd-boot-shutter" />}
-            </div>
-          </div>
+        <div
+          className="gbc-lcd-frame"
+          onClick={() => {
+            if (simRef.current.won) restartGame();
+          }}
+        >
+          <canvas
+            ref={canvasRef}
+            width={VIEW_W}
+            height={VIEW_H}
+            className="gbc-pixel-canvas"
+          />
+          {booting && <div className="lcd-boot-shutter" />}
         </div>
 
-        <div className="gbc-wordmark">
-          <span className="gbc-wordmark-gb">GAME BOY</span>
-          <span className="gbc-wordmark-color">
-            <span style={{ color: "#C93256" }}>C</span>
-            <span style={{ color: "#634894" }}>O</span>
-            <span style={{ color: "#6AA332" }}>L</span>
-            <span style={{ color: "#D9A414" }}>O</span>
-            <span style={{ color: "#1C7C94" }}>R</span>
+        <div
+          className="gbc-wordmark"
+          style={{ justifyContent: "space-between", padding: "0 4px" }}
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+            <span className="gbc-wordmark-gb">GAME BOY</span>
+            <span className="gbc-wordmark-color">
+              <span style={{ color: "#C93256" }}>C</span>
+              <span style={{ color: "#634894" }}>O</span>
+              <span style={{ color: "#6AA332" }}>L</span>
+              <span style={{ color: "#D9A414" }}>O</span>
+              <span style={{ color: "#1C7C94" }}>R</span>
+            </span>
+          </div>
+          <span style={{ fontSize: "9px", fontWeight: 800, opacity: 0.78 }}>
+            {muted ? "ЗВУК ВЫКЛ" : "ЗВУК ВКЛ"}
           </span>
         </div>
       </div>
 
-      {/* Tactile Teal Pebble control deck */}
-      <div className="gbc-deck">
+      {/* Tactile Teal Pebble control deck with bright pressed feedback */}
+      <div className="gbc-deck" onContextMenu={(e) => e.preventDefault()}>
         <div className="gbc-main-controls">
           {/* Molded Cross D-Pad */}
           <div className="dpad-cross">
@@ -195,43 +215,51 @@ export function PlatformerStage({ game, bootKey }: PlatformerStageProps) {
               <button
                 type="button"
                 aria-label="Влево"
-                className="dpad-hit dpad-hit-left"
+                className={`dpad-hit dpad-hit-left ${pressed.left ? "is-pressed" : ""}`}
                 onPointerDown={(e) => {
                   e.preventDefault();
                   inputRef.current.left = true;
+                  setBtnPressed("left", true);
                 }}
                 onPointerUp={() => {
                   inputRef.current.left = false;
+                  setBtnPressed("left", false);
                 }}
                 onPointerLeave={() => {
                   inputRef.current.left = false;
+                  setBtnPressed("left", false);
                 }}
                 onPointerCancel={() => {
                   inputRef.current.left = false;
+                  setBtnPressed("left", false);
                 }}
               >
-                <ArrowLeft size={14} />
+                <ArrowLeft size={22} strokeWidth={2.8} />
               </button>
               <span className="dpad-spacer" />
               <button
                 type="button"
                 aria-label="Вправо"
-                className="dpad-hit dpad-hit-right"
+                className={`dpad-hit dpad-hit-right ${pressed.right ? "is-pressed" : ""}`}
                 onPointerDown={(e) => {
                   e.preventDefault();
                   inputRef.current.right = true;
+                  setBtnPressed("right", true);
                 }}
                 onPointerUp={() => {
                   inputRef.current.right = false;
+                  setBtnPressed("right", false);
                 }}
                 onPointerLeave={() => {
                   inputRef.current.right = false;
+                  setBtnPressed("right", false);
                 }}
                 onPointerCancel={() => {
                   inputRef.current.right = false;
+                  setBtnPressed("right", false);
                 }}
               >
-                <ArrowRight size={14} />
+                <ArrowRight size={22} strokeWidth={2.8} />
               </button>
             </div>
 
@@ -239,32 +267,43 @@ export function PlatformerStage({ game, bootKey }: PlatformerStageProps) {
               <button
                 type="button"
                 aria-label="Прыжок вверх"
-                className="dpad-hit dpad-hit-up"
+                className={`dpad-hit dpad-hit-up ${pressed.up ? "is-pressed" : ""}`}
                 onPointerDown={(e) => {
                   e.preventDefault();
                   inputRef.current.jumpPressed = true;
                   inputRef.current.jumpHeld = true;
+                  setBtnPressed("up", true);
                 }}
                 onPointerUp={() => {
                   inputRef.current.jumpHeld = false;
+                  setBtnPressed("up", false);
+                }}
+                onPointerLeave={() => {
+                  inputRef.current.jumpHeld = false;
+                  setBtnPressed("up", false);
                 }}
                 onPointerCancel={() => {
                   inputRef.current.jumpHeld = false;
+                  setBtnPressed("up", false);
                 }}
               >
-                <ArrowUp size={14} />
+                <ArrowUp size={20} strokeWidth={2.8} />
               </button>
               <span className="dpad-spacer-v" />
               <button
                 type="button"
                 aria-label="Рывок вниз"
-                className="dpad-hit dpad-hit-down"
+                className={`dpad-hit dpad-hit-down ${pressed.down ? "is-pressed" : ""}`}
                 onPointerDown={(e) => {
                   e.preventDefault();
                   inputRef.current.dashPressed = true;
+                  setBtnPressed("down", true);
                 }}
+                onPointerUp={() => setBtnPressed("down", false)}
+                onPointerLeave={() => setBtnPressed("down", false)}
+                onPointerCancel={() => setBtnPressed("down", false)}
               >
-                <ArrowDown size={14} />
+                <ArrowDown size={20} strokeWidth={2.8} />
               </button>
             </div>
 
@@ -280,12 +319,16 @@ export function PlatformerStage({ game, bootKey }: PlatformerStageProps) {
             <div className="ab-slot ab-slot-b">
               <button
                 type="button"
-                className="gbc-round-btn"
+                className={`gbc-round-btn ${pressed.b ? "is-pressed" : ""}`}
                 aria-label="Рывок B"
                 onPointerDown={(e) => {
                   e.preventDefault();
                   inputRef.current.dashPressed = true;
+                  setBtnPressed("b", true);
                 }}
+                onPointerUp={() => setBtnPressed("b", false)}
+                onPointerLeave={() => setBtnPressed("b", false)}
+                onPointerCancel={() => setBtnPressed("b", false)}
               >
                 B
               </button>
@@ -295,18 +338,25 @@ export function PlatformerStage({ game, bootKey }: PlatformerStageProps) {
             <div className="ab-slot ab-slot-a">
               <button
                 type="button"
-                className="gbc-round-btn"
+                className={`gbc-round-btn ${pressed.a ? "is-pressed" : ""}`}
                 aria-label="Прыжок A"
                 onPointerDown={(e) => {
                   e.preventDefault();
                   inputRef.current.jumpPressed = true;
                   inputRef.current.jumpHeld = true;
+                  setBtnPressed("a", true);
                 }}
                 onPointerUp={() => {
                   inputRef.current.jumpHeld = false;
+                  setBtnPressed("a", false);
+                }}
+                onPointerLeave={() => {
+                  inputRef.current.jumpHeld = false;
+                  setBtnPressed("a", false);
                 }}
                 onPointerCancel={() => {
                   inputRef.current.jumpHeld = false;
+                  setBtnPressed("a", false);
                 }}
               >
                 A
@@ -322,22 +372,22 @@ export function PlatformerStage({ game, bootKey }: PlatformerStageProps) {
             <div className="gbc-pill-wrap">
               <button
                 type="button"
-                aria-label="Переключить звук SELECT"
+                aria-label="Переключить звук"
                 className="gbc-pill-btn"
-                style={{ opacity: muted ? 0.6 : 1 }}
+                style={{ opacity: muted ? 0.55 : 1 }}
                 onClick={() => setMuted((prev) => !prev)}
               />
-              <span className="gbc-pill-label">SELECT · ЗВУК</span>
+              <span className="gbc-pill-label">ЗВУК</span>
             </div>
 
             <div className="gbc-pill-wrap">
               <button
                 type="button"
-                aria-label="Начать заново START"
+                aria-label="Начать заново"
                 className="gbc-pill-btn"
                 onClick={restartGame}
               />
-              <span className="gbc-pill-label">START · ЗАНОВО</span>
+              <span className="gbc-pill-label">ЗАНОВО</span>
             </div>
           </div>
 

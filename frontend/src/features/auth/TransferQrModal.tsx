@@ -166,7 +166,7 @@ export function TransferQrModal({ open, onClose }: TransferQrModalProps) {
           </TactileButton>
 
           <TactileButton
-            variant="sky"
+            variant="butter"
             onClick={() => void loadCode()}
             loading={loading}
             style={{ flex: "1 1 130px" }}

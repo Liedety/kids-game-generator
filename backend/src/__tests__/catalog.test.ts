@@ -4,6 +4,7 @@ import {
   ApiErrorResponseSchema,
   AuthSessionResponseSchema,
   CatalogResponseSchema,
+  DeleteGameResponseSchema,
   GameResponseSchema,
   LikeToggleResponseSchema,
   MyGamesResponseSchema,
@@ -430,6 +431,89 @@ describe("seed, publish platformer moderation, and catalog API (T4)", () => {
       const pageCatalog = CatalogResponseSchema.parse(pageRes.json());
       expect(pageCatalog.total).toBe(4);
       expect(pageCatalog.items).toHaveLength(2);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("deletes a game on DELETE /api/games/:id only for its author and removes it from catalog and mine", async () => {
+    const app = await buildApp({
+      config: { databasePath: ":memory:" },
+    });
+
+    try {
+      const regA = await app.inject({
+        method: "POST",
+        url: "/api/auth/register-nickname",
+        payload: { nickname: "УдалительАня" },
+      });
+      const playerA = AuthSessionResponseSchema.parse(regA.json());
+
+      const regB = await app.inject({
+        method: "POST",
+        url: "/api/auth/register-nickname",
+        payload: { nickname: "ЧужойИгрок" },
+      });
+      const playerB = AuthSessionResponseSchema.parse(regB.json());
+
+      const pubId = insertDraftGame(
+        app,
+        playerA.user.id,
+        structuredClone(SAMPLE_GAMES[0]),
+        {
+          id: "delete-target-1",
+          status: "published",
+          publishedAt: "2026-12-10T20:00:00.000Z",
+        }
+      );
+
+      const unauthDel = await app.inject({
+        method: "DELETE",
+        url: `/api/games/${pubId}`,
+      });
+      expect(unauthDel.statusCode).toBe(401);
+
+      const otherDel = await app.inject({
+        method: "DELETE",
+        url: `/api/games/${pubId}`,
+        headers: { authorization: `Bearer ${playerB.token}` },
+      });
+      expect(otherDel.statusCode).toBe(403);
+
+      const okDel = await app.inject({
+        method: "DELETE",
+        url: `/api/games/${pubId}`,
+        headers: { authorization: `Bearer ${playerA.token}` },
+      });
+      expect(okDel.statusCode).toBe(200);
+      expect(DeleteGameResponseSchema.parse(okDel.json())).toEqual({
+        deleted: true,
+        id: pubId,
+      });
+
+      const getAfter = await app.inject({
+        method: "GET",
+        url: `/api/games/${pubId}`,
+        headers: { authorization: `Bearer ${playerA.token}` },
+      });
+      expect(getAfter.statusCode).toBe(404);
+
+      const mineAfter = await app.inject({
+        method: "GET",
+        url: "/api/games/mine",
+        headers: { authorization: `Bearer ${playerA.token}` },
+      });
+      expect(MyGamesResponseSchema.parse(mineAfter.json()).games).toEqual([]);
+
+      const catalogAfter = await app.inject({
+        method: "GET",
+        url: "/api/catalog",
+      });
+      expect(
+        CatalogResponseSchema.parse(catalogAfter.json()).items.some(
+          (i) => i.id === pubId
+        )
+      ).toBe(false);
     } finally {
       await app.close();
     }
