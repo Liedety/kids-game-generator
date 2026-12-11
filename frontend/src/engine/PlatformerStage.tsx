@@ -3,6 +3,7 @@ import { getGameLevels, type GameDefinition } from "@kids-game/shared";
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp } from "lucide-react";
 import {
   createPlatformerState,
+  RENDER_SCALE,
   renderPlatformerFrame,
   stepPlatformer,
   VIEW_H,
@@ -180,8 +181,8 @@ export function PlatformerStage({ game, bootKey }: PlatformerStageProps) {
             >
               <canvas
                 ref={canvasRef}
-                width={VIEW_W}
-                height={VIEW_H}
+                width={VIEW_W * RENDER_SCALE}
+                height={VIEW_H * RENDER_SCALE}
                 className="gbc-pixel-canvas"
               />
               {booting && <div className="lcd-boot-shutter" />}

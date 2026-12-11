@@ -24,6 +24,7 @@ import type { RetroSfxKind } from "./retroAudio.ts";
 
 export const VIEW_W = 160;
 export const VIEW_H = 120;
+export const RENDER_SCALE = 4;
 const PLAYER_SIZE = 8;
 const BOSS_SIZE = 16;
 
@@ -1308,6 +1309,18 @@ export function renderPlatformerFrame(
   const cx = Math.round(state.camX);
   const cy = Math.round(state.camY);
 
+  const scaleX =
+    ctx.canvas && ctx.canvas.width >= VIEW_W * 2 ? ctx.canvas.width / VIEW_W : 1;
+  const scaleY =
+    ctx.canvas && ctx.canvas.height >= VIEW_H * 2 ? ctx.canvas.height / VIEW_H : 1;
+  const s = Math.min(scaleX, scaleY);
+
+  if (s !== 1 && typeof ctx.save === "function" && typeof ctx.scale === "function") {
+    ctx.save();
+    ctx.imageSmoothingEnabled = false;
+    ctx.scale(scaleX, scaleY);
+  }
+
   // Sky
   ctx.fillStyle = palette.sky;
   ctx.fillRect(0, 0, VIEW_W, VIEW_H);
@@ -1611,7 +1624,17 @@ export function renderPlatformerFrame(
     ctx.fillRect(Math.round(s.x - cx), Math.round(s.y - cy), 2, 2);
   }
 
-  // Crisp micro HUD
+  if (s !== 1 && typeof ctx.restore === "function") {
+    ctx.restore();
+  }
+
+  const fontStack = "ui-monospace, 'JetBrains Mono', 'SFMono-Regular', Menlo, monospace";
+  const measure = (text: string, fallbackCharW: number): number =>
+    typeof ctx.measureText === "function"
+      ? ctx.measureText(text).width
+      : text.length * fallbackCharW;
+
+  // Crisp native-resolution HUD
   const hudParts: string[] = [`PTS:${state.score}`];
   if (state.totalLevels > 1) {
     hudParts.push(`L${state.levelIndex + 1}/${state.totalLevels}`);
@@ -1620,37 +1643,52 @@ export function renderPlatformerFrame(
     hudParts.push(`K:${state.keysCollected}/${state.totalKeys}`);
   }
   const hudLine = hudParts.join(" ");
-  const hudW = Math.min(VIEW_W - 6, Math.max(54, hudLine.length * 4.5 + 8));
-  ctx.fillStyle = "rgba(0, 0, 0, 0.56)";
-  ctx.fillRect(3, 3, hudW, 11);
+  ctx.font = `700 ${Math.round(6.5 * s)}px ${fontStack}`;
+  const hudW = Math.min(
+    (VIEW_W - 6) * scaleX,
+    Math.max(54 * scaleX, measure(hudLine, 4.5 * s) + 10 * scaleX)
+  );
+  ctx.fillStyle = "rgba(0, 0, 0, 0.62)";
+  ctx.fillRect(3 * scaleX, 3 * scaleY, hudW, 12 * scaleY);
   ctx.fillStyle = "#F7F4E8";
-  ctx.font = "bold 7px monospace";
-  ctx.fillText(hudLine, 6, 11);
+  ctx.textBaseline = "middle";
+  ctx.fillText(hudLine, 7 * scaleX, 9 * scaleY);
 
   // Active power-up micro badges on top-right
-  let badgeX = VIEW_W - 11;
+  let badgeX = VIEW_W * scaleX - 13 * scaleX;
   const drawBadge = (letter: string, bg: string) => {
     ctx.fillStyle = bg;
-    ctx.fillRect(badgeX, 3, 8, 9);
+    ctx.fillRect(badgeX, 3 * scaleY, 10 * scaleX, 11 * scaleY);
     ctx.fillStyle = "#14181C";
-    ctx.font = "bold 6px monospace";
-    ctx.fillText(letter, badgeX + 2, 10);
-    badgeX -= 10;
+    ctx.font = `700 ${Math.round(6.5 * s)}px ${fontStack}`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(letter, badgeX + 5 * scaleX, 8.5 * scaleY);
+    badgeX -= 12 * scaleX;
   };
   if (state.shieldActive) drawBadge("S", "#50B7F9");
   if (state.superJumpT > 0) drawBadge("J", "#6AA332");
   if (state.magnetT > 0) drawBadge("M", "#C9483B");
   if (state.speedT > 0) drawBadge("V", "#F2C94C");
+  ctx.textAlign = "left";
+  ctx.textBaseline = "alphabetic";
 
   // Toast message
   if (state.toastT > 0 && state.toastText && !state.won && state.levelTransitionT <= 0) {
-    ctx.fillStyle = "rgba(0, 0, 0, 0.72)";
-    ctx.fillRect(36, 16, 88, 12);
+    ctx.font = `700 ${Math.round(6.5 * s)}px ${fontStack}`;
+    const toastW = Math.min(
+      (VIEW_W - 12) * scaleX,
+      Math.max(76 * scaleX, measure(state.toastText, 4.5 * s) + 14 * scaleX)
+    );
+    const toastX = (VIEW_W * scaleX - toastW) / 2;
+    ctx.fillStyle = "rgba(0, 0, 0, 0.74)";
+    ctx.fillRect(toastX, 18 * scaleY, toastW, 13 * scaleY);
     ctx.fillStyle = palette.accent;
     ctx.textAlign = "center";
-    ctx.font = "bold 7px monospace";
-    ctx.fillText(state.toastText, VIEW_W / 2, 24);
+    ctx.textBaseline = "middle";
+    ctx.fillText(state.toastText, (VIEW_W * scaleX) / 2, 24.5 * scaleY);
     ctx.textAlign = "left";
+    ctx.textBaseline = "alphabetic";
   }
 
   // Level transition overlay
@@ -1658,42 +1696,42 @@ export function renderPlatformerFrame(
     const nextNum = Math.min(state.totalLevels, state.levelIndex + 2);
     const nextLevel = getActiveLevel(def, state.levelIndex + 1);
     ctx.fillStyle = "rgba(10, 18, 20, 0.86)";
-    ctx.fillRect(14, 28, 132, 62);
+    ctx.fillRect(14 * scaleX, 28 * scaleY, 132 * scaleX, 62 * scaleY);
     ctx.strokeStyle = palette.accent;
-    ctx.lineWidth = 2;
-    ctx.strokeRect(15, 29, 130, 60);
+    ctx.lineWidth = 2 * s;
+    ctx.strokeRect(15 * scaleX, 29 * scaleY, 130 * scaleX, 60 * scaleY);
 
     ctx.textAlign = "center";
     ctx.fillStyle = palette.accent;
-    ctx.font = "bold 9px monospace";
-    ctx.fillText(`УРОВЕНЬ ${nextNum}/${state.totalLevels}`, VIEW_W / 2, 48);
+    ctx.font = `700 ${Math.round(9 * s)}px ${fontStack}`;
+    ctx.fillText(`УРОВЕНЬ ${nextNum}/${state.totalLevels}`, (VIEW_W * scaleX) / 2, 48 * scaleY);
 
     ctx.fillStyle = "#F7F4E8";
-    ctx.font = "bold 7px monospace";
+    ctx.font = `700 ${Math.round(6.5 * s)}px ${fontStack}`;
     if (nextLevel.name) {
-      ctx.fillText(nextLevel.name.slice(0, 20), VIEW_W / 2, 62);
+      ctx.fillText(nextLevel.name.slice(0, 20), (VIEW_W * scaleX) / 2, 62 * scaleY);
     }
-    ctx.fillText(`ОЧКИ: ${state.score}`, VIEW_W / 2, 76);
+    ctx.fillText(`ОЧКИ: ${state.score}`, (VIEW_W * scaleX) / 2, 76 * scaleY);
     ctx.textAlign = "left";
   }
 
   // Win overlay
   if (state.won) {
     ctx.fillStyle = "rgba(10, 18, 20, 0.82)";
-    ctx.fillRect(18, 30, 124, 58);
+    ctx.fillRect(18 * scaleX, 30 * scaleY, 124 * scaleX, 58 * scaleY);
     ctx.strokeStyle = palette.accent;
-    ctx.lineWidth = 2;
-    ctx.strokeRect(19, 31, 122, 56);
+    ctx.lineWidth = 2 * s;
+    ctx.strokeRect(19 * scaleX, 31 * scaleY, 122 * scaleX, 56 * scaleY);
 
     ctx.textAlign = "center";
     ctx.fillStyle = palette.accent;
-    ctx.font = "bold 9px monospace";
-    ctx.fillText("ПОБЕДА!", VIEW_W / 2, 48);
+    ctx.font = `700 ${Math.round(9 * s)}px ${fontStack}`;
+    ctx.fillText("ПОБЕДА!", (VIEW_W * scaleX) / 2, 48 * scaleY);
 
     ctx.fillStyle = "#F7F4E8";
-    ctx.font = "bold 7px monospace";
-    ctx.fillText(`ОЧКИ: ${state.score}`, VIEW_W / 2, 62);
-    ctx.fillText("START — ЕЩЁ РАЗ", VIEW_W / 2, 76);
+    ctx.font = `700 ${Math.round(6.5 * s)}px ${fontStack}`;
+    ctx.fillText(`ОЧКИ: ${state.score}`, (VIEW_W * scaleX) / 2, 62 * scaleY);
+    ctx.fillText("START — ЕЩЁ РАЗ", (VIEW_W * scaleX) / 2, 76 * scaleY);
     ctx.textAlign = "left";
   }
 }

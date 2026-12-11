@@ -7,8 +7,11 @@ import {
 import { describe, expect, it } from "vitest";
 import {
   createPlatformerState,
+  RENDER_SCALE,
   renderPlatformerFrame,
   stepPlatformer,
+  VIEW_H,
+  VIEW_W,
   type PlatformerInput,
 } from "../platformerCore.ts";
 
@@ -432,5 +435,87 @@ describe("Modular 2D Pixel-Art Platformer Engine", () => {
     ).toBe(true);
     expect(textCalls.some((t) => t.includes("УРОВЕНЬ 2/3"))).toBe(true);
     expect(textCalls.some((t) => t.includes("ПОБЕДА!"))).toBe(true);
+  });
+
+  it("scales 160x120 pixel world cleanly and renders HUD, toast, and overlays in native high-res", () => {
+    const scaleCalls: Array<[number, number]> = [];
+    const drawCalls: Array<{ x: number; y: number; w: number; h: number }> = [];
+    const textEntries: Array<{ text: string; font: string; x: number; y: number }> = [];
+    let saveCount = 0;
+    let restoreCount = 0;
+
+    const hiResCtx = {
+      canvas: { width: VIEW_W * RENDER_SCALE, height: VIEW_H * RENDER_SCALE },
+      imageSmoothingEnabled: true,
+      fillStyle: "",
+      strokeStyle: "",
+      lineWidth: 1,
+      font: "",
+      textAlign: "left",
+      textBaseline: "alphabetic",
+      save() {
+        saveCount += 1;
+      },
+      restore() {
+        restoreCount += 1;
+      },
+      scale(sx: number, sy: number) {
+        scaleCalls.push([sx, sy]);
+      },
+      measureText(text: string) {
+        return { width: text.length * 16 };
+      },
+      fillRect(x: number, y: number, w: number, h: number) {
+        drawCalls.push({ x, y, w, h });
+      },
+      strokeRect(x: number, y: number, w: number, h: number) {
+        drawCalls.push({ x, y, w, h });
+      },
+      fillText(text: string, x: number, y: number) {
+        textEntries.push({ text, font: hiResCtx.font, x, y });
+      },
+    } as unknown as CanvasRenderingContext2D;
+
+    const game = SAMPLE_GAMES[0];
+    const stToast = createPlatformerState(game, 0);
+    stToast.score = 390;
+    stToast.shieldActive = true;
+    stToast.toastText = "CHECKPOINT";
+    stToast.toastT = 1.0;
+    renderPlatformerFrame(hiResCtx, stToast, game, 1000);
+
+    const stTransition = createPlatformerState(game, 0);
+    stTransition.levelTransitionT = 1.0;
+    renderPlatformerFrame(hiResCtx, stTransition, game, 1500);
+
+    expect(saveCount).toBe(2);
+    expect(restoreCount).toBe(2);
+    expect(scaleCalls).toEqual([
+      [RENDER_SCALE, RENDER_SCALE],
+      [RENDER_SCALE, RENDER_SCALE],
+    ]);
+    expect(
+      drawCalls.every(
+        (c) =>
+          Number.isFinite(c.x) &&
+          Number.isFinite(c.y) &&
+          Number.isFinite(c.w) &&
+          Number.isFinite(c.h)
+      )
+    ).toBe(true);
+
+    const hudEntry = textEntries.find((e) => e.text.includes("PTS:390"));
+    const toastEntry = textEntries.find((e) => e.text === "CHECKPOINT");
+    const levelEntry = textEntries.find((e) => e.text.includes("УРОВЕНЬ 2/3"));
+    expect(hudEntry).toBeDefined();
+    expect(toastEntry).toBeDefined();
+    expect(levelEntry).toBeDefined();
+
+    for (const entry of [hudEntry!, toastEntry!, levelEntry!]) {
+      const match = entry.font.match(/(\d+)px/);
+      expect(match).not.toBeNull();
+      expect(Number(match![1])).toBeGreaterThanOrEqual(20);
+      expect(Number.isFinite(entry.x) && Number.isFinite(entry.y)).toBe(true);
+    }
   });
 });
