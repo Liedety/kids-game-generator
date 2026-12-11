@@ -132,6 +132,7 @@ export interface PlatformerSimState {
   jumpsLeft: number;
   coyoteT: number;
   jumpBufferT: number;
+  bounceLaunch: boolean;
   dashT: number;
   dashCooldownT: number;
   shootCooldownT: number;
@@ -294,6 +295,7 @@ function buildLevelFields(
     jumpsLeft: hero.maxJumps,
     coyoteT: 0,
     jumpBufferT: 0,
+    bounceLaunch: false,
     dashT: 0,
     dashCooldownT: 0,
     shootCooldownT: 0,
@@ -400,6 +402,7 @@ function respawnPlayer(state: PlatformerSimState, sfxOut: RetroSfxKind[]): void 
   state.py = state.respawnY - 2;
   state.vx = 0;
   state.vy = 0;
+  state.bounceLaunch = false;
   state.dashT = 0;
   state.hurtFlashT = 0.5;
   state.grounded = false;
@@ -617,9 +620,13 @@ export function stepPlatformer(
   }
 
   // 5. Jump trigger (ground / coyote OR double jump)
+  if (state.vy >= 0) {
+    state.bounceLaunch = false;
+  }
   if (state.jumpBufferT > 0) {
     if (state.coyoteT > 0) {
       state.vy = -effectiveJump;
+      state.bounceLaunch = false;
       state.grounded = false;
       state.standingPlatIndex = null;
       state.coyoteT = 0;
@@ -632,6 +639,7 @@ export function stepPlatformer(
       sfxOut.push("jump");
     } else if (state.jumpsLeft > 0) {
       state.vy = -effectiveJump * 0.94;
+      state.bounceLaunch = false;
       state.jumpsLeft -= 1;
       state.jumpBufferT = 0;
       state.squashX = 0.84;
@@ -642,8 +650,8 @@ export function stepPlatformer(
     }
   }
 
-  // Variable jump cut when releasing early
-  if (!input.jumpHeld && state.vy < -effectiveJump * 0.45) {
+  // Variable jump cut when releasing early (only for player-initiated jumps, not bounce pads)
+  if (!state.bounceLaunch && !input.jumpHeld && state.vy < -effectiveJump * 0.45) {
     state.vy *= 0.88;
   }
 
@@ -705,6 +713,7 @@ export function stepPlatformer(
       if (p.def.kind === "bounce") {
         state.py = p.y - PLAYER_SIZE;
         state.vy = -(p.def.bounceForce ?? 220);
+        state.bounceLaunch = true;
         state.jumpsLeft = Math.max(1, hero.maxJumps - 1);
         p.bounceAnim = 0.22;
         addBurst(state, state.px + 4, p.y, palette.accent, 5);
@@ -715,6 +724,7 @@ export function stepPlatformer(
 
       state.py = p.y - PLAYER_SIZE;
       state.vy = 0;
+      state.bounceLaunch = false;
       newGrounded = true;
       newStandingIndex = p.index;
       if (p.def.kind === "ice") newOnIce = true;

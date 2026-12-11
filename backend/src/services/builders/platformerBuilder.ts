@@ -72,8 +72,15 @@ function stepElevation(
 ): number {
   let delta = preferredDelta;
   if (delta === undefined) {
-    const r = rng();
-    delta = r < 0.35 ? -1 : r < 0.7 ? 1 : 0;
+    if (rng() < 0.2) {
+      delta = 0;
+    } else if (currentBandIdx === 0) {
+      delta = 1;
+    } else if (currentBandIdx >= ELEVATION_BANDS.length - 1) {
+      delta = -1;
+    } else {
+      delta = rng() < 0.5 ? -1 : 1;
+    }
   }
   const next = currentBandIdx + delta;
   return Math.max(0, Math.min(ELEVATION_BANDS.length - 1, next));
@@ -298,9 +305,10 @@ function buildHorizontalLevel(
       if (variant === 2) {
         // High-low step gap with smooth descent/ascent
         const leftW = 46;
-        const gapW = 28 + Math.round(rng() * 4);
         const nextBand = stepElevation(bandIdx, rng, bandIdx > 0 ? -1 : 1);
         const nextY = ELEVATION_BANDS[nextBand];
+        const gapW =
+          (nextY < cursorY ? 22 : 26) + Math.round(rng() * 4);
         const rightX = cursorX + leftW + gapW;
         const rightW = 54 + jitterW;
 
@@ -325,20 +333,31 @@ function buildHorizontalLevel(
         continue;
       }
 
-      // Variant 0: classic clean gap
+      // Variant 0: classic clean gap with frequent elevation step
       const leftW = 46 + jitterW;
-      const gapW = 28 + Math.round(rng() * 4);
+      const nextBand = stepElevation(bandIdx, rng);
+      const nextY = ELEVATION_BANDS[nextBand];
+      const gapW =
+        (nextY < cursorY ? 22 : 26) + Math.round(rng() * 4);
       const rightW = 54;
       const rightX = cursorX + leftW + gapW;
       platforms.push({ x: cursorX, y: cursorY, w: leftW, h: GROUND_H, kind: "solid" });
-      platforms.push({ x: rightX, y: cursorY, w: rightW, h: GROUND_H, kind: "solid" });
-      addCoinArc(coins, cursorX + leftW - 4, rightX + 6, cursorY - 10, 18, 3);
+      platforms.push({ x: rightX, y: nextY, w: rightW, h: GROUND_H, kind: "solid" });
+      addCoinArc(
+        coins,
+        cursorX + leftW - 4,
+        rightX + 6,
+        Math.min(cursorY, nextY) - 10,
+        18,
+        3
+      );
       pushEnemy(
         defaultBehavior === "flyer" ? cursorX + leftW + gapW / 2 : rightX + 26,
-        cursorY,
+        Math.min(cursorY, nextY),
         14,
         defaultBehavior === "flyer"
       );
+      bandIdx = nextBand;
       cursorX = rightX + rightW + gapStep;
       continue;
     }
@@ -350,10 +369,10 @@ function buildHorizontalLevel(
       const step3X = cursorX + 94;
       const landX = cursorX + 144;
 
-      const s2Y = ascending ? cursorY - 16 : cursorY + 10;
       const nextBand = ascending ? Math.min(2, bandIdx + 1) : Math.max(0, bandIdx - 1);
       const landY = ELEVATION_BANDS[nextBand];
-      const s3Y = ascending ? Math.max(54, landY - 12) : Math.max(54, cursorY - 8);
+      const s2Y = ascending ? cursorY - 16 : Math.min(114, cursorY + 6);
+      const s3Y = ascending ? Math.max(54, landY - 12) : Math.min(114, landY - 4);
 
       platforms.push({ x: step1X, y: cursorY, w: 40, h: GROUND_H, kind: "solid" });
       platforms.push({ x: step2X, y: s2Y, w: 40, h: PLAT_H, kind: "solid" });
@@ -418,6 +437,8 @@ function buildHorizontalLevel(
         const exitX = cursorX + 102;
         const exitW = 48;
         const arcY = Math.max(54, cursorY - 24);
+        const nextBand = stepElevation(bandIdx, rng);
+        const exitY = ELEVATION_BANDS[nextBand];
 
         platforms.push({ x: cursorX, y: cursorY, w: entryW, h: GROUND_H, kind: "solid" });
         platforms.push({
@@ -428,7 +449,7 @@ function buildHorizontalLevel(
           kind: "conveyor",
           conveyorSpeed: 30,
         });
-        platforms.push({ x: exitX, y: cursorY, w: exitW, h: GROUND_H, kind: "solid" });
+        platforms.push({ x: exitX, y: exitY, w: exitW, h: GROUND_H, kind: "solid" });
 
         if (keys.length < 4) {
           keys.push({ x: arcPlatX + 22, y: arcY - 10 });
@@ -437,6 +458,7 @@ function buildHorizontalLevel(
           { x: arcPlatX + 10, y: arcY - 10 },
           { x: arcPlatX + 34, y: arcY - 10 }
         );
+        bandIdx = nextBand;
         cursorX = exitX + exitW + gapStep;
         continue;
       }
@@ -472,6 +494,8 @@ function buildHorizontalLevel(
       const exitW = 46;
       const pitX = cursorX + entryW;
       const exitX = pitX + pitW;
+      const nextBand = stepElevation(bandIdx, rng);
+      const exitY = ELEVATION_BANDS[nextBand];
 
       platforms.push({ x: cursorX, y: cursorY, w: entryW, h: GROUND_H, kind: "solid" });
       platforms.push({ x: pitX + 2, y: 132, w: pitW - 4, h: 12, kind: "hazard" });
@@ -492,7 +516,7 @@ function buildHorizontalLevel(
         h: PLAT_H,
         kind: "solid",
       });
-      platforms.push({ x: exitX, y: cursorY, w: exitW, h: GROUND_H, kind: "solid" });
+      platforms.push({ x: exitX, y: exitY, w: exitW, h: GROUND_H, kind: "solid" });
 
       if (checkpoints.length < 4) {
         checkpoints.push({ x: cursorX + 18, y: cursorY - 8 });
@@ -505,6 +529,7 @@ function buildHorizontalLevel(
       if (defaultBehavior === "flyer") {
         pushEnemy(pitX + 46, cursorY, 16, true);
       }
+      bandIdx = nextBand;
       cursorX = exitX + exitW + gapStep;
       continue;
     }
@@ -512,12 +537,12 @@ function buildHorizontalLevel(
     if (block === "bounce") {
       const variant = Math.floor(rng() * 2);
       const entryW = 40;
-      const bounceX = cursorX + 44;
-      const highX = cursorX + 82;
-      const landX = cursorX + 136;
-      const nextBand = variant === 1 ? stepElevation(bandIdx, rng, 1) : bandIdx;
+      const bounceX = cursorX + 42;
+      const highX = cursorX + 74;
+      const landX = cursorX + 122;
+      const nextBand = variant === 1 ? stepElevation(bandIdx, rng, 1) : stepElevation(bandIdx, rng);
       const landY = ELEVATION_BANDS[nextBand];
-      const highY = Math.max(46, Math.min(cursorY, landY) - 38);
+      const highY = Math.max(46, cursorY - 34);
 
       const surfaceKind = biomeSurfaceKind(bp.biome, subgenre, rng);
       platforms.push({
@@ -534,15 +559,15 @@ function buildHorizontalLevel(
         w: 28,
         h: 8,
         kind: "bounce",
-        bounceForce: 215,
+        bounceForce: 228,
       });
-      platforms.push({ x: highX, y: highY, w: 46, h: PLAT_H, kind: "solid" });
-      platforms.push({ x: landX, y: landY, w: 46, h: GROUND_H, kind: "solid" });
+      platforms.push({ x: highX, y: highY, w: 44, h: PLAT_H, kind: "solid" });
+      platforms.push({ x: landX, y: landY, w: 48, h: GROUND_H, kind: "solid" });
 
-      addCoinArc(coins, highX + 8, highX + 38, highY - 10, 6, 3);
-      tryPlacePowerUp(highX + 23, highY - 12);
+      addCoinArc(coins, highX + 8, highX + 36, highY - 10, 6, 3);
+      tryPlacePowerUp(highX + 22, highY - 12);
       bandIdx = nextBand;
-      cursorX = landX + 46 + gapStep;
+      cursorX = landX + 48 + gapStep;
       continue;
     }
 

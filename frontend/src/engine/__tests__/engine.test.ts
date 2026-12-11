@@ -594,4 +594,39 @@ describe("Modular 2D Pixel-Art Platformer Engine", () => {
     expect(st.squashY).toBeLessThan(1);
     expect(st.dusts.length).toBeGreaterThan(0);
   });
+
+  it("launches player full height from bounce pad even when jump is not held", () => {
+    const base = structuredClone(SAMPLE_GAMES[0]);
+    const level = {
+      ...base.levels![0],
+      platforms: [
+        { x: 0, y: 114, w: 60, h: 16, kind: "solid" as const },
+        { x: 64, y: 114, w: 28, h: 8, kind: "bounce" as const, bounceForce: 228 },
+      ],
+      enemies: [],
+      coins: [],
+      checkpoints: [],
+      teleports: [],
+    };
+    const game: GameDefinition = {
+      ...base,
+      level,
+      levels: [level],
+    };
+
+    const st = createPlatformerState(game, 0);
+    st.px = 72;
+    st.py = 104;
+    st.vy = 60;
+    st.grounded = false;
+
+    let minPy = st.py;
+    for (let f = 0; f < 30; f += 1) {
+      stepPlatformer(st, game, IDLE_INPUT, 1 / 60);
+      minPy = Math.min(minPy, st.py);
+    }
+
+    // Bounce pad is at y=114; peak must reach at least 40px above the pad (py <= 66)
+    expect(114 - (minPy + 8)).toBeGreaterThanOrEqual(40);
+  });
 });

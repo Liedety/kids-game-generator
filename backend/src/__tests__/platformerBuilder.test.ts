@@ -391,4 +391,43 @@ describe("Platformer Block Builder", () => {
     expect(l2Platforms.some((p) => p.kind === "moving")).toBe(true);
     expect(l2Platforms.some((p) => p.kind === "ice")).toBe(true);
   });
+
+  it("keeps bounce block geometry reachable and creates varied ground relief", () => {
+    for (const seed of [101, 202, 303, 404, 505]) {
+      const bp = makeBaseBlueprint({
+        seed,
+        levels: [
+          {
+            name: "Рельеф",
+            biome: "forest",
+            weather: "clouds",
+            itemSprite: "coin",
+            enemySprite: "slime",
+            goalSprite: "flag",
+            blocks: ["start", "gap", "bounce", "hazard_moving", "gap", "goal"],
+          },
+        ],
+      });
+      const built = buildPlatformerFromBlueprint(bp);
+      const validated = validateAndSanitizePlatformerGame(built);
+      const plats = validated.levels![0].platforms;
+
+      const bouncePad = plats.find((p) => p.kind === "bounce");
+      expect(bouncePad).toBeDefined();
+      const highPlat = plats.find(
+        (p) => p.kind === "solid" && p.h === 7 && p.x > bouncePad!.x && p.y < bouncePad!.y
+      );
+      expect(highPlat).toBeDefined();
+      expect(bouncePad!.y - highPlat!.y).toBeLessThanOrEqual(36);
+
+      const landGround = plats.find(
+        (p) => p.kind === "solid" && p.h >= 16 && p.x > bouncePad!.x
+      );
+      expect(landGround).toBeDefined();
+      expect(landGround!.x - (bouncePad!.x + bouncePad!.w)).toBeLessThanOrEqual(56);
+
+      const groundYs = new Set(plats.filter((p) => p.h >= 16).map((p) => p.y));
+      expect(groundYs.size).toBeGreaterThanOrEqual(2);
+    }
+  });
 });
