@@ -477,8 +477,10 @@ describe("Modular 2D Pixel-Art Platformer Engine", () => {
     } as unknown as CanvasRenderingContext2D;
 
     const game = SAMPLE_GAMES[0];
-    const stToast = createPlatformerState(game, 0);
+    const stToast = createPlatformerState(game, 2);
     stToast.score = 390;
+    stToast.totalKeys = 2;
+    stToast.keysCollected = 1;
     stToast.shieldActive = true;
     stToast.toastText = "CHECKPOINT";
     stToast.toastT = 1.0;
@@ -503,6 +505,13 @@ describe("Modular 2D Pixel-Art Platformer Engine", () => {
           Number.isFinite(c.h)
       )
     ).toBe(true);
+
+    // Top-left HUD (y=12) and bottom-center Boss HP bar (y >= 400) must not overlap
+    const hudBox = drawCalls.find((c) => c.x === 3 * RENDER_SCALE && c.y === 3 * RENDER_SCALE);
+    const bossBarBox = drawCalls.find((c) => c.w === 72 * RENDER_SCALE && c.y >= 100 * RENDER_SCALE);
+    expect(hudBox).toBeDefined();
+    expect(bossBarBox).toBeDefined();
+    expect(bossBarBox!.y).toBeGreaterThan(hudBox!.y + hudBox!.h);
 
     const hudEntry = textEntries.find((e) => e.text.includes("390"));
     const toastEntry = textEntries.find((e) => e.text === "CHECKPOINT");

@@ -585,17 +585,19 @@ export function renderHudAndOverlays16Bit(
   if (state.totalLevels > 1) {
     hudParts.push(`L${state.levelIndex + 1}/${state.totalLevels}`);
   }
-  const hudText = hudParts.join("  ");
-  ctx.font = `700 ${Math.round(6.5 * s)}px ${fontStack}`;
+  const hudText = hudParts.join(" ");
+  ctx.font = `700 ${Math.round(6 * s)}px ${fontStack}`;
   const iconSize = Math.max(1, Math.round(0.85 * s));
   const coinW = 8 * iconSize;
-  const keySectionW = state.totalKeys > 0 ? coinW + 24 * scaleX : 0;
-  const hudTextW = measure(hudText, 4.5 * s);
+  const keyText = state.totalKeys > 0 ? `${state.keysCollected}/${state.totalKeys}` : "";
+  const keyTextW = keyText ? measure(keyText, 4 * s) : 0;
+  const keySectionW = state.totalKeys > 0 ? coinW + keyTextW + 8 * scaleX : 0;
+  const hudTextW = measure(hudText, 4 * s);
   const hudW = Math.min(
-    112 * scaleX,
-    Math.max(46 * scaleX, coinW + hudTextW + keySectionW + 14 * scaleX)
+    102 * scaleX,
+    Math.max(44 * scaleX, coinW + hudTextW + keySectionW + 12 * scaleX)
   );
-  const hudH = 13 * scaleY;
+  const hudH = 12 * scaleY;
   drawFramedBox(3 * scaleX, 3 * scaleY, hudW, hudH, vp.accentDark);
 
   // Coin pixel icon
@@ -603,7 +605,7 @@ export function renderHudAndOverlays16Bit(
     ctx,
     HUD_COIN_MATRIX,
     6 * scaleX,
-    5.5 * scaleY,
+    5 * scaleY,
     vp.accentLight,
     vp.accentDark,
     false,
@@ -613,16 +615,16 @@ export function renderHudAndOverlays16Bit(
   ctx.fillStyle = "#F7F4E8";
   ctx.textAlign = "left";
   ctx.textBaseline = "middle";
-  const textStartX = 6 * scaleX + coinW + 4 * scaleX;
-  ctx.fillText(hudText, textStartX, 9.5 * scaleY);
+  const textStartX = 6 * scaleX + coinW + 3.5 * scaleX;
+  ctx.fillText(hudText, textStartX, 9 * scaleY);
 
   if (state.totalKeys > 0) {
-    const keyIconX = textStartX + hudTextW + 6 * scaleX;
+    const keyIconX = textStartX + hudTextW + 5 * scaleX;
     drawPixelSprite(
       ctx,
       HUD_KEY_MATRIX,
       keyIconX,
-      5.5 * scaleY,
+      5 * scaleY,
       "#F2C94C",
       "#8C6514",
       false,
@@ -630,23 +632,24 @@ export function renderHudAndOverlays16Bit(
     );
     ctx.fillStyle = "#FFF4C2";
     ctx.fillText(
-      `${state.keysCollected}/${state.totalKeys}`,
+      keyText,
       keyIconX + coinW + 2 * scaleX,
-      9.5 * scaleY
+      9 * scaleY
     );
   }
 
-  // 2. Top-center GBA Mini-Boss HP bar when boss is active
+  // 2. Bottom-center GBA Mini-Boss HP bar when boss is active (never overlaps top HUD)
   if (state.boss && state.boss.alive && state.boss.maxHp > 0) {
-    const barBoxW = 58 * scaleX;
+    const barBoxW = 72 * scaleX;
+    const barBoxH = 11 * scaleY;
     const barBoxX = Math.round((160 * scaleX - barBoxW) / 2);
-    const barBoxY = 3 * scaleY;
-    drawFramedBox(barBoxX, barBoxY, barBoxW, 13 * scaleY, "#C9483B");
+    const barBoxY = 106 * scaleY;
+    drawFramedBox(barBoxX, barBoxY, barBoxW, barBoxH, "#C9483B");
     drawPixelSprite(
       ctx,
       HUD_BOSS_MATRIX,
       barBoxX + 3 * scaleX,
-      5.5 * scaleY,
+      barBoxY + 2 * scaleY,
       "#E25A48",
       "#F2C94C",
       false,
@@ -654,7 +657,7 @@ export function renderHudAndOverlays16Bit(
     );
     const innerX = barBoxX + 3 * scaleX + coinW + 3 * scaleX;
     const innerW = barBoxW - (innerX - barBoxX) - 4 * scaleX;
-    const innerY = barBoxY + 4.5 * scaleY;
+    const innerY = barBoxY + 3.5 * scaleY;
     const innerH = 4 * scaleY;
     ctx.fillStyle = "#181C20";
     ctx.fillRect(innerX, innerY, innerW, innerH);
