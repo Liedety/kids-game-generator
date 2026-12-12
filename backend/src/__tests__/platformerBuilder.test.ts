@@ -1099,4 +1099,36 @@ describe("Platformer Block Builder", () => {
     const nearbyCoins = cleaned.levels![0].coins.filter((c) => Math.hypot(c.x - 80, c.y - 100) < 10);
     expect(nearbyCoins.length).toBeLessThanOrEqual(1);
   });
+
+  it("clamps goalCoinsRequired to dedupedCoins.length when overlapping coins are removed (P1-5)", () => {
+    const bp = makeBaseBlueprint({
+      seed: 777,
+      levels: [
+        {
+          name: "Монетный зал",
+          biome: "forest",
+          weather: "clouds",
+          itemSprite: "coin",
+          enemySprite: "slime",
+          goalSprite: "flag",
+          goalCoinsRequired: 20,
+          blocks: ["start", "gap", "goal"],
+        },
+      ],
+    });
+    const built = buildPlatformerFromBlueprint(bp);
+    const overRequired = structuredClone(built);
+    overRequired.levels![0].coins = [
+      { x: 100, y: 112 },
+      { x: 102, y: 112 },
+      { x: 180, y: 112 },
+    ];
+    overRequired.levels![0].goalCoinsRequired = 3;
+
+    const sanitized = validateAndSanitizePlatformerGame(overRequired);
+    const lvl = sanitized.levels![0];
+    expect(lvl.coins.length).toBe(2);
+    expect(lvl.goalCoinsRequired).toBeLessThanOrEqual(lvl.coins.length);
+    expect(lvl.goalCoinsRequired).toBe(2);
+  });
 });

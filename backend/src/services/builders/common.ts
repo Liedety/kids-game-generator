@@ -128,3 +128,21 @@ export function sanitizeRussianLabel(
   }
   return cleaned;
 }
+
+/**
+ * Strips emojis, collapses horizontal whitespace, clamps length to [minLen, maxLen],
+ * and falls back if the remaining string is shorter than `minLen`.
+ */
+export function clampText(
+  raw: string | undefined,
+  minLen: number,
+  maxLen: number,
+  fallback: string
+): string {
+  const cleaned = stripEmojis(raw ?? "")
+    .replace(/[ \t]{2,}/g, " ")
+    .trim()
+    .slice(0, maxLen)
+    .trim();
+  return cleaned.length >= minLen ? cleaned : fallback;
+}

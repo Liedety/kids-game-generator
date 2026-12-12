@@ -147,6 +147,7 @@ export const GenerateGameRequestSchema = z
     hero: z.string().trim().max(60).optional(),
     goal: z.string().trim().max(180).optional(),
     freeIdea: z.string().trim().max(320).optional(),
+    difficulty: DifficultySchema.optional(),
     coverArt: CoverArtIdSchema.optional(),
   })
   .refine(

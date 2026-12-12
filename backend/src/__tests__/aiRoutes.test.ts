@@ -1,3 +1,6 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { SAMPLE_GAMES } from "@kids-game/shared";
 import { buildApp } from "../app.js";
@@ -286,14 +289,14 @@ describe("AI & Voice routes integration", () => {
 
     const mp = makeMultipartAudioPayload("fake-webm-audio-bytes");
 
-    // 401 without auth
+    // 200 even without auth (optionalAuth for pre-login /create fallback)
     const unauth = await app.inject({
       method: "POST",
       url: "/api/voice/parse-idea",
       headers: { "content-type": mp.contentType },
       payload: mp.body,
     });
-    expect(unauth.statusCode).toBe(401);
+    expect(unauth.statusCode).toBe(200);
 
     const token = await registerUser(app, "ГолосГерой55");
 
@@ -747,5 +750,373 @@ describe("AI & Voice routes integration", () => {
       payload: { instruction: "Правка с другого IP" },
     });
     expect(allowedOther.statusCode).toBe(200);
+  });
+
+  it("supports underwater platformer (gravity=225) end-to-end through generate and publish (P0-1)", async () => {
+    const underwaterBp = {
+      mode: "platformer",
+      subgenre: "classic",
+      title: "Подводный исследователь",
+      summary: "Краб ищет жемчужины на коралловом рифе",
+      genre: "Платформер",
+      themeId: "pirates",
+      accentColor: "#38BDF8",
+      controlsHint: "Крестовина — бег, A — прыжок, B — рывок",
+      difficulty: "normal",
+      seed: 4242,
+      palette: {
+        sky: "#0E2D3D",
+        ground: "#1F5263",
+        platform: "#387D8C",
+        accent: "#FB7185",
+        hazard: "#FACC15",
+      },
+      hero: {
+        name: "Крабби",
+        sprite: "cat",
+        color: "#FB7185",
+        speed: 74,
+        jumpForce: 154,
+        gravity: 330,
+        maxJumps: 2,
+        dashEnabled: true,
+        action: "dash",
+      },
+      levels: [
+        {
+          name: "Риф",
+          biome: "underwater",
+          weather: "none",
+          itemSprite: "shell",
+          enemySprite: "crab",
+          goalSprite: "chest",
+          blocks: ["start", "gap", "stairs", "goal"],
+        },
+        {
+          name: "Впадина",
+          biome: "underwater",
+          weather: "none",
+          itemSprite: "coin",
+          enemySprite: "crab",
+          goalSprite: "portal",
+          blocks: ["start", "bridge_chasm", "tiny_islands", "goal"],
+        },
+      ],
+    };
+
+    const llmFetch = vi.fn(async (_url: unknown, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body ?? "{}")) as {
+        messages?: Array<{ content: string }>;
+      };
+      const sys = body.messages?.[0]?.content ?? "";
+      if (sys.includes("Выбери наиболее подходящий жанр")) {
+        return makeOpenAiResponse('{"mode":"platformer"}');
+      }
+      return makeOpenAiResponse(JSON.stringify(underwaterBp));
+    });
+
+    const app = await createTestApp({ llmFetch: llmFetch as typeof fetch });
+    const token = await registerUser(app, "Подводник77");
+
+    const genRes = await app.inject({
+      method: "POST",
+      url: "/api/games/generate",
+      headers: { Authorization: `Bearer ${token}` },
+      payload: { freeIdea: "Подводный краб ищет жемчужины" },
+    });
+    expect(genRes.statusCode).toBe(201);
+    const created = (genRes.json() as { game: { id: string; definition: { hero: { gravity: number } } } }).game;
+    expect(created.definition.hero.gravity).toBe(225);
+
+    const pubRes = await app.inject({
+      method: "POST",
+      url: `/api/games/${created.id}/publish`,
+      headers: { Authorization: `Bearer ${token}` },
+      payload: {},
+    });
+    expect(pubRes.statusCode).toBe(200);
+  });
+
+  it("preserves v1 intact in SQLite when revised definition fails GameDefinitionSchema (P0-1)", async () => {
+    const sample = structuredClone(SAMPLE_GAMES[0]);
+    let reviseCall = false;
+    const llmFetch = vi.fn(async (_url: unknown, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body ?? "{}")) as {
+        messages?: Array<{ content: string }>;
+      };
+      const sys = body.messages?.[0]?.content ?? "";
+      if (sys.includes("редактор")) {
+        reviseCall = true;
+        return makeOpenAiResponse(
+          JSON.stringify({
+            definition: {
+              ...sample,
+              title: "Версия 2 до проверки",
+            },
+            changeSummary: "Обновление версии",
+          })
+        );
+      }
+      return makeOpenAiResponse(JSON.stringify(sample));
+    });
+
+    const app = await createTestApp({ llmFetch: llmFetch as typeof fetch });
+    const token = await registerUser(app, "ХранительВ1");
+
+    const genRes = await app.inject({
+      method: "POST",
+      url: "/api/games/generate",
+      headers: { Authorization: `Bearer ${token}` },
+      payload: { mode: "platformer", themeId: "space", goal: "Собрать звёзды" },
+    });
+    expect(genRes.statusCode).toBe(201);
+    const v1 = (genRes.json() as { game: { id: string; title: string; version: number } }).game;
+
+    const reviserMod = await import("../services/genres/index.js");
+    const spy = vi.spyOn(reviserMod.GENRE_REGISTRY.platformer, "validateDefinition").mockImplementationOnce((def) => ({
+      ...def,
+      hero: { ...def.hero, gravity: 120 },
+    }));
+
+    const revRes = await app.inject({
+      method: "POST",
+      url: `/api/games/${v1.id}/revise`,
+      headers: { Authorization: `Bearer ${token}` },
+      payload: { instruction: "Уменьши гравитацию" },
+    });
+    spy.mockRestore();
+
+    expect(reviseCall).toBe(true);
+    expect(revRes.statusCode).toBe(422);
+    expect((revRes.json() as { error: { code: string } }).error.code).toBe(
+      "INVALID_GAME_DEFINITION"
+    );
+
+    const getRes = await app.inject({
+      method: "GET",
+      url: `/api/games/${v1.id}`,
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    expect(getRes.statusCode).toBe(200);
+    const persisted = (getRes.json() as { game: { version: number; title: string } }).game;
+    expect(persisted.version).toBe(1);
+    expect(persisted.title).toBe(v1.title);
+  });
+
+  it("rejects emojis with 422 MODERATION_REJECTED on generate, revise, and voice/refine-text (P0-3)", async () => {
+    const sample = structuredClone(SAMPLE_GAMES[0]);
+    const llmFetch = vi.fn(async () => makeOpenAiResponse(JSON.stringify(sample)));
+    const app = await createTestApp({ llmFetch: llmFetch as typeof fetch });
+    const token = await registerUser(app, "АнтиЭмодзи");
+
+    const genEmoji = await app.inject({
+      method: "POST",
+      url: "/api/games/generate",
+      headers: { Authorization: `Bearer ${token}` },
+      payload: { freeIdea: "Кот в космосе \u{1F680}" },
+    });
+    expect(genEmoji.statusCode).toBe(422);
+    expect((genEmoji.json() as { error: { code: string } }).error.code).toBe("MODERATION_REJECTED");
+
+    const genOk = await app.inject({
+      method: "POST",
+      url: "/api/games/generate",
+      headers: { Authorization: `Bearer ${token}` },
+      payload: { mode: "platformer", themeId: "space", goal: "Собрать звёзды" },
+    });
+    expect(genOk.statusCode).toBe(201);
+    const gameId = (genOk.json() as { game: { id: string } }).game.id;
+
+    const revEmoji = await app.inject({
+      method: "POST",
+      url: `/api/games/${gameId}/revise`,
+      headers: { Authorization: `Bearer ${token}` },
+      payload: { instruction: "Добавь ракету \u{1F680}" },
+    });
+    expect(revEmoji.statusCode).toBe(422);
+    expect((revEmoji.json() as { error: { code: string } }).error.code).toBe("MODERATION_REJECTED");
+
+    const refineEmoji = await app.inject({
+      method: "POST",
+      url: "/api/voice/refine-text",
+      payload: { transcript: "Кот прыгает \u{1F600}", context: "create" },
+    });
+    expect(refineEmoji.statusCode).toBe(422);
+    expect((refineEmoji.json() as { error: { code: string } }).error.code).toBe("MODERATION_REJECTED");
+  });
+
+  it("enforces IP rate limits on /api/voice/parse-idea and /api/voice/refine-text and passes disableReasoning:true (P0-4, P1-7)", async () => {
+    const seenBodies: Array<Record<string, unknown>> = [];
+    const sttFetch = vi.fn(async () =>
+      new Response(JSON.stringify({ text: "Кот в космосе собирает кристаллы" }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      })
+    );
+    const llmFetch = vi.fn(async (_url: unknown, init?: RequestInit) => {
+      seenBodies.push(JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>);
+      return makeOpenAiResponse(
+        JSON.stringify({
+          themeId: "space",
+          customTheme: null,
+          hero: "Кот",
+          goal: "Собрать кристаллы",
+          refinedText: "Кот в космосе собирает кристаллы",
+        })
+      );
+    });
+
+    const app = await buildApp({
+      config: {
+        databasePath: ":memory:",
+        trustProxy: true,
+        llm: {
+          baseUrl: "https://openrouter.ai/api/v1",
+          apiKey: "test-key",
+          model: "google/gemini-2.5-flash",
+          timeoutMs: 5000,
+          maxRetries: 0,
+        },
+        stt: {
+          baseUrl: "http://mock-stt.local/v1",
+          apiKey: "test-stt",
+          model: "whisper-large-v3-turbo",
+          timeoutMs: 5000,
+        },
+      },
+      llmFetch: llmFetch as typeof fetch,
+      sttFetch: sttFetch as typeof fetch,
+    });
+    appsToClose.push(app);
+
+    const mp = makeMultipartAudioPayload("fake-audio");
+    const ipVoice = "198.51.100.77";
+
+    for (let i = 0; i < 20; i += 1) {
+      const res = await app.inject({
+        method: "POST",
+        url: "/api/voice/parse-idea",
+        headers: { "x-forwarded-for": ipVoice, "content-type": mp.contentType },
+        payload: mp.body,
+      });
+      expect(res.statusCode).toBe(200);
+    }
+
+    const blockedParse = await app.inject({
+      method: "POST",
+      url: "/api/voice/parse-idea",
+      headers: { "x-forwarded-for": ipVoice, "content-type": mp.contentType },
+      payload: mp.body,
+    });
+    expect(blockedParse.statusCode).toBe(429);
+
+    const tokenA = await registerUser(app, "ГолосЛимитА", );
+    const tokenB = await registerUser(app, "ГолосЛимитБ");
+    const ipRefine = "198.51.100.88";
+
+    for (let i = 0; i < 30; i += 1) {
+      const tok = i < 15 ? tokenA : tokenB;
+      const res = await app.inject({
+        method: "POST",
+        url: "/api/voice/refine-text",
+        headers: {
+          Authorization: `Bearer ${tok}`,
+          "x-forwarded-for": ipRefine,
+        },
+        payload: { transcript: "Кот ищет звезды", context: "create" },
+      });
+      expect(res.statusCode).toBe(200);
+    }
+
+    const blockedRefine = await app.inject({
+      method: "POST",
+      url: "/api/voice/refine-text",
+      headers: {
+        Authorization: `Bearer ${tokenB}`,
+        "x-forwarded-for": ipRefine,
+      },
+      payload: { transcript: "Лишний вызов", context: "create" },
+    });
+    expect(blockedRefine.statusCode).toBe(429);
+
+    expect(seenBodies.length).toBeGreaterThan(0);
+    expect(seenBodies[0].reasoning).toEqual({ enabled: false });
+    expect(seenBodies[0].max_tokens).toBe(256);
+    expect(seenBodies[0].temperature).toBe(0.2);
+  });
+
+  it("auto-matches themeId from freeIdea even for newly added config/themes/*.json (P1-3)", async () => {
+    const tmpThemesDir = fs.mkdtempSync(path.join(os.tmpdir(), "themes-dinosaurs-"));
+    fs.writeFileSync(
+      path.join(tmpThemesDir, "dinosaurs.json"),
+      JSON.stringify({
+        id: "dinosaurs",
+        title: "Динозавры",
+        description: "Джунгли, вулканы и древние ящеры.",
+        icon: "Flame",
+        accentColor: "#22C55E",
+        palette: {
+          sky: "#123426",
+          ground: "#3A5A40",
+          platform: "#588157",
+          accent: "#22C55E",
+          hazard: "#EF4444",
+        },
+        suggestedHeroes: [{ name: "Рекс", sprite: "dino", color: "#22C55E" }],
+        suggestedGoals: ["Собрать яйца динозавров"],
+        preferredSprites: {
+          enemies: ["slime"],
+          items: ["gem"],
+          goals: ["portal"],
+        },
+      })
+    );
+
+    const sample = structuredClone(SAMPLE_GAMES[0]);
+    sample.themeId = "custom";
+    let capturedSystemPrompt = "";
+    const llmFetch = vi.fn(async (_url: unknown, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body ?? "{}")) as {
+        messages?: Array<{ content: string }>;
+      };
+      const sys = body.messages?.[0]?.content ?? "";
+      if (sys.includes("ВЫБРАННАЯ ТЕМА")) {
+        capturedSystemPrompt = sys;
+      }
+      return makeOpenAiResponse(JSON.stringify(sample));
+    });
+
+    try {
+      const app = await buildApp({
+        config: {
+          databasePath: ":memory:",
+          themesDir: tmpThemesDir,
+          llm: {
+            baseUrl: "http://localhost:11434/v1",
+            apiKey: "",
+            model: "test-llm",
+            timeoutMs: 5000,
+            maxRetries: 0,
+          },
+        },
+        llmFetch: llmFetch as typeof fetch,
+      });
+      appsToClose.push(app);
+
+      const token = await registerUser(app, "ДиноТест1");
+      const res = await app.inject({
+        method: "POST",
+        url: "/api/games/generate",
+        headers: { Authorization: `Bearer ${token}` },
+        payload: { mode: "platformer", freeIdea: "Игра про динозавров в джунглях" },
+      });
+      expect(res.statusCode).toBe(201);
+      const game = (res.json() as { game: { themeId: string } }).game;
+      expect(game.themeId).toBe("dinosaurs");
+      expect(capturedSystemPrompt).toContain("dinosaurs");
+      expect(capturedSystemPrompt).toContain("#123426");
+    } finally {
+      fs.rmSync(tmpThemesDir, { recursive: true, force: true });
+    }
   });
 });

@@ -8,6 +8,7 @@ import {
   type PuzzleRoomDef,
 } from "@kids-game/shared";
 import {
+  clampText,
   sanitizeRussianLabel,
   sanitizeRussianStoryLine,
 } from "./builders/common.js";
@@ -34,7 +35,12 @@ export function validateAndSanitizePuzzleGame(
   );
   const cleanHero: HeroDef = {
     ...definition.hero,
-    name: sanitizeRussianLabel(definition.hero.name, "Искатель", 32),
+    name: clampText(
+      sanitizeRussianLabel(definition.hero.name, "Искатель", 32),
+      2,
+      40,
+      "Искатель"
+    ),
   };
   if (validCustomHalf) {
     cleanHero.customSpriteHalf = validCustomHalf;
@@ -61,7 +67,7 @@ export function validateAndSanitizePuzzleGame(
       crateStyle: resolvePuzzleCrateStyle(r.biome, r.visualStyle, r.crateStyle),
     };
     const solved = solvePuzzleRoomBfs(candidate);
-    if (solved.solvable && solved.parMoves >= 3) {
+    if (solved.solvable && solved.parMoves >= 3 && solved.parMoves <= 40) {
       usedSignatures.add(`${candidate.width}x${candidate.height}:${candidate.grid.join("|")}`);
       rooms.push({ ...candidate, parMoves: solved.parMoves });
     } else {
@@ -110,13 +116,16 @@ export function validateAndSanitizePuzzleGame(
   const out: GameDefinition = {
     ...definition,
     mode: "puzzle",
-    title: cleanText(definition.title) || "Тайная головоломка",
-    summary: cleanText(definition.summary) || "Увлекательная головоломка с ящиками",
-    genre: cleanText(definition.genre) || "Головоломка",
-    themeId: definition.themeId.trim() || "detectives",
-    controlsHint:
-      cleanText(definition.controlsHint) ||
-      "Крестовина — шаг, A — подсказка, B — отмена",
+    title: clampText(definition.title, 2, 80, "Тайная головоломка"),
+    summary: clampText(definition.summary, 4, 220, "Увлекательная головоломка с ящиками"),
+    genre: clampText(definition.genre, 2, 32, "Головоломка"),
+    themeId: clampText(definition.themeId, 2, 40, "detectives"),
+    controlsHint: clampText(
+      definition.controlsHint,
+      3,
+      160,
+      "Крестовина — шаг, A — подсказка, B — отмена"
+    ),
     hero: cleanHero,
     puzzle: { rooms },
   };

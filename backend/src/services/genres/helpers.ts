@@ -96,29 +96,29 @@ const CREATIVE_PALETTES = [
   },
 ];
 
-const CREATIVE_GEAR_COMBOS = [
+export const CREATIVE_GEAR_COMBOS = [
   "hat='wizard_hat', accessory='cape'",
   "hat='crown', accessory='wings'",
-  "hat='helmet', accessory='shield'",
-  "hat='beanie', accessory='scarf'",
-  "hat='pirate_hat', accessory='sword'",
-  "hat='astro_helmet', accessory='jetpack'",
+  "hat='helmet', accessory='jetpack'",
+  "hat='headphones', accessory='scarf'",
+  "hat='pirate_hat', accessory='cape'",
+  "hat='horns', accessory='wings'",
   "hat='cap', accessory='backpack'",
-  "hat='none', accessory='glasses'",
-];
+  "hat='bow', accessory='glasses'",
+] as const;
 
-const CREATIVE_PLATFORMER_HOOKS = [
+export const CREATIVE_PLATFORMER_HOOKS = [
   "Сделай акцент на стрельбе героя (action='shoot', projectileKind='star' или 'fireball') и 2 разных типа врагов на уровень (enemySprite + secondaryEnemySprite).",
   "Добавь альтернативную цель уровня (goalCoinsRequired: 4..6) на среднем уровне, чтобы игрок собирал сокровища перед флагом.",
   "Используй контрастную экипировку и разные визуальные стили (visualStyle) на каждом уровне, чередуя редких врагов и предметы.",
   "Попробуй динамичный поджанр (obby, jumper или runner), если он подходит по смыслу, либо разнообразь classic разными механиками.",
-];
+] as const;
 
-const CREATIVE_SHOOTER_STYLES = [
+export const CREATIVE_SHOOTER_STYLES = [
   "weaponStyle='rapid' (быстрая скорострельная очередь, projectileKind='laser' или 'star')",
-  "weaponStyle='twin' (парные параллельные выстрелы, projectileKind='arrow' или 'bolt')",
+  "weaponStyle='twin' (парные параллельные выстрелы, projectileKind='star' или 'laser')",
   "weaponStyle='heavy' (мощные тяжёлые снаряды с двойным уроном, projectileKind='fireball' или 'snowball')",
-];
+] as const;
 
 const CREATIVE_PUZZLE_HOOKS = [
   "Начни с простой 10x7 комнаты, затем введи лёд (ice), потом ключ и дверь (key_door), а в финале 12x8 с хрупким полом (cracked).",

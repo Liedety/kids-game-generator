@@ -8,7 +8,7 @@ import {
   type ShooterDef,
   type ShooterWaveDef,
 } from "@kids-game/shared";
-import { sanitizeRussianStoryLine } from "./builders/common.js";
+import { clampText, sanitizeRussianStoryLine } from "./builders/common.js";
 
 function cleanText(raw: string): string {
   return stripEmojis(raw);
@@ -41,7 +41,7 @@ export function validateAndSanitizeShooterGame(
   const validCustomHalf = normalizeCustomSpriteHalf(definition.hero.customSpriteHalf);
   const cleanHero: HeroDef = {
     ...definition.hero,
-    name: cleanText(definition.hero.name) || "Пилот",
+    name: clampText(definition.hero.name, 2, 40, "Пилот"),
     action: "shoot",
   };
   if (validCustomHalf) {
@@ -84,7 +84,7 @@ export function validateAndSanitizeShooterGame(
     waves,
     boss: {
       ...rawShooter.boss,
-      name: cleanText(rawShooter.boss.name) || "Командир",
+      name: clampText(rawShooter.boss.name, 2, 40, "Командир"),
       hp: Math.round(clamp(rawShooter.boss.hp, 6, 20)),
       speed: clamp(rawShooter.boss.speed, 18, 52),
       fireRate: clamp(rawShooter.boss.fireRate, 0.4, 2.0),
@@ -102,13 +102,16 @@ export function validateAndSanitizeShooterGame(
   const out: GameDefinition = {
     ...definition,
     mode: "shooter",
-    title: cleanText(definition.title) || "Космический шутер",
-    summary: cleanText(definition.summary) || "Аркадный волновой шутер",
-    genre: cleanText(definition.genre) || "Шутер",
-    themeId: definition.themeId.trim() || "space",
-    controlsHint:
-      cleanText(definition.controlsHint) ||
-      "Влево/Вправо — манёвр, A — огонь, B — уворот",
+    title: clampText(definition.title, 2, 80, "Космический шутер"),
+    summary: clampText(definition.summary, 4, 220, "Аркадный волновой шутер"),
+    genre: clampText(definition.genre, 2, 32, "Шутер"),
+    themeId: clampText(definition.themeId, 2, 40, "space"),
+    controlsHint: clampText(
+      definition.controlsHint,
+      3,
+      160,
+      "Влево/Вправо — манёвр, A — огонь, B — уворот"
+    ),
     hero: cleanHero,
     shooter: cleanShooter,
   };

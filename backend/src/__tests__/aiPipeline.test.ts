@@ -1,10 +1,22 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   BIOME_TYPES,
+  HERO_ACCESSORY_TYPES,
+  HERO_HAT_TYPES,
   HERO_SPRITES,
+  HeroAccessoryTypeSchema,
+  HeroHatTypeSchema,
   PLATFORM_KINDS,
+  PLATFORMER_SUBGENRES,
   POWERUP_TYPES,
+  PROJECTILE_KINDS,
+  PlatformerBlueprintSchema,
+  ProjectileKindSchema,
   SAMPLE_GAMES,
+  SHOOTER_WEAPON_STYLES,
+  ShooterBlueprintSchema,
+  ShooterWeaponStyleSchema,
+  PuzzleBlueprintSchema,
   WEATHER_TYPES,
   type GameDefinition,
   type ThemeConfig,
@@ -14,6 +26,14 @@ import {
   stripEmojis,
   validateAndSanitizePlatformerGame,
 } from "../services/platformerValidator.js";
+import { validateAndSanitizeShooterGame } from "../services/shooterValidator.js";
+import { validateAndSanitizePuzzleGame } from "../services/puzzleValidator.js";
+import {
+  CREATIVE_GEAR_COMBOS,
+  CREATIVE_PLATFORMER_HOOKS,
+  CREATIVE_SHOOTER_STYLES,
+} from "../services/genres/helpers.js";
+import { buildShooterReviserSystemPrompt } from "../services/genres/shooterGenre.js";
 import {
   buildGameGeneratorSystemPrompt,
   generateGame,
@@ -671,5 +691,281 @@ describe("gameReviser", () => {
     expect(rhythms).toHaveLength(3);
     expect(rhythms.some((r) => r.includes("mystery_boxes"))).toBe(true);
     expect(rhythms.some((r) => r.includes("wind_geyser"))).toBe(true);
+  });
+
+  it("validates all CREATIVE_GEAR_COMBOS, CREATIVE_SHOOTER_STYLES, and CREATIVE_PLATFORMER_HOOKS enums against Zod (P0-5)", () => {
+    for (const combo of CREATIVE_GEAR_COMBOS) {
+      const hatMatch = combo.match(/hat='([^']+)'/);
+      const accMatch = combo.match(/accessory='([^']+)'/);
+      expect(hatMatch, `Missing hat in ${combo}`).toBeTruthy();
+      expect(accMatch, `Missing accessory in ${combo}`).toBeTruthy();
+      expect(HeroHatTypeSchema.safeParse(hatMatch![1]).success, `Invalid hat: ${hatMatch![1]}`).toBe(true);
+      expect(HeroAccessoryTypeSchema.safeParse(accMatch![1]).success, `Invalid accessory: ${accMatch![1]}`).toBe(true);
+      expect(HERO_HAT_TYPES).toContain(hatMatch![1]);
+      expect(HERO_ACCESSORY_TYPES).toContain(accMatch![1]);
+    }
+
+    for (const style of CREATIVE_SHOOTER_STYLES) {
+      const wsMatch = style.match(/weaponStyle='([^']+)'/);
+      expect(wsMatch).toBeTruthy();
+      expect(ShooterWeaponStyleSchema.safeParse(wsMatch![1]).success).toBe(true);
+      expect(SHOOTER_WEAPON_STYLES).toContain(wsMatch![1]);
+      for (const projMatch of style.matchAll(/'([a-z]+)'/g)) {
+        const val = projMatch[1];
+        if (val !== wsMatch![1]) {
+          expect(ProjectileKindSchema.safeParse(val).success, `Invalid projectileKind: ${val}`).toBe(true);
+          expect(PROJECTILE_KINDS).toContain(val);
+        }
+      }
+    }
+
+    expect(CREATIVE_PLATFORMER_HOOKS.length).toBeGreaterThan(0);
+    for (const hook of CREATIVE_PLATFORMER_HOOKS) {
+      for (const projMatch of hook.matchAll(/projectileKind='([^']+)'/g)) {
+        expect(ProjectileKindSchema.safeParse(projMatch[1]).success).toBe(true);
+      }
+      if (hook.includes("obby")) {
+        expect(PLATFORMER_SUBGENRES).toContain("obby");
+      }
+    }
+  });
+
+  it("retries transient 429/503/network errors in LlmClient.chat but never retries timeout, simulated, or 401 (P0-6)", async () => {
+    let attempts = 0;
+    const okAfterRetries = vi.fn(async () => {
+      attempts += 1;
+      if (attempts === 1) return new Response("rate limited", { status: 429 });
+      if (attempts === 2) return new Response("bad gateway", { status: 503 });
+      return makeOpenAiResponse('{"ok": true}');
+    });
+
+    const client = new LlmClient({
+      baseUrl: "https://openrouter.ai/api/v1",
+      apiKey: "secret",
+      maxRetries: 2,
+      retryBaseDelayMs: 0,
+      fetchImpl: okAfterRetries as typeof fetch,
+    });
+    const res = await client.chatJson<{ ok: boolean }>([{ role: "user", content: "hi" }]);
+    expect(res).toEqual({ ok: true });
+    expect(okAfterRetries).toHaveBeenCalledTimes(3);
+
+    let netAttempts = 0;
+    const netRetryMock = vi.fn(async () => {
+      netAttempts += 1;
+      if (netAttempts === 1) throw new TypeError("fetch failed");
+      return makeOpenAiResponse('{"net": true}');
+    });
+    const netClient = new LlmClient({
+      baseUrl: "https://openrouter.ai/api/v1",
+      apiKey: "secret",
+      maxRetries: 2,
+      retryBaseDelayMs: 0,
+      fetchImpl: netRetryMock as typeof fetch,
+    });
+    expect(await netClient.chatJson([{ role: "user", content: "hi" }])).toEqual({ net: true });
+    expect(netRetryMock).toHaveBeenCalledTimes(2);
+
+    const timeoutMock = vi.fn(async () => {
+      const err = new Error("timeout");
+      err.name = "TimeoutError";
+      throw err;
+    });
+    const timeoutClient = new LlmClient({
+      baseUrl: "https://openrouter.ai/api/v1",
+      apiKey: "secret",
+      maxRetries: 2,
+      retryBaseDelayMs: 0,
+      fetchImpl: timeoutMock as typeof fetch,
+    });
+    await expect(timeoutClient.chatJson([{ role: "user", content: "hi" }])).rejects.toMatchObject({
+      code: "LLM_TIMEOUT",
+    });
+    expect(timeoutMock).toHaveBeenCalledTimes(1);
+
+    const unauthMock = vi.fn(async () => new Response("unauthorized", { status: 401 }));
+    const unauthClient = new LlmClient({
+      baseUrl: "https://openrouter.ai/api/v1",
+      apiKey: "secret",
+      maxRetries: 2,
+      retryBaseDelayMs: 0,
+      fetchImpl: unauthMock as typeof fetch,
+    });
+    await expect(unauthClient.chatJson([{ role: "user", content: "hi" }])).rejects.toMatchObject({
+      code: "LLM_HTTP_ERROR",
+      retryable: false,
+    });
+    expect(unauthMock).toHaveBeenCalledTimes(1);
+
+    const simMock = vi.fn(async () => makeOpenAiResponse('{"ok": true}'));
+    const simClient = new LlmClient({
+      baseUrl: "https://openrouter.ai/api/v1",
+      apiKey: "secret",
+      maxRetries: 2,
+      retryBaseDelayMs: 0,
+      allowTestHeaders: true,
+      fetchImpl: simMock as typeof fetch,
+    });
+    await expect(
+      simClient.chatJson([{ role: "user", content: "hi" }], { simulateError: "502" })
+    ).rejects.toMatchObject({ code: "LLM_SIMULATED_ERROR" });
+    expect(simMock).toHaveBeenCalledTimes(0);
+  });
+
+  it("enforces genre.max(32) on all Blueprint schemas and clampText guards 1-char strings across all 3 validators (P0-2)", () => {
+    const platBase = structuredClone(SAMPLE_GAMES[0]);
+    const longGenre = "Ж".repeat(33);
+
+    expect(
+      PlatformerBlueprintSchema.safeParse({
+        title: "Тест",
+        summary: "Описание теста",
+        genre: longGenre,
+        palette: platBase.palette,
+        hero: platBase.hero,
+        levels: [{ blocks: ["start", "gap", "goal"] }],
+      }).success
+    ).toBe(false);
+
+    expect(
+      ShooterBlueprintSchema.safeParse({
+        title: "Тест",
+        summary: "Описание теста",
+        genre: longGenre,
+        palette: platBase.palette,
+        hero: platBase.hero,
+        waves: Array.from({ length: 5 }, () => ({
+          pattern: "wedge",
+          enemySprite: "ufo",
+          count: 4,
+          speed: 30,
+          fireRate: 0.4,
+        })),
+        boss: { name: "Босс", sprite: "ufo", hp: 10, speed: 30, fireRate: 0.8 },
+      }).success
+    ).toBe(false);
+
+    expect(
+      PuzzleBlueprintSchema.safeParse({
+        title: "Тест",
+        summary: "Описание теста",
+        genre: longGenre,
+        palette: platBase.palette,
+        hero: platBase.hero,
+        rooms: Array.from({ length: 4 }, (_, i) => ({
+          name: `Зал ${i + 1}`,
+          biome: "castle",
+          weather: "none",
+          gridSize: "10x7",
+          crateCount: 2,
+          mechanics: [],
+        })),
+      }).success
+    ).toBe(false);
+
+    const shortPlat = validateAndSanitizePlatformerGame({
+      ...platBase,
+      title: "А\u{1F680}",
+      summary: "Ок\u{1F680}",
+      genre: "Ж".repeat(40),
+      themeId: "x",
+      controlsHint: "AB",
+      hero: { ...platBase.hero, name: "Я\u{1F680}" },
+    });
+    expect(shortPlat.title.length).toBeGreaterThanOrEqual(2);
+    expect(shortPlat.summary.length).toBeGreaterThanOrEqual(4);
+    expect(shortPlat.genre.length).toBeLessThanOrEqual(32);
+    expect(shortPlat.themeId.length).toBeGreaterThanOrEqual(2);
+    expect(shortPlat.controlsHint.length).toBeGreaterThanOrEqual(3);
+    expect(shortPlat.hero.name.length).toBeGreaterThanOrEqual(2);
+
+    const shooterBase = structuredClone(SAMPLE_GAMES.find((g) => g.mode === "shooter")!);
+    const shortShooter = validateAndSanitizeShooterGame({
+      ...shooterBase,
+      title: "А",
+      summary: "Два",
+      genre: "Ш".repeat(40),
+      themeId: "x",
+      controlsHint: "AB",
+      hero: { ...shooterBase.hero, name: "Я" },
+      shooter: {
+        ...shooterBase.shooter!,
+        boss: { ...shooterBase.shooter!.boss, name: "Б" },
+      },
+    });
+    expect(shortShooter.title.length).toBeGreaterThanOrEqual(2);
+    expect(shortShooter.genre.length).toBeLessThanOrEqual(32);
+    expect(shortShooter.shooter!.boss.name.length).toBeGreaterThanOrEqual(2);
+
+    const puzzleBase = structuredClone(SAMPLE_GAMES.find((g) => g.mode === "puzzle")!);
+    const shortPuzzle = validateAndSanitizePuzzleGame({
+      ...puzzleBase,
+      title: "П",
+      summary: "Мал",
+      genre: "Г".repeat(40),
+      themeId: "x",
+      controlsHint: "АБ",
+    });
+    expect(shortPuzzle.title.length).toBeGreaterThanOrEqual(2);
+    expect(shortPuzzle.genre.length).toBeLessThanOrEqual(32);
+    expect(shortPuzzle.controlsHint.length).toBeGreaterThanOrEqual(3);
+  });
+
+  it("forwards themeConfig, difficulty, goal, hero on cross-genre revise and includes weaponStyle in shooter reviser prompt (P1-8)", async () => {
+    expect(buildShooterReviserSystemPrompt()).toContain("weaponStyle: rapid | twin | heavy");
+
+    const current = structuredClone(SAMPLE_GAMES[0]);
+    const customTheme: ThemeConfig = {
+      id: "dinosaurs",
+      title: "Динозавры",
+      description: "Тропические джунгли и динозавры.",
+      icon: "Flame",
+      accentColor: "#22C55E",
+      palette: {
+        sky: "#143322",
+        ground: "#3A5A40",
+        platform: "#588157",
+        accent: "#22C55E",
+        hazard: "#EF4444",
+      },
+      suggestedHeroes: [{ name: "Рекс", sprite: "dino", color: "#22C55E" }],
+      suggestedGoals: ["Собрать все яйца динозавров"],
+      preferredSprites: { enemies: ["slime"], items: ["gem"], goals: ["portal"] },
+    };
+
+    let capturedUserPrompt = "";
+    let capturedSystemPrompt = "";
+    const shooterSample = structuredClone(SAMPLE_GAMES.find((g) => g.mode === "shooter")!);
+    const llmFetch = vi.fn(async (_url: unknown, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body ?? "{}")) as {
+        messages?: Array<{ content: string }>;
+      };
+      capturedSystemPrompt = body.messages?.[0]?.content ?? "";
+      capturedUserPrompt = body.messages?.[1]?.content ?? "";
+      return makeOpenAiResponse(JSON.stringify(shooterSample.shooterBlueprint));
+    });
+
+    const client = new LlmClient({
+      baseUrl: "http://localhost:11434/v1",
+      maxRetries: 0,
+      fetchImpl: llmFetch as typeof fetch,
+    });
+
+    await reviseGame(
+      current,
+      {
+        instruction: "Сделай из этого шутер",
+        hero: "ДиноПилот",
+        difficulty: "hard",
+        goal: "Победить метеориты",
+      },
+      client,
+      { themeConfig: customTheme }
+    );
+
+    expect(capturedSystemPrompt).toContain("#143322");
+    expect(capturedUserPrompt).toContain("ДиноПилот");
+    expect(capturedUserPrompt).toContain("hard");
+    expect(capturedUserPrompt).toContain("Победить метеориты");
   });
 });

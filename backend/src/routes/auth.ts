@@ -14,7 +14,14 @@ import {
 import { AppError } from "../errors.js";
 import { extractAiRateLimitKey } from "./gamesAi.js";
 
+export const LOGIN_PIN_NICK_MAX_FAILURES = 5;
+export const LOGIN_PIN_NICK_WINDOW_MS = 10 * 60 * 1000;
+
 export const authRoutes: FastifyPluginAsync = async (app) => {
+  const failedPinAttemptsByNick = new Map<
+    string,
+    { count: number; resetAt: number }
+  >();
   app.post(
     "/api/auth/register-nickname",
     {
@@ -80,10 +87,59 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
           message: "Введи корректный ник и 4-значный PIN.",
         });
       }
-      return app.ctx.authService.loginWithPin(
-        parsed.data.nickname,
-        parsed.data.pin
-      );
+
+      const nowMs = app.ctx.now().getTime();
+      if (failedPinAttemptsByNick.size > 1000) {
+        for (const [key, entry] of failedPinAttemptsByNick) {
+          if (nowMs >= entry.resetAt) {
+            failedPinAttemptsByNick.delete(key);
+          }
+        }
+      }
+
+      const nickKey = parsed.data.nickname.trim().toLowerCase();
+      const existingFailures = failedPinAttemptsByNick.get(nickKey);
+      if (existingFailures && nowMs >= existingFailures.resetAt) {
+        failedPinAttemptsByNick.delete(nickKey);
+      } else if (
+        existingFailures &&
+        existingFailures.count >= LOGIN_PIN_NICK_MAX_FAILURES
+      ) {
+        throw new AppError({
+          statusCode: 429,
+          code: "RATE_LIMITED",
+          message:
+            "Слишком много неверных попыток PIN для этого ника. Подожди 10 минут и попробуй снова.",
+          retryable: true,
+        });
+      }
+
+      try {
+        const session = app.ctx.authService.loginWithPin(
+          parsed.data.nickname,
+          parsed.data.pin
+        );
+        failedPinAttemptsByNick.delete(nickKey);
+        return session;
+      } catch (err) {
+        if (
+          err instanceof AppError &&
+          (err.code === "INVALID_PIN" ||
+            err.code === "USER_NOT_FOUND" ||
+            err.code === "PIN_NOT_SET")
+        ) {
+          const current = failedPinAttemptsByNick.get(nickKey);
+          if (!current || nowMs >= current.resetAt) {
+            failedPinAttemptsByNick.set(nickKey, {
+              count: 1,
+              resetAt: nowMs + LOGIN_PIN_NICK_WINDOW_MS,
+            });
+          } else {
+            current.count += 1;
+          }
+        }
+        throw err;
+      }
     }
   );
 

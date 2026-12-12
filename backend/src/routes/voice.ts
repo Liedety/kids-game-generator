@@ -5,13 +5,28 @@ import {
   type VoiceRefineTextResponse,
 } from "@kids-game/shared";
 import { AppError } from "../errors.js";
-import { extractAiRateLimitKey } from "./gamesAi.js";
+import { createIpRateLimiter, extractAiRateLimitKey } from "./gamesAi.js";
+
+export const VOICE_PARSE_IP_RATE_LIMIT_MAX = 20;
+export const VOICE_REFINE_IP_RATE_LIMIT_MAX = 30;
+export const VOICE_IP_RATE_LIMIT_WINDOW_MS = 5 * 60 * 1000;
 
 export const voiceRoutes: FastifyPluginAsync = async (app) => {
+  const enforceVoiceParseIpRateLimit = createIpRateLimiter(
+    app,
+    VOICE_PARSE_IP_RATE_LIMIT_MAX,
+    VOICE_IP_RATE_LIMIT_WINDOW_MS
+  );
+  const enforceVoiceRefineIpRateLimit = createIpRateLimiter(
+    app,
+    VOICE_REFINE_IP_RATE_LIMIT_MAX,
+    VOICE_IP_RATE_LIMIT_WINDOW_MS
+  );
+
   app.post(
     "/api/voice/parse-idea",
     {
-      preHandler: [app.ctx.requireAuth],
+      preHandler: [app.ctx.optionalAuth, enforceVoiceParseIpRateLimit],
       config: {
         rateLimit: {
           max: 25,
@@ -21,14 +36,6 @@ export const voiceRoutes: FastifyPluginAsync = async (app) => {
       },
     },
     async (request): Promise<VoiceParseIdeaResponse> => {
-      if (!request.user) {
-        throw new AppError({
-          statusCode: 401,
-          code: "UNAUTHORIZED",
-          message: "Войди по никнейму, чтобы использовать голосовой ввод.",
-        });
-      }
-
       const file = await request.file();
       if (!file) {
         throw new AppError({
@@ -53,7 +60,7 @@ export const voiceRoutes: FastifyPluginAsync = async (app) => {
   app.post(
     "/api/voice/refine-text",
     {
-      preHandler: [app.ctx.optionalAuth],
+      preHandler: [app.ctx.optionalAuth, enforceVoiceRefineIpRateLimit],
       config: {
         rateLimit: {
           max: 15,

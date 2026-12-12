@@ -623,6 +623,7 @@ describe("seed, publish platformer moderation, and catalog API (T4)", () => {
       expect(remixed.status).toBe("draft");
       expect(remixed.version).toBe(1);
       expect(remixed.lastChangeSummary).toContain("АвторОригинал");
+      expect(remixed.lastChangeSummary).not.toContain("@");
 
       const mineB = await app.inject({
         method: "GET",

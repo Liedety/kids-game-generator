@@ -98,17 +98,37 @@ const RU_PREFIXABLE_ROOTS = new Set([
   "бляд",
 ]);
 
-const EMAIL_REGEX = /[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/gi;
+const CONTACT_LATIN_HOMOGLYPH_MAP: Record<string, string> = {
+  а: "a",
+  в: "b",
+  с: "c",
+  е: "e",
+  н: "h",
+  к: "k",
+  м: "m",
+  о: "o",
+  р: "p",
+  т: "t",
+  х: "x",
+  у: "y",
+  і: "i",
+  ј: "j",
+};
+
+const EMAIL_REGEX = /[a-zа-яё0-9._%+-]+@[a-zа-яё0-9.-]+\.[a-zа-яё]{2,}/gi;
 
 const MESSENGER_REGEX =
   /(?:https?:\/\/|www\.)?(?:t\.me|telegram\.me|telegram\.dog|vk\.com|vkontakte\.ru|wa\.me|whatsapp\.com|api\.whatsapp\.com|discord\.gg|discord\.com\/invite|instagram\.com|tiktok\.com)(?:\/[^\s,;!?"')>\]]*)?/gi;
 
-const HANDLE_REGEX = /(?:^|[\s(,;:[\]"'«„])(@[a-z0-9_]{3,32})/gi;
+const HANDLE_REGEX =
+  /(?:^|[\s(,;:[\]"'«„]|(?:тг|tg|вк|vk|дс|ds|инст|inst|ник|nick|чат|chat))(@[a-zа-яё0-9_]{3,32})/gi;
 
 const PHONE_REGEX = /(?<![a-zа-яё0-9_#])\+?\d(?:[\s().-]*\d){6,}/gi;
 
+const GLUED_RU_PHONE_REGEX = /(?:\+7|(?<!\d)8)(?:[\s().-]*\d){10}(?!\d)/g;
+
 const URL_OR_DOMAIN_REGEX =
-  /(?:https?:\/\/[^\s"'<>)]+|www\.[^\s"'<>)]+|(?<![a-zа-яё0-9_@.-])(?:[a-zа-яё0-9-]+\.)+(?:ru|com|me|org|net|io|gg|tv|su|rf|рф|xyz|info|biz)(?=$|[\s/:?#.,;!?"')»\]]))/gi;
+  /(?:https?:\/\/[^\s"'<>)]+|www\.[^\s"'<>)]+|(?<![a-zа-яё0-9_@.-])(?:[a-zа-яё0-9-]+\.)+(?:ru|com|me|org|net|io|gg|tv|su|rf|рф|xyz|info|biz|by|kz|ly|co|cc|online|site|app|link)(?=$|[\s/:?#.,;!?"')»\]]))/gi;
 
 const CYRILLIC_CHAR_REGEX = /[а-яё]/i;
 const OBFUSCATED_SPACED_LETTERS_REGEX =
@@ -287,45 +307,67 @@ export function createModerationService(
     };
 
     const cleaned = text.normalize("NFKC").replace(ZERO_WIDTH_REGEX, "");
-    const contactSpans: TextSpan[] = [];
-
-    for (const match of cleaned.matchAll(EMAIL_REGEX)) {
-      const start = match.index ?? 0;
-      contactSpans.push({ start, end: start + match[0].length });
-      pushViolation("contact", "Электронная почта запрещена");
+    if (hasEmoji(text) || hasEmoji(cleaned)) {
+      pushViolation("invalid_schema", "Эмодзи запрещены");
     }
 
-    for (const match of cleaned.matchAll(MESSENGER_REGEX)) {
-      const start = match.index ?? 0;
-      contactSpans.push({ start, end: start + match[0].length });
-      pushViolation("contact", "Ссылка на мессенджер или соцсеть запрещена");
-    }
+    const latinProjected = mapChars(
+      cleaned.toLowerCase(),
+      CONTACT_LATIN_HOMOGLYPH_MAP
+    );
+    const contactViews =
+      latinProjected !== cleaned ? [cleaned, latinProjected] : [cleaned];
 
-    for (const match of cleaned.matchAll(HANDLE_REGEX)) {
-      const fullMatch = match[0];
-      const handle = match[1];
-      const fullStart = match.index ?? 0;
-      const handleStart = fullStart + fullMatch.indexOf(handle);
-      const handleEnd = handleStart + handle.length;
-      if (!isWithinSpans(handleStart, handleEnd, contactSpans)) {
-        contactSpans.push({ start: handleStart, end: handleEnd });
-        pushViolation("contact", "Упоминание аккаунта (@username) запрещено");
+    for (const view of contactViews) {
+      const contactSpans: TextSpan[] = [];
+
+      for (const match of view.matchAll(EMAIL_REGEX)) {
+        const start = match.index ?? 0;
+        contactSpans.push({ start, end: start + match[0].length });
+        pushViolation("contact", "Электронная почта запрещена");
+      }
+
+      for (const match of view.matchAll(MESSENGER_REGEX)) {
+        const start = match.index ?? 0;
+        contactSpans.push({ start, end: start + match[0].length });
+        pushViolation("contact", "Ссылка на мессенджер или соцсеть запрещена");
+      }
+
+      for (const match of view.matchAll(HANDLE_REGEX)) {
+        const fullMatch = match[0];
+        const handle = match[1];
+        const fullStart = match.index ?? 0;
+        const handleStart = fullStart + fullMatch.indexOf(handle);
+        const handleEnd = handleStart + handle.length;
+        if (!isWithinSpans(handleStart, handleEnd, contactSpans)) {
+          contactSpans.push({ start: handleStart, end: handleEnd });
+          pushViolation("contact", "Упоминание аккаунта (@username) запрещено");
+        }
+      }
+
+      for (const match of view.matchAll(URL_OR_DOMAIN_REGEX)) {
+        const start = match.index ?? 0;
+        const end = start + match[0].length;
+        if (!isWithinSpans(start, end, contactSpans)) {
+          pushViolation("link", "Внешние ссылки и домены запрещены");
+        }
       }
     }
 
+    let phoneFound = false;
     for (const match of cleaned.matchAll(PHONE_REGEX)) {
       const digitCount = match[0].replace(/\D/g, "").length;
       if (digitCount >= 7) {
-        pushViolation("contact", "Номер телефона или длинный набор цифр запрещён");
+        phoneFound = true;
+        break;
       }
     }
-
-    for (const match of cleaned.matchAll(URL_OR_DOMAIN_REGEX)) {
-      const start = match.index ?? 0;
-      const end = start + match[0].length;
-      if (!isWithinSpans(start, end, contactSpans)) {
-        pushViolation("link", "Внешние ссылки и домены запрещены");
-      }
+    if (!phoneFound && GLUED_RU_PHONE_REGEX.test(cleaned)) {
+      phoneFound = true;
+    }
+    GLUED_RU_PHONE_REGEX.lastIndex = 0;
+    if (phoneFound) {
+      pushViolation("contact", "Номер телефона или длинный набор цифр запрещён");
     }
 
     const { ruViews, enViews } = buildDictionarySearchViews(cleaned);

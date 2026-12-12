@@ -10,7 +10,11 @@ import {
   type PlatformerSubgenre,
   type PlatformTile,
 } from "@kids-game/shared";
-import { sanitizeRussianLabel, sanitizeRussianStoryLine } from "./builders/common.js";
+import {
+  clampText,
+  sanitizeRussianLabel,
+  sanitizeRussianStoryLine,
+} from "./builders/common.js";
 import { validateAndSanitizeShooterGame } from "./shooterValidator.js";
 
 export { stripEmojis, stripEmojisDeep };
@@ -885,9 +889,18 @@ function sanitizeLevel(
           safeRange = clamp(boss.range, 16, Math.min(leftRoom, rightRoom));
         }
       }
-      boss = { ...boss, x: snapped.x, y: snapped.y, range: safeRange };
+      boss = {
+        ...boss,
+        x: snapped.x,
+        y: snapped.y,
+        range: safeRange,
+      };
     } else {
-      boss = { ...boss, x: bx, y: by };
+      boss = {
+        ...boss,
+        x: bx,
+        y: by,
+      };
     }
   }
 
@@ -918,8 +931,17 @@ function sanitizeLevel(
     subgenre
   );
 
-  const { name: origName, keys: _origKeys, ...restLevel } = level;
+  const {
+    name: origName,
+    keys: _origKeys,
+    goalCoinsRequired: origGoalCoinsRequired,
+    ...restLevel
+  } = level;
   const cleanName = origName ? stripEmojis(origName) || undefined : undefined;
+  const clampedGoalCoinsRequired =
+    origGoalCoinsRequired !== undefined && origGoalCoinsRequired > 0
+      ? Math.min(origGoalCoinsRequired, dedupedCoins.length)
+      : undefined;
 
   return {
     ...restLevel,
@@ -932,6 +954,9 @@ function sanitizeLevel(
       x: goalX,
       y: goalY,
     },
+    ...(clampedGoalCoinsRequired !== undefined && clampedGoalCoinsRequired > 0
+      ? { goalCoinsRequired: clampedGoalCoinsRequired }
+      : {}),
     platforms: platforms.slice(0, 60),
     enemies: safeEnemies,
     coins: dedupedCoins,
@@ -955,7 +980,7 @@ export function validateAndSanitizePlatformerGame(
   const validCustomHalf = normalizeCustomSpriteHalf(definition.hero.customSpriteHalf);
   const cleanHero: HeroDef = {
     ...definition.hero,
-    name: stripEmojis(definition.hero.name) || "Герой",
+    name: clampText(definition.hero.name, 2, 40, "Герой"),
   };
   if (validCustomHalf) {
     cleanHero.customSpriteHalf = validCustomHalf;
@@ -988,11 +1013,11 @@ export function validateAndSanitizePlatformerGame(
   const out: GameDefinition = {
     ...definition,
     mode: "platformer",
-    title: stripEmojis(definition.title) || "Новый платформер",
-    summary: stripEmojis(definition.summary) || "Увлекательный пиксель-платформер",
-    genre: stripEmojis(definition.genre) || defaultGenre,
-    themeId: definition.themeId.trim() || "custom",
-    controlsHint: stripEmojis(definition.controlsHint) || defaultHint,
+    title: clampText(definition.title, 2, 80, "Новый платформер"),
+    summary: clampText(definition.summary, 4, 220, "Увлекательный пиксель-платформер"),
+    genre: clampText(definition.genre, 2, 32, defaultGenre),
+    themeId: clampText(definition.themeId, 2, 40, "custom"),
+    controlsHint: clampText(definition.controlsHint, 3, 160, defaultHint),
     hero: cleanHero,
     level: sanitizedLevels[0],
   };

@@ -12,6 +12,8 @@ import {
   GenerateGameRequestSchema,
   hasEmoji,
   ReviseGameRequestSchema,
+  type GenerateGameRequest,
+  type ThemeConfig,
 } from "@kids-game/shared";
 import { mapGameRowToRecord, type GameRowBase } from "../db/gameMapper.js";
 import { AppError } from "../errors.js";
@@ -43,10 +45,14 @@ export function extractAiRateLimitKey(
   return `ip:${request.ip}`;
 }
 
-export const gamesAiRoutes: FastifyPluginAsync = async (app) => {
+export function createIpRateLimiter(
+  app: FastifyInstance,
+  max: number,
+  windowMs: number
+): preHandlerHookHandler {
   const ipBuckets = new Map<string, { count: number; resetAt: number }>();
 
-  const enforceAiIpRateLimit: preHandlerHookHandler = async (request) => {
+  return async (request) => {
     const nowMs = app.ctx.now().getTime();
     if (ipBuckets.size > 1000) {
       for (const [key, entry] of ipBuckets) {
@@ -60,11 +66,11 @@ export const gamesAiRoutes: FastifyPluginAsync = async (app) => {
     if (!existing || nowMs >= existing.resetAt) {
       ipBuckets.set(ipKey, {
         count: 1,
-        resetAt: nowMs + AI_IP_RATE_LIMIT_WINDOW_MS,
+        resetAt: nowMs + windowMs,
       });
       return;
     }
-    if (existing.count >= AI_IP_RATE_LIMIT_MAX) {
+    if (existing.count >= max) {
       throw new AppError({
         statusCode: 429,
         code: "RATE_LIMITED",
@@ -75,6 +81,76 @@ export const gamesAiRoutes: FastifyPluginAsync = async (app) => {
     }
     existing.count += 1;
   };
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function wordMatchesThemeText(text: string, word: string): boolean {
+  const stem =
+    word.length >= 7 ? word.slice(0, -2) : word.length >= 5 ? word.slice(0, -1) : word;
+  return text.includes(stem);
+}
+
+export function resolveThemeFromGenerateInput(
+  input: GenerateGameRequest,
+  themes: readonly ThemeConfig[]
+): { themeId?: string; themeConfig?: ThemeConfig } {
+  if (input.themeId && input.themeId !== "custom") {
+    return {
+      themeId: input.themeId,
+      themeConfig: themes.find((theme) => theme.id === input.themeId),
+    };
+  }
+  if (input.themeId) {
+    return { themeId: input.themeId };
+  }
+
+  const text = [input.customTheme, input.freeIdea, input.goal]
+    .filter(Boolean)
+    .join(" ")
+    .toLowerCase()
+    .replace(/ё/g, "е")
+    .trim();
+
+  if (!text) {
+    return {};
+  }
+
+  for (const theme of themes) {
+    const idLower = theme.id.toLowerCase();
+    const idPhrase = idLower.replace(/-/g, " ");
+    const idMatch =
+      idLower.length <= 4
+        ? new RegExp(`(^|[^a-zа-яё0-9])${escapeRegExp(idLower)}($|[^a-zа-яё0-9])`, "i").test(text)
+        : text.includes(idLower) || text.includes(idPhrase);
+
+    const titleLower = theme.title.toLowerCase().replace(/ё/g, "е");
+    const titleWords = titleLower
+      .split(/[^a-zа-я0-9]+/)
+      .filter((word) => word.length >= 3);
+    const titleMatch =
+      text.includes(titleLower) ||
+      (titleWords.length > 0 && titleWords.every((word) => wordMatchesThemeText(text, word)));
+
+    if (idMatch || titleMatch) {
+      return {
+        themeId: theme.id,
+        themeConfig: theme,
+      };
+    }
+  }
+
+  return {};
+}
+
+export const gamesAiRoutes: FastifyPluginAsync = async (app) => {
+  const enforceAiIpRateLimit = createIpRateLimiter(
+    app,
+    AI_IP_RATE_LIMIT_MAX,
+    AI_IP_RATE_LIMIT_WINDOW_MS
+  );
 
   app.post(
     "/api/games/generate",
@@ -124,19 +200,38 @@ export const gamesAiRoutes: FastifyPluginAsync = async (app) => {
         });
       }
 
-      const themeConfig =
-        parsed.data.themeId && parsed.data.themeId !== "custom"
-          ? app.ctx.themeLoader.getThemeById(parsed.data.themeId)
-          : undefined;
+      const resolvedTheme = resolveThemeFromGenerateInput(
+        parsed.data,
+        app.ctx.themeLoader.getThemes()
+      );
+      const effectiveInput: GenerateGameRequest = resolvedTheme.themeId
+        ? { ...parsed.data, themeId: resolvedTheme.themeId }
+        : parsed.data;
 
       const definition: GameDefinition = await generateGame(
-        parsed.data,
+        effectiveInput,
         app.ctx.llmClient,
-        { headers: request.headers, themeConfig }
+        { headers: request.headers, themeConfig: resolvedTheme.themeConfig }
       );
 
+      if (definition.themeId === "custom" && resolvedTheme.themeConfig) {
+        definition.themeId = resolvedTheme.themeConfig.id;
+      }
+
+      const defParsed = GameDefinitionSchema.safeParse(definition);
+      if (!defParsed.success) {
+        throw new AppError({
+          statusCode: 422,
+          code: "INVALID_GAME_DEFINITION",
+          message:
+            "Сгенерированная игра не прошла проверку формата. Попробуй ещё раз.",
+          retryable: true,
+        });
+      }
+      const validDefinition = defParsed.data;
+
       const outputModeration =
-        app.ctx.moderationService.moderateGameDefinition(definition);
+        app.ctx.moderationService.moderateGameDefinition(validDefinition);
       if (!outputModeration.ok) {
         throw new AppError({
           statusCode: 422,
@@ -149,7 +244,7 @@ export const gamesAiRoutes: FastifyPluginAsync = async (app) => {
 
       const id = randomUUID();
       const now = app.ctx.now().toISOString();
-      const definitionJson = JSON.stringify(definition);
+      const definitionJson = JSON.stringify(validDefinition);
 
       app.ctx.db
         .prepare(
@@ -162,10 +257,10 @@ export const gamesAiRoutes: FastifyPluginAsync = async (app) => {
         .run(
           id,
           request.user.id,
-          definition.themeId,
-          definition.mode,
-          definition.title,
-          definition.summary,
+          validDefinition.themeId,
+          validDefinition.mode,
+          validDefinition.title,
+          validDefinition.summary,
           definitionJson,
           now,
           now
@@ -177,11 +272,11 @@ export const gamesAiRoutes: FastifyPluginAsync = async (app) => {
         authorNickname: request.user.nickname,
         status: "draft",
         version: 1,
-        themeId: definition.themeId,
-        mode: definition.mode,
-        title: definition.title,
-        summary: definition.summary,
-        definition,
+        themeId: validDefinition.themeId,
+        mode: validDefinition.mode,
+        title: validDefinition.title,
+        summary: validDefinition.summary,
+        definition: validDefinition,
         lastChangeSummary: null,
         playsCount: 0,
         likesCount: 0,
@@ -287,16 +382,32 @@ export const gamesAiRoutes: FastifyPluginAsync = async (app) => {
         });
       }
       const currentDefinition = currentDefParsed.data;
+      const currentThemeConfig =
+        currentDefinition.themeId && currentDefinition.themeId !== "custom"
+          ? app.ctx.themeLoader.getThemeById(currentDefinition.themeId)
+          : undefined;
 
       const revised = await reviseGame(
         currentDefinition,
         parsed.data,
         app.ctx.llmClient,
-        { headers: request.headers }
+        { headers: request.headers, themeConfig: currentThemeConfig }
       );
 
+      const revisedDefParsed = GameDefinitionSchema.safeParse(revised.definition);
+      if (!revisedDefParsed.success) {
+        throw new AppError({
+          statusCode: 422,
+          code: "INVALID_GAME_DEFINITION",
+          message:
+            "Обновлённая структура игры не прошла проверку формата. Предыдущая версия сохранена.",
+          retryable: true,
+        });
+      }
+      const validRevisedDefinition = revisedDefParsed.data;
+
       const outputDefModeration =
-        app.ctx.moderationService.moderateGameDefinition(revised.definition);
+        app.ctx.moderationService.moderateGameDefinition(validRevisedDefinition);
       const outputSummaryModeration = app.ctx.moderationService.moderateText(
         revised.changeSummary,
         "changeSummary"
@@ -306,7 +417,7 @@ export const gamesAiRoutes: FastifyPluginAsync = async (app) => {
         ...outputSummaryModeration.violations,
       ];
       if (
-        hasEmoji(JSON.stringify(revised.definition)) ||
+        hasEmoji(JSON.stringify(validRevisedDefinition)) ||
         hasEmoji(revised.changeSummary)
       ) {
         outputViolations.push({
@@ -327,7 +438,7 @@ export const gamesAiRoutes: FastifyPluginAsync = async (app) => {
 
       const nextVersion = row.version + 1;
       const now = app.ctx.now().toISOString();
-      const definitionJson = JSON.stringify(revised.definition);
+      const definitionJson = JSON.stringify(validRevisedDefinition);
 
       const updateResult = app.ctx.db
         .prepare(
@@ -344,10 +455,10 @@ export const gamesAiRoutes: FastifyPluginAsync = async (app) => {
         )
         .run(
           nextVersion,
-          revised.definition.themeId,
-          revised.definition.mode,
-          revised.definition.title,
-          revised.definition.summary,
+          validRevisedDefinition.themeId,
+          validRevisedDefinition.mode,
+          validRevisedDefinition.title,
+          validRevisedDefinition.summary,
           definitionJson,
           revised.changeSummary,
           now,

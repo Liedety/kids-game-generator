@@ -290,6 +290,7 @@ function buildPlatformerUserPrompt(input: GenerateGameRequest): string {
   if (input.themeId && input.themeId !== "custom") parts.push(`- themeId: ${input.themeId}`);
   if (input.hero) parts.push(`- Главный герой: ${input.hero}`);
   if (input.goal) parts.push(`- Цель игры: ${input.goal}`);
+  if (input.difficulty) parts.push(`- Сложность: ${input.difficulty}`);
   if (subgenreHint) parts.push(`- ${subgenreHint}`);
   parts.push(
     `- Рекомендуемый ритм блоков (для горизонтальных поджанров, варьируй с ур.1): ${rhythms.join("; ")}`

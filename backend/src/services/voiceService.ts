@@ -1,5 +1,6 @@
 import {
   GameModeSchema,
+  hasEmoji,
   stripEmojis,
   type GameMode,
   type ThemeConfig,
@@ -294,6 +295,9 @@ export function createVoiceService(deps: CreateVoiceServiceDeps): VoiceService {
         ],
         {
           expectJson: true,
+          disableReasoning: true,
+          maxTokens: 256,
+          temperature: 0.2,
           headers: options?.headers,
         }
       );
@@ -358,6 +362,21 @@ export function createVoiceService(deps: CreateVoiceServiceDeps): VoiceService {
     input: VoiceRefineTextRequest,
     options?: VoiceParseOptions
   ): Promise<VoiceRefineTextResponse> {
+    if (hasEmoji(input.transcript)) {
+      throw new AppError({
+        statusCode: 422,
+        code: "MODERATION_REJECTED",
+        message: "В голосовой идее запрещены эмодзи.",
+        violations: [
+          {
+            type: "invalid_schema",
+            field: "transcript",
+            reason: "Эмодзи запрещены",
+          },
+        ],
+      });
+    }
+
     const cleanedRaw = stripEmojis(input.transcript).trim();
     if (!cleanedRaw) {
       return VoiceRefineTextResponseSchema.parse({
@@ -421,6 +440,9 @@ export function createVoiceService(deps: CreateVoiceServiceDeps): VoiceService {
         ],
         {
           expectJson: true,
+          disableReasoning: true,
+          maxTokens: 256,
+          temperature: 0.2,
           headers: options?.headers,
         }
       );

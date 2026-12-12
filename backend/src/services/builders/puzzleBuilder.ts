@@ -569,7 +569,7 @@ export function buildGuaranteedPuzzleRoom(
       parMoves: 10,
     };
     const solved = solvePuzzleRoomBfs(room);
-    if (solved.solvable && solved.parMoves >= 3) {
+    if (solved.solvable && solved.parMoves >= 3 && solved.parMoves <= 40) {
       room.parMoves = solved.parMoves;
       return room;
     }

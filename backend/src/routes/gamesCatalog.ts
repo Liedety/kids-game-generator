@@ -323,7 +323,7 @@ export const gamesCatalogRoutes: FastifyPluginAsync = async (app) => {
 
       const newId = randomUUID();
       const nowIso = app.ctx.now().toISOString();
-      const remixNote = `Ремикс игры @${row.author_nickname}`;
+      const remixNote = `Ремикс игры автора ${row.author_nickname}`;
 
       insertRemixStmt.run(
         newId,

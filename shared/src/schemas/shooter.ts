@@ -80,14 +80,14 @@ export const ShooterBlueprintSchema = z.object({
   summary: z.string().trim().min(4).max(220),
   introLine: z.string().trim().min(4).max(110).optional(),
   victoryLine: z.string().trim().min(4).max(110).optional(),
-  genre: z.string().trim().min(2).max(60).default("Шутер"),
-  themeId: z.string().trim().min(1).max(40).default("space"),
+  genre: z.string().trim().min(2).max(32).default("Шутер"),
+  themeId: z.string().trim().min(2).max(40).default("space"),
   accentColor: HexColorSchema.default("#4ADE80"),
   coverArt: CoverArtIdSchema.nullable().optional(),
   controlsHint: z
     .string()
     .trim()
-    .min(2)
+    .min(3)
     .max(160)
     .default("Влево/Вправо — манёвр, A — огонь, B — уворот"),
   difficulty: DifficultySchema.default("normal"),
