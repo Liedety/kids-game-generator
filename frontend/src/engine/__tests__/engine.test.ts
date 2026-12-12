@@ -57,6 +57,10 @@ import {
 import {
   computePuzzleStars,
   createPuzzleState,
+  PUZZLE_BANNER_SEC,
+  PUZZLE_IRIS_CLOSE_SEC,
+  PUZZLE_IRIS_OPEN_SEC,
+  PUZZLE_TRANSITION_DURATION,
   renderPuzzleFrame,
   stepPuzzle,
   type PuzzleInput,
@@ -2269,5 +2273,194 @@ describe("Modular 2D Pixel-Art Platformer Engine", () => {
       expect(saveCount).toBe(1);
       expect(restoreCount).toBe(1);
     }
+  });
+
+  it("increments levelCoinsGotCount when hitting a mystery coin block in platformerCore", () => {
+    const platBase = structuredClone(SAMPLE_GAMES[0]);
+    const baseLvl = platBase.levels![0];
+    const game = {
+      ...platBase,
+      levels: [
+        {
+          ...baseLvl,
+          spawn: { x: 40, y: 112 },
+          platforms: [
+            { x: 0, y: 124, w: 300, h: 16, kind: "solid" as const },
+            { x: 36, y: 94, w: 16, h: 14, kind: "mystery" as const, reward: "coin" as const },
+          ],
+          coins: [],
+          enemies: [],
+          checkpoints: [],
+          teleports: [],
+          goalCoinsRequired: 1,
+        },
+      ],
+    };
+    const st = createPlatformerState(game, 0);
+    st.px = 38;
+    st.py = 110;
+    st.vy = -120;
+    const idlePlat: PlatformerInput = {
+      left: false,
+      right: false,
+      jumpHeld: false,
+      jumpPressed: false,
+      dashPressed: false,
+    };
+    for (let i = 0; i < 6; i += 1) {
+      stepPlatformer(st, game, idlePlat, 0.016);
+    }
+    expect(st.coinsCollected).toBe(1);
+    expect(st.levelCoinsGotCount).toBe(1);
+  });
+
+  it("plays smooth pixel iris transition between puzzle rooms and preserves save/restore = 1", () => {
+    const basePuzzle = structuredClone(SAMPLE_GAMES.find((g) => g.mode === "puzzle")!);
+    const twoRoomPuzzle = {
+      ...basePuzzle,
+      puzzle: {
+        rooms: [
+          {
+            name: "Первая комната",
+            biome: "castle" as const,
+            weather: "none" as const,
+            crateStyle: "book" as const,
+            width: 10,
+            height: 7,
+            grid: [
+              "##########",
+              "#........#",
+              "#...T....#",
+              "#........#",
+              "#........#",
+              "#........#",
+              "##########",
+            ],
+            spawn: { x: 2, y: 2 },
+            crates: [{ x: 3, y: 2 }],
+            parMoves: 5,
+          },
+          {
+            name: "Вторая комната",
+            biome: "snow" as const,
+            weather: "snow" as const,
+            crateStyle: "crystal" as const,
+            width: 10,
+            height: 7,
+            grid: [
+              "##########",
+              "#........#",
+              "#.....T..#",
+              "#........#",
+              "#........#",
+              "#........#",
+              "##########",
+            ],
+            spawn: { x: 1, y: 2 },
+            crates: [{ x: 2, y: 2 }],
+            parMoves: 5,
+          },
+        ],
+      },
+    };
+
+    const st = createPuzzleState(twoRoomPuzzle, 0, { showIntroCard: false });
+    const idle: PuzzleInput = {
+      upPressed: false,
+      downPressed: false,
+      leftPressed: false,
+      rightPressed: false,
+      hintPressed: false,
+      undoPressed: false,
+      resetPressed: false,
+    };
+
+    // Push crate onto T -> starts transition timer
+    const sfx = stepPuzzle(st, twoRoomPuzzle, { ...idle, rightPressed: true }, 0.016);
+    expect(sfx).toContain("levelClear");
+    expect(st.levelTransitionT).toBeCloseTo(PUZZLE_TRANSITION_DURATION, 4);
+    expect(st.roomIndex).toBe(0);
+
+    const makeCountingCtx = () => {
+      let saveCount = 0;
+      let restoreCount = 0;
+      let irisRectCount = 0;
+      let bannerDrawn = false;
+      const ctx = {
+        canvas: { width: 640, height: 480 },
+        fillStyle: "#000000",
+        strokeStyle: "#000000",
+        lineWidth: 1,
+        globalAlpha: 1,
+        font: "10px monospace",
+        textAlign: "left",
+        textBaseline: "alphabetic",
+        fillRect: () => {
+          if (String(ctx.fillStyle).toUpperCase() === "#0B1218") {
+            irisRectCount += 1;
+          }
+        },
+        strokeRect: () => {},
+        fillText: (text: string) => {
+          if (text.includes("КОМНАТА 2/2")) bannerDrawn = true;
+        },
+        measureText: (t: string) => ({ width: t.length * 6 }),
+        beginPath: () => {},
+        moveTo: () => {},
+        lineTo: () => {},
+        stroke: () => {},
+        arc: () => {},
+        fill: () => {},
+        save: () => { saveCount += 1; },
+        restore: () => { restoreCount += 1; },
+        scale: () => {},
+        translate: () => {},
+        clearRect: () => {},
+      } as unknown as CanvasRenderingContext2D;
+      return {
+        ctx,
+        stats: () => ({ saveCount, restoreCount, irisRectCount, bannerDrawn }),
+      };
+    };
+
+    // Celebrate phase (no iris rects yet)
+    const c1 = makeCountingCtx();
+    renderPuzzleFrame(c1.ctx, st, twoRoomPuzzle, 1000);
+    expect(c1.stats().saveCount).toBe(1);
+    expect(c1.stats().restoreCount).toBe(1);
+    expect(c1.stats().irisRectCount).toBe(0);
+
+    // Advance into iris close phase
+    for (let i = 0; i < 9; i += 1) {
+      stepPuzzle(st, twoRoomPuzzle, idle, 0.05);
+    }
+    expect(st.levelTransitionT).toBeGreaterThan(0);
+    expect(st.levelTransitionT).toBeLessThanOrEqual(PUZZLE_IRIS_CLOSE_SEC);
+    const c2 = makeCountingCtx();
+    renderPuzzleFrame(c2.ctx, st, twoRoomPuzzle, 1400);
+    expect(c2.stats().saveCount).toBe(1);
+    expect(c2.stats().restoreCount).toBe(1);
+    expect(c2.stats().irisRectCount).toBeGreaterThan(20);
+
+    // Finish closing -> switches to room 2 with iris open + banner
+    for (let i = 0; i < 10; i += 1) {
+      stepPuzzle(st, twoRoomPuzzle, idle, 0.05);
+    }
+    expect(st.roomIndex).toBe(1);
+    expect(st.levelTransitionT).toBe(0);
+    expect(st.levelRevealT).toBeGreaterThan(0);
+    expect(st.levelRevealT).toBeLessThanOrEqual(PUZZLE_IRIS_OPEN_SEC);
+    expect(st.levelBannerT).toBeGreaterThan(0);
+    expect(st.levelBannerT).toBeLessThanOrEqual(PUZZLE_BANNER_SEC);
+
+    // Advance halfway through open phase so both iris open & room banner render
+    for (let i = 0; i < 4; i += 1) {
+      stepPuzzle(st, twoRoomPuzzle, idle, 0.05);
+    }
+    const c3 = makeCountingCtx();
+    renderPuzzleFrame(c3.ctx, st, twoRoomPuzzle, 1900);
+    expect(c3.stats().saveCount).toBe(1);
+    expect(c3.stats().restoreCount).toBe(1);
+    expect(c3.stats().bannerDrawn).toBe(true);
   });
 });

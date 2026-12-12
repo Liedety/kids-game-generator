@@ -6,11 +6,13 @@ import {
   type FormEvent,
 } from "react";
 import type {
+  GenerateGameRequest,
   HeroSpriteId,
   ThemeConfig,
   VoiceParseIdeaResponse,
 } from "@kids-game/shared";
 import {
+  AlertCircle,
   ArrowRight,
   Dices,
   Mic,
@@ -41,8 +43,24 @@ const FALLBACK_RANDOM_IDEAS: readonly string[] = [
   "Панда-ниндзя скачет по облакам и ищет ключ от портала",
 ];
 
+type ParsedCreatorMeta = Pick<
+  GenerateGameRequest,
+  "mode" | "themeId" | "customTheme" | "hero" | "goal"
+>;
+
 interface PendingCreatorDraft {
   idea?: string;
+  meta?: ParsedCreatorMeta | null;
+}
+
+function buildMetaFromVoice(parsed: VoiceParseIdeaResponse): ParsedCreatorMeta | null {
+  const meta: ParsedCreatorMeta = {};
+  if (parsed.mode) meta.mode = parsed.mode;
+  if (parsed.themeId) meta.themeId = parsed.themeId;
+  if (parsed.customTheme) meta.customTheme = parsed.customTheme;
+  if (parsed.hero) meta.hero = parsed.hero;
+  if (parsed.goal) meta.goal = parsed.goal;
+  return Object.keys(meta).length > 0 ? meta : null;
 }
 
 function readPendingDraft(): PendingCreatorDraft {
@@ -64,6 +82,9 @@ export function CreatorScreen() {
   const initialDraft = useMemo(() => readPendingDraft(), []);
   const [heroId] = useState<HeroSpriteId>(() => readSelectedHero());
   const [idea, setIdea] = useState<string>(() => initialDraft.idea ?? "");
+  const [parsedMeta, setParsedMeta] = useState<ParsedCreatorMeta | null>(
+    () => initialDraft.meta ?? null
+  );
   const [themes, setThemes] = useState<ThemeConfig[]>([]);
   const [voiceReady, setVoiceReady] = useState(false);
   const [diceRolling, setDiceRolling] = useState(false);
@@ -109,7 +130,7 @@ export function CreatorScreen() {
         try {
           sessionStorage.setItem(
             PENDING_IDEA_KEY,
-            JSON.stringify({ idea: cleaned })
+            JSON.stringify({ idea: cleaned, meta: parsedMeta })
           );
         } catch {
           // Ignore storage errors
@@ -123,6 +144,7 @@ export function CreatorScreen() {
       setError(null);
       try {
         const res = await apiClient.generateGame({
+          ...(parsedMeta ?? {}),
           freeIdea: cleaned,
         });
         try {
@@ -160,12 +182,13 @@ export function CreatorScreen() {
         setGenerating(false);
       }
     },
-    [navigate, user]
+    [navigate, parsedMeta, user]
   );
 
   const handleVoiceParsed = useCallback((parsed: VoiceParseIdeaResponse) => {
     const text = (parsed.rawIdea || parsed.transcript).trim();
     setIdea(text);
+    setParsedMeta(buildMetaFromVoice(parsed));
     setError(null);
     setVoiceReady(text.length >= 3);
   }, []);
@@ -234,16 +257,25 @@ export function CreatorScreen() {
 
   const handleRollDice = () => {
     if (generating || isListening) return;
-    const pool = [...FALLBACK_RANDOM_IDEAS];
+    const pool: Array<{ text: string; meta: ParsedCreatorMeta | null }> =
+      FALLBACK_RANDOM_IDEAS.map((text) => ({ text, meta: null }));
     for (const theme of themes) {
       const heroName = theme.suggestedHeroes[0]?.name ?? "Герой";
       const goal = theme.suggestedGoals[0] ?? "собирает звёзды и проходит уровень";
-      pool.push(`${theme.title}: ${heroName} ${goal.toLowerCase()}`);
+      pool.push({
+        text: `${theme.title}: ${heroName} ${goal.toLowerCase()}`,
+        meta: {
+          themeId: theme.id,
+          hero: heroName,
+          goal,
+        },
+      });
     }
-    const candidates = pool.filter((item) => item !== idea.trim());
+    const candidates = pool.filter((item) => item.text !== idea.trim());
     const chosen =
       candidates[Math.floor(Math.random() * candidates.length)] ?? pool[0];
-    setIdea(chosen);
+    setIdea(chosen.text);
+    setParsedMeta(chosen.meta);
     setError(null);
     voice.clearError();
     setVoiceReady(true);
@@ -269,11 +301,6 @@ export function CreatorScreen() {
     <div className="gbc-creator">
       {/* Player's profile hero above the microphone */}
       <HeroStage heroId={heroId} state={heroState} />
-
-      {/* Screen-reader-only status (no visible text banners, no layout shift) */}
-      <span className="gbc-sr-only" role="alert">
-        {errorMessage}
-      </span>
 
       {/* Centered Big Round Microphone */}
       <div className="gbc-mic-deck">
@@ -360,6 +387,8 @@ export function CreatorScreen() {
           onChange={(e) => {
             const nextVal = e.target.value;
             setIdea(nextVal);
+            setParsedMeta(null);
+            voice.cancelRefine();
             if (nextVal.trim().length < 3) {
               setVoiceReady(false);
             }
@@ -385,6 +414,32 @@ export function CreatorScreen() {
           )}
         </button>
       </form>
+
+      {hasError && errorMessage && (
+        <div
+          className="clay-alert clay-alert--error"
+          role="alert"
+          style={{
+            display: "flex",
+            alignItems: "flex-start",
+            gap: "8px",
+            padding: "8px 10px",
+            fontSize: "12px",
+          }}
+        >
+          <AlertCircle
+            size={15}
+            color="var(--gbc-danger)"
+            style={{ flexShrink: 0, marginTop: "1px" }}
+          />
+          <div style={{ display: "flex", flexDirection: "column", gap: "2px", minWidth: 0 }}>
+            <span>{errorMessage}</span>
+            {error?.violations && error.violations.length > 0 && (
+              <span style={{ fontSize: "11px", opacity: 0.9 }}>{error.violations[0]}</span>
+            )}
+          </div>
+        </div>
+      )}
 
       {wipingOut && <PixelWipe phase="in" heroId={heroId} />}
     </div>

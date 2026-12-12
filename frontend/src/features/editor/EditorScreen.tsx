@@ -334,6 +334,20 @@ export function EditorScreen() {
           >
             {game.title}
           </h1>
+          <span
+            style={{
+              fontSize: "10px",
+              fontWeight: 900,
+              padding: "2px 6px",
+              borderRadius: "6px",
+              background: "var(--gbc-well)",
+              border: "1px solid var(--gbc-card-border)",
+              color: "var(--gbc-accent)",
+              flexShrink: 0,
+            }}
+          >
+            v{game.version}
+          </span>
         </div>
 
         <div style={{ display: "flex", alignItems: "center", gap: "6px", flexShrink: 0 }}>
@@ -435,11 +449,43 @@ export function EditorScreen() {
             </div>
 
             <div style={{ flex: 1, minWidth: 0 }}>
-              <div style={{ fontWeight: 900, fontSize: "14px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                {game.title}
+              <div style={{ display: "flex", alignItems: "center", gap: "6px", minWidth: 0 }}>
+                <div style={{ fontWeight: 900, fontSize: "14px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", flex: 1, minWidth: 0 }}>
+                  {game.title}
+                </div>
+                <span
+                  style={{
+                    fontSize: "10px",
+                    fontWeight: 900,
+                    padding: "1px 5px",
+                    borderRadius: "5px",
+                    background: "var(--gbc-well)",
+                    border: "1px solid var(--gbc-card-border)",
+                    color: "var(--gbc-accent)",
+                    flexShrink: 0,
+                  }}
+                >
+                  v{game.version}
+                </span>
               </div>
-              <div style={{ fontSize: "11.5px", fontWeight: 700, color: "var(--gbc-muted)", marginTop: "2px" }}>
-                {revising ? "Обновляю игру..." : "Скажи или выбери изменение"}
+              <div
+                title={game.lastChangeSummary ?? undefined}
+                style={{
+                  fontSize: "11.5px",
+                  fontWeight: 700,
+                  color: "var(--gbc-muted)",
+                  marginTop: "2px",
+                  display: "-webkit-box",
+                  WebkitLineClamp: 2,
+                  WebkitBoxOrient: "vertical",
+                  overflow: "hidden",
+                }}
+              >
+                {revising
+                  ? "Обновляю игру..."
+                  : game.lastChangeSummary
+                    ? game.lastChangeSummary
+                    : "Скажи или выбери изменение"}
               </div>
             </div>
           </div>
@@ -523,9 +569,33 @@ export function EditorScreen() {
             ))}
           </div>
 
-          <span className="gbc-sr-only" role="alert">
-            {editErrorMessage}
-          </span>
+          {hasEditError && editErrorMessage && (
+            <div
+              className="clay-alert clay-alert--error"
+              role="alert"
+              style={{
+                display: "flex",
+                alignItems: "flex-start",
+                gap: "8px",
+                padding: "8px 10px",
+                fontSize: "12px",
+              }}
+            >
+              <AlertCircle
+                size={15}
+                color="var(--gbc-danger)"
+                style={{ flexShrink: 0, marginTop: "1px" }}
+              />
+              <div style={{ display: "flex", flexDirection: "column", gap: "2px", minWidth: 0 }}>
+                <span>{editErrorMessage}</span>
+                {reviseError?.violations && reviseError.violations.length > 0 && (
+                  <span style={{ fontSize: "11px", opacity: 0.9 }}>
+                    {reviseError.violations[0]}
+                  </span>
+                )}
+              </div>
+            </div>
+          )}
 
           {/* Clean Text Revision Input + Highlighted Gold Send */}
           <form onSubmit={handleReviseSubmit} style={{ display: "flex", alignItems: "center", gap: "8px" }}>
@@ -539,6 +609,7 @@ export function EditorScreen() {
               onChange={(e) => {
                 const nextVal = e.target.value;
                 setInstruction(nextVal);
+                voice.cancelRefine();
                 if (nextVal.trim().length < 2) {
                   setVoiceReady(false);
                 }

@@ -17,8 +17,7 @@ import {
   type PuzzleSimSnapshot,
 } from "@kids-game/shared";
 import {
-  startLevelTransition,
-  stepLevelTransition,
+  renderPixelIrisWipe16Bit,
   type LevelTransitionState,
 } from "./levelTransition.ts";
 import { deriveVisualPalette, shadeHex, type VisualPalette } from "./paletteShade.ts";
@@ -55,6 +54,12 @@ const RENDER_H = 240;
 const HUD_H = 24;
 const MOVE_ANIM_SEC = 0.12;
 const UNDO_ANIM_SEC = 0.08;
+export const PUZZLE_CELEBRATE_SEC = 0.22;
+export const PUZZLE_IRIS_CLOSE_SEC = 0.4;
+export const PUZZLE_TRANSITION_DURATION =
+  PUZZLE_CELEBRATE_SEC + PUZZLE_IRIS_CLOSE_SEC;
+export const PUZZLE_IRIS_OPEN_SEC = 0.42;
+export const PUZZLE_BANNER_SEC = 1.5;
 
 export interface PuzzleInput {
   upPressed: boolean;
@@ -280,14 +285,23 @@ export function stepPuzzle(
     return sfxOut;
   }
 
-  const trans = stepLevelTransition(state, dt, anyInput);
-  if (trans.active) {
-    if (trans.shouldLoadNext && state.roomIndex + 1 < rooms.length) {
+  if (state.levelTransitionT > 0) {
+    state.levelTransitionT = Math.max(0, state.levelTransitionT - dt);
+    if (state.levelTransitionT <= 0 && state.roomIndex + 1 < rooms.length) {
       const nextIdx = state.roomIndex + 1;
       state.levelIndex = nextIdx;
       loadRoomFields(state, rooms[nextIdx], nextIdx);
+      state.levelRevealT = PUZZLE_IRIS_OPEN_SEC;
+      state.levelBannerT = PUZZLE_BANNER_SEC;
     }
     return sfxOut;
+  }
+
+  if ((state.levelRevealT ?? 0) > 0) {
+    state.levelRevealT = Math.max(0, (state.levelRevealT ?? 0) - dt);
+  }
+  if ((state.levelBannerT ?? 0) > 0) {
+    state.levelBannerT = Math.max(0, (state.levelBannerT ?? 0) - dt);
   }
 
   state.elapsed += dt;
@@ -436,7 +450,8 @@ export function stepPuzzle(
 
   if (isPuzzleRoomSolved(room, res.next)) {
     if (state.roomIndex + 1 < rooms.length) {
-      startLevelTransition(state);
+      state.levelTransitionT = PUZZLE_TRANSITION_DURATION;
+      state.queuedDir = null;
       sfxOut.push("levelClear");
     } else {
       state.won = true;
@@ -809,6 +824,90 @@ export function renderPuzzleFrame(
 
   ctx.textAlign = "left";
   ctx.textBaseline = "alphabetic";
+
+  if (!state.won) {
+    const worldScaleX = canvasW / RENDER_W;
+    const worldScaleY = canvasH / RENDER_H;
+    const focusX = (hx + 12) * worldScaleX;
+    const focusY = (hy + 12) * worldScaleY;
+    const maxR = Math.hypot(canvasW, canvasH);
+
+    if (state.levelTransitionT > 0 && state.levelTransitionT <= PUZZLE_IRIS_CLOSE_SEC) {
+      const closeT =
+        1 - Math.max(0, Math.min(1, state.levelTransitionT / PUZZLE_IRIS_CLOSE_SEC));
+      const eased = closeT * closeT * (3 - 2 * closeT);
+      renderPixelIrisWipe16Bit(
+        ctx,
+        canvasW,
+        canvasH,
+        focusX,
+        focusY,
+        maxR * (1 - eased),
+        3 * s,
+        "#0B1218"
+      );
+    }
+
+    const revealT = state.levelRevealT ?? 0;
+    if (revealT > 0) {
+      const openT = 1 - Math.max(0, Math.min(1, revealT / PUZZLE_IRIS_OPEN_SEC));
+      const eased = openT * openT * (3 - 2 * openT);
+      renderPixelIrisWipe16Bit(
+        ctx,
+        canvasW,
+        canvasH,
+        focusX,
+        focusY,
+        maxR * eased,
+        3 * s,
+        "#0B1218"
+      );
+    }
+
+    const bannerT = state.levelBannerT ?? 0;
+    if (
+      !state.introCardActive &&
+      bannerT > 0 &&
+      revealT < PUZZLE_IRIS_OPEN_SEC * 0.65
+    ) {
+      const label = room.name
+        ? `КОМНАТА ${state.roomIndex + 1}/${state.totalRooms} · ${room.name.slice(0, 18)}`
+        : `КОМНАТА ${state.roomIndex + 1}/${state.totalRooms}`;
+      const slideIn = Math.min(1, (PUZZLE_BANNER_SEC - bannerT) / 0.18);
+      const slideOut = Math.min(1, bannerT / 0.22);
+      const alphaSlide = Math.min(slideIn, slideOut);
+      ctx.font = `700 ${Math.round(5.4 * s)}px ${fontStack}`;
+      const measuredW =
+        typeof ctx.measureText === "function"
+          ? ctx.measureText(label).width
+          : label.length * 5.4 * s;
+      const bannerW = Math.min(
+        146 * scaleX,
+        Math.max(84 * scaleX, measuredW + 18 * scaleX)
+      );
+      const bannerX = (canvasW - bannerW) * 0.5;
+      const bannerY = (16 - (1 - alphaSlide) * 14) * scaleY;
+      const bannerH = 12 * scaleY;
+
+      ctx.fillStyle = "rgba(10, 16, 20, 0.88)";
+      ctx.fillRect(bannerX, bannerY, bannerW, bannerH);
+      ctx.strokeStyle = vp.accent;
+      ctx.lineWidth = Math.max(1, s);
+      ctx.strokeRect(
+        bannerX + 0.5 * s,
+        bannerY + 0.5 * s,
+        bannerW - 1 * s,
+        bannerH - 1 * s
+      );
+
+      ctx.fillStyle = "#F7F4E8";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(label, canvasW * 0.5, bannerY + bannerH * 0.5);
+      ctx.textAlign = "left";
+      ctx.textBaseline = "alphabetic";
+    }
+  }
 
   if (state.introCardActive && !state.won && def.introLine) {
     renderStoryIntroCard16Bit(ctx, {

@@ -360,7 +360,7 @@ export function PlatformerStage({ game, bootKey, compact = false }: PlatformerSt
         }
         setBtnPressed("b", true);
       } else if (!e.ctrlKey && !e.metaKey && !e.altKey && e.code === "KeyR") {
-        if (isPuzzle) {
+        if (isPuzzle && !puzzleSimRef.current?.won) {
           puzzleInputRef.current.resetPressed = true;
         } else {
           restartGame(false);
@@ -643,7 +643,7 @@ export function PlatformerStage({ game, bootKey, compact = false }: PlatformerSt
                 aria-label="Начать заново"
                 className="gbc-pill-btn"
                 onClick={() => {
-                  if (isPuzzle) {
+                  if (isPuzzle && !puzzleSimRef.current?.won) {
                     puzzleInputRef.current.resetPressed = true;
                   } else {
                     restartGame(false);

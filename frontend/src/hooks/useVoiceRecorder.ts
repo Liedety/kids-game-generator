@@ -28,6 +28,13 @@ interface NativeSpeechPlugin {
 
 const NativeSpeech = registerPlugin<NativeSpeechPlugin>("NativeSpeech");
 
+export function pickAudioFilename(mimeType: string): string {
+  if (/mp4|m4a|aac/i.test(mimeType)) return "idea.mp4";
+  if (/ogg|opus/i.test(mimeType)) return "idea.ogg";
+  if (/wav/i.test(mimeType)) return "idea.wav";
+  return "idea.webm";
+}
+
 const MAX_AUDIO_BYTES = 5 * 1024 * 1024;
 const MAX_RECORDING_MS = 30_000;
 
@@ -518,7 +525,10 @@ export function useVoiceRecorder({
 
         setStatus("processing");
         try {
-          const parsed = await apiClient.parseVoiceIdea(blob, "idea.webm");
+          const parsed = await apiClient.parseVoiceIdea(
+            blob,
+            pickAudioFilename(mimeType)
+          );
           onParsedRef.current(parsed);
           setStatus("idle");
         } catch (err) {
@@ -545,6 +555,11 @@ export function useVoiceRecorder({
     }
   }, [cleanupMedia, cleanupNativeListeners, finalizeSpokenAlternatives, startWebSpeech, status]);
 
+  const cancelRefine = useCallback(() => {
+    sessionSeqRef.current += 1;
+    setRefining(false);
+  }, []);
+
   return {
     status,
     refining,
@@ -552,6 +567,7 @@ export function useVoiceRecorder({
     error,
     modeLabel,
     clearError: () => setError(null),
+    cancelRefine,
     startRecording,
     stopRecording,
   };

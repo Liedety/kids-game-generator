@@ -160,7 +160,7 @@ async function requestJson<T>(
     throw new ApiClientError({
       status: 0,
       code: "NETWORK_ERROR",
-      message: "Сервер не отвечает. Проверь, включён ли Tailscale и запущен ли сервер.",
+      message: "Сервер не отвечает. Проверь подключение к интернету и попробуй снова.",
       retryable: true,
     });
   } finally {
@@ -352,6 +352,7 @@ export const apiClient = {
     const params = new URLSearchParams();
     if (query.sort) params.set("sort", query.sort);
     if (query.theme) params.set("theme", query.theme);
+    if (query.mode) params.set("mode", query.mode);
     if (query.q) params.set("q", query.q);
     if (query.limit !== undefined) params.set("limit", String(query.limit));
     if (query.offset !== undefined) params.set("offset", String(query.offset));
