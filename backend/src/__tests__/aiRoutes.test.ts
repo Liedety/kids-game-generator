@@ -554,4 +554,198 @@ describe("AI & Voice routes integration", () => {
     });
     expect(modRes.statusCode).toBe(422);
   });
+
+  it("enforces secondary IP rate limit across multiple users on POST /api/games/generate and isolates different IPs", async () => {
+    const sample = structuredClone(SAMPLE_GAMES[0]);
+    const llmFetch = vi.fn(async () =>
+      makeOpenAiResponse(JSON.stringify(sample))
+    );
+
+    const app = await buildApp({
+      config: {
+        databasePath: ":memory:",
+        trustProxy: true,
+        allowTestHeaders: true,
+        llm: {
+          baseUrl: "http://localhost:11434/v1",
+          apiKey: "",
+          model: "test-llm",
+          timeoutMs: 5000,
+          maxRetries: 1,
+        },
+      },
+      llmFetch: llmFetch as typeof fetch,
+    });
+    appsToClose.push(app);
+
+    const ipShared = "203.0.113.10";
+    const ipOther = "203.0.113.20";
+
+    const regUser = async (nickname: string, ip: string): Promise<string> => {
+      const res = await app.inject({
+        method: "POST",
+        url: "/api/auth/register-nickname",
+        headers: { "x-forwarded-for": ip },
+        payload: { nickname },
+      });
+      expect(res.statusCode).toBe(201);
+      return (res.json() as { token: string }).token;
+    };
+
+    const tokenA = await regUser("ИпЛимитА1", ipShared);
+    const tokenB = await regUser("ИпЛимитБ2", ipShared);
+    const tokenC = await regUser("ИпЛимитВ3", ipShared);
+    const tokenOther = await regUser("ИпЛимитД4", ipOther);
+
+    const callsByUser: Array<[string, number]> = [
+      [tokenA, 25],
+      [tokenB, 25],
+      [tokenC, 10],
+    ];
+    for (const [token, count] of callsByUser) {
+      for (let i = 0; i < count; i += 1) {
+        const res = await app.inject({
+          method: "POST",
+          url: "/api/games/generate",
+          headers: {
+            Authorization: `Bearer ${token}`,
+            "x-forwarded-for": ipShared,
+          },
+          payload: { mode: "platformer", themeId: "space", goal: `Уровень ${i + 1}` },
+        });
+        expect(res.statusCode).toBe(201);
+      }
+    }
+
+    // 61st request from same IP across users must be blocked by secondary IP limiter
+    const blockedIp = await app.inject({
+      method: "POST",
+      url: "/api/games/generate",
+      headers: {
+        Authorization: `Bearer ${tokenC}`,
+        "x-forwarded-for": ipShared,
+      },
+      payload: { mode: "platformer", themeId: "space", goal: "Лишний запрос с IP" },
+    });
+    expect(blockedIp.statusCode).toBe(429);
+    expect((blockedIp.json() as { error: { code: string } }).error.code).toBe(
+      "RATE_LIMITED"
+    );
+
+    // Different IP is unaffected
+    const otherIpRes = await app.inject({
+      method: "POST",
+      url: "/api/games/generate",
+      headers: {
+        Authorization: `Bearer ${tokenOther}`,
+        "x-forwarded-for": ipOther,
+      },
+      payload: { mode: "platformer", themeId: "space", goal: "Другой IP" },
+    });
+    expect(otherIpRes.statusCode).toBe(201);
+  });
+
+  it("enforces secondary IP rate limit on POST /api/games/:id/revise as well", async () => {
+    const sample = structuredClone(SAMPLE_GAMES[0]);
+    const llmFetch = vi.fn(async (_url: unknown, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body ?? "{}")) as {
+        messages?: Array<{ content: string }>;
+      };
+      const sys = body.messages?.[0]?.content ?? "";
+      if (sys.includes("редактор")) {
+        return makeOpenAiResponse(
+          JSON.stringify({
+            definition: sample,
+            changeSummary: "Небольшая правка",
+          })
+        );
+      }
+      return makeOpenAiResponse(JSON.stringify(sample));
+    });
+
+    const app = await buildApp({
+      config: {
+        databasePath: ":memory:",
+        trustProxy: true,
+        allowTestHeaders: true,
+        llm: {
+          baseUrl: "http://localhost:11434/v1",
+          apiKey: "",
+          model: "test-llm",
+          timeoutMs: 5000,
+          maxRetries: 1,
+        },
+      },
+      llmFetch: llmFetch as typeof fetch,
+    });
+    appsToClose.push(app);
+
+    const ipShared = "198.51.100.5";
+    const ipOther = "198.51.100.9";
+
+    const setupUserAndGame = async (nickname: string, ip: string) => {
+      const reg = await app.inject({
+        method: "POST",
+        url: "/api/auth/register-nickname",
+        headers: { "x-forwarded-for": ip },
+        payload: { nickname },
+      });
+      expect(reg.statusCode).toBe(201);
+      const token = (reg.json() as { token: string }).token;
+      const gen = await app.inject({
+        method: "POST",
+        url: "/api/games/generate",
+        headers: { Authorization: `Bearer ${token}`, "x-forwarded-for": ip },
+        payload: { mode: "platformer", themeId: "space", goal: "Собери звёзды" },
+      });
+      expect(gen.statusCode).toBe(201);
+      const gameId = (gen.json() as { game: { id: string } }).game.id;
+      return { token, gameId };
+    };
+
+    // 3 generate calls from ipShared (3/60)
+    const u1 = await setupUserAndGame("РевИпЮзер1", ipShared);
+    const u2 = await setupUserAndGame("РевИпЮзер2", ipShared);
+    const u3 = await setupUserAndGame("РевИпЮзер3", ipShared);
+    const uOther = await setupUserAndGame("РевИпДругой", ipOther);
+
+    // 57 revise calls from ipShared -> total 60/60 (each user <= 20 < 30 per-user limit)
+    const counts: Array<[{ token: string; gameId: string }, number]> = [
+      [u1, 20],
+      [u2, 20],
+      [u3, 17],
+    ];
+    for (const [u, n] of counts) {
+      for (let i = 0; i < n; i += 1) {
+        const res = await app.inject({
+          method: "POST",
+          url: `/api/games/${u.gameId}/revise`,
+          headers: { Authorization: `Bearer ${u.token}`, "x-forwarded-for": ipShared },
+          payload: { instruction: `Правка ${i + 1}` },
+        });
+        expect(res.statusCode).toBe(200);
+      }
+    }
+
+    // 61st AI call from ipShared via revise -> 429 RATE_LIMITED
+    const blockedRevise = await app.inject({
+      method: "POST",
+      url: `/api/games/${u3.gameId}/revise`,
+      headers: { Authorization: `Bearer ${u3.token}`, "x-forwarded-for": ipShared },
+      payload: { instruction: "Лишняя правка" },
+    });
+    expect(blockedRevise.statusCode).toBe(429);
+    expect((blockedRevise.json() as { error: { code: string } }).error.code).toBe(
+      "RATE_LIMITED"
+    );
+
+    // Different IP still works
+    const allowedOther = await app.inject({
+      method: "POST",
+      url: `/api/games/${uOther.gameId}/revise`,
+      headers: { Authorization: `Bearer ${uOther.token}`, "x-forwarded-for": ipOther },
+      payload: { instruction: "Правка с другого IP" },
+    });
+    expect(allowedOther.statusCode).toBe(200);
+  });
 });
