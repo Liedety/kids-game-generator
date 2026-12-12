@@ -15,7 +15,8 @@
     "test": "npm run build:shared && npm run test --workspaces --if-present",
     "dev:backend": "npm run dev --workspace=@kids-game/backend",
     "dev:frontend": "npm run dev --workspace=@kids-game/frontend",
-    "dev": "concurrently -n API,WEB -c blue,green \"npm run dev:backend\" \"npm run dev:frontend\""
+    "dev": "concurrently -n API,WEB -c blue,green \"npm run dev:backend\" \"npm run dev:frontend\"",
+    "eval:free": "npm run eval:free --workspace=@kids-game/backend"
   },
   "devDependencies": {
     "concurrently": "^9.1.2"
