@@ -183,6 +183,7 @@ export const LevelDefSchema = z.object({
     y: z.number().min(0).max(1200),
     sprite: GoalSpriteSchema.default("flag"),
   }),
+  goalCoinsRequired: z.number().int().min(0).max(20).optional(),
   itemSprite: ItemSpriteSchema.default("coin"),
   platforms: z.array(PlatformTileSchema).min(1).max(60),
   enemies: z.array(EnemyDefSchema).max(20).default([]),

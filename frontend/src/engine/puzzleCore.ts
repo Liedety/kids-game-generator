@@ -98,6 +98,7 @@ export interface PuzzleSimState extends LevelTransitionState {
   introCardElapsed: number;
   toastText: string;
   toastT: number;
+  queuedDir: PuzzleDir | null;
 }
 
 export function computePuzzleStars(
@@ -168,6 +169,7 @@ function loadRoomFields(
   state.crateAnimIndex = -1;
   state.crateFromX = 0;
   state.crateFromY = 0;
+  state.queuedDir = null;
   state.particles = createParticlePool();
 }
 
@@ -218,6 +220,7 @@ export function createPuzzleState(
     introCardElapsed: 0,
     toastText: "",
     toastT: 0,
+    queuedDir: null,
     levelTransitionT: 0,
     levelRevealT: 0,
     levelBannerT: 0,
@@ -300,6 +303,7 @@ export function stepPuzzle(
 
   // Undo last move (B): 80ms reverse dash + 2-3 grey sparks
   if (input.undoPressed && state.history.length > 0) {
+    state.queuedDir = null;
     const prev = state.history.pop()!;
     const fromPx = tileCenterPx(room, state.px, state.py);
     const dirX = Math.sign(prev.px - state.px);
@@ -323,8 +327,13 @@ export function stepPuzzle(
     return sfxOut;
   }
 
-  // Hint (A): live BFS from current state
+  // Hint (A): live BFS from current state (skip re-solve if already cached)
   if (input.hintPressed) {
+    if (state.hintDir !== null) {
+      state.toastText = "ПОДСКАЗКА";
+      state.toastT = 0.9;
+      return sfxOut;
+    }
     const snap = getCurrentSnapshot(state);
     const solved = solvePuzzleRoomBfs(room, snap);
     state.hintsUsed += 1;
@@ -342,7 +351,16 @@ export function stepPuzzle(
     return sfxOut;
   }
 
-  const dir = readPressedDir(input);
+  const pressedDir = readPressedDir(input);
+  if (state.animT > 0.015) {
+    if (pressedDir) {
+      state.queuedDir = pressedDir;
+    }
+    return sfxOut;
+  }
+
+  const dir = pressedDir ?? state.queuedDir;
+  state.queuedDir = null;
   if (!dir) return sfxOut;
 
   state.facing = dir;
@@ -352,6 +370,9 @@ export function stepPuzzle(
     return sfxOut;
   }
 
+  if (state.history.length >= 200) {
+    state.history.shift();
+  }
   state.history.push(before);
   state.heroFromX = before.px;
   state.heroFromY = before.py;

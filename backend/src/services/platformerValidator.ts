@@ -622,12 +622,13 @@ function sanitizeLevel(
   platforms = clearHazardsNearPoint(platforms, spawnX, spawnY, 18, 14);
   platforms = clearHazardsNearPoint(platforms, goalX, goalY, 14, 12);
 
-  // Drop secondary overlapping thin solid shelves that collide with existing platforms
+  // Drop secondary overlapping thin solid shelves and mystery/breakable blocks that collide with existing platforms
   const dedupedPlatforms: PlatformTile[] = [];
   for (const p of platforms) {
     if (
-      p.kind === "solid" &&
-      p.h <= 10 &&
+      ((p.kind === "solid" && p.h <= 10) ||
+        p.kind === "mystery" ||
+        p.kind === "breakable") &&
       dedupedPlatforms.some(
         (kept) =>
           kept.kind !== "hazard" &&
@@ -842,15 +843,21 @@ function sanitizeLevel(
     ...(keys ?? []),
     ...(powerUps ?? []),
   ];
-  const dedupedCoins = coins.filter(
-    (c) =>
-      !reservedItems.some(
-        (it) => Math.abs(c.x - it.x) < 12 && Math.abs(c.y - it.y) < 12
-      ) &&
-      !checkpoints.some(
-        (cp) => Math.abs(c.x - cp.x) < 16 && Math.abs(c.y - cp.y) < 16
-      )
-  );
+  const dedupedCoins: Array<{ x: number; y: number }> = [];
+  for (const c of coins) {
+    const hitsReserved = reservedItems.some(
+      (it) => Math.abs(c.x - it.x) < 12 && Math.abs(c.y - it.y) < 12
+    );
+    const hitsCheckpoint = checkpoints.some(
+      (cp) => Math.abs(c.x - cp.x) < 16 && Math.abs(c.y - cp.y) < 16
+    );
+    const tooCloseToOtherCoin = dedupedCoins.some(
+      (kept) => Math.hypot(kept.x - c.x, kept.y - c.y) < 10
+    );
+    if (!hitsReserved && !hitsCheckpoint && !tooCloseToOtherCoin) {
+      dedupedCoins.push(c);
+    }
+  }
 
   // Snap boss (if patrol or hop) onto supporting platform
   let boss: BossDef | undefined = level.boss;

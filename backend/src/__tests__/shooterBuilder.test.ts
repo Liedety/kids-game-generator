@@ -182,4 +182,16 @@ describe("Radiant-lite Shooter Builder & Validator", () => {
     );
     expect(lavaBuilt.shooter!.boss.attackPattern).toBe("burst");
   });
+
+  it("assigns and preserves rapid, twin, and heavy weaponStyle", () => {
+    const twinBuilt = buildShooterFromBlueprint(
+      makeShooterBp({ weaponStyle: "twin" })
+    );
+    expect(twinBuilt.shooter!.weaponStyle).toBe("twin");
+
+    const heavyBuilt = buildShooterFromBlueprint(
+      makeShooterBp({ projectileKind: "fireball" })
+    );
+    expect(heavyBuilt.shooter!.weaponStyle).toBe("heavy");
+  });
 });

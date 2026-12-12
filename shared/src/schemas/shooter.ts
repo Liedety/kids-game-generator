@@ -38,6 +38,10 @@ export const SHOOTER_DROP_KINDS = ["spread", "heart", "freeze"] as const;
 export const ShooterDropKindSchema = z.enum(SHOOTER_DROP_KINDS);
 export type ShooterDropKind = z.infer<typeof ShooterDropKindSchema>;
 
+export const SHOOTER_WEAPON_STYLES = ["rapid", "twin", "heavy"] as const;
+export const ShooterWeaponStyleSchema = z.enum(SHOOTER_WEAPON_STYLES);
+export type ShooterWeaponStyle = z.infer<typeof ShooterWeaponStyleSchema>;
+
 export const ShooterWaveDefSchema = z.object({
   pattern: ShooterWavePatternSchema.default("wedge"),
   enemySprite: EnemySpriteSchema.default("ufo"),
@@ -63,6 +67,7 @@ export const ShooterDefSchema = z.object({
   weather: WeatherTypeSchema.default("stars"),
   visualStyle: VisualStyleSchema.optional(),
   projectileKind: ProjectileKindSchema.default("laser"),
+  weaponStyle: ShooterWeaponStyleSchema.optional(),
   bulletSpeed: z.number().min(45).max(110).default(72),
   waves: z.array(ShooterWaveDefSchema).min(5).max(7),
   boss: ShooterBossDefSchema,
@@ -93,6 +98,7 @@ export const ShooterBlueprintSchema = z.object({
   weather: WeatherTypeSchema.default("stars"),
   visualStyle: VisualStyleSchema.optional(),
   projectileKind: ProjectileKindSchema.default("laser"),
+  weaponStyle: ShooterWeaponStyleSchema.optional(),
   waves: z.array(ShooterWaveDefSchema).min(5).max(7),
   boss: ShooterBossDefSchema,
 });

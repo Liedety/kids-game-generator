@@ -28,6 +28,56 @@ import { diffMult, mulberry32 } from "./common.js";
 
 const ELEVATION_BANDS = [124, 112, 100, 88, 76, 64] as const;
 const MAX_BAND_IDX = ELEVATION_BANDS.length - 1;
+
+const BIOME_SECONDARY_ENEMIES: Record<BiomeType, EnemySpriteId[]> = {
+  forest: ["bee", "beetle", "spider", "slime"],
+  space: ["drone", "ufo", "alien", "turret"],
+  desert: ["scorpion", "mummy", "spider", "bat"],
+  snow: ["yeti", "snowman", "ghost", "drone"],
+  castle: ["pirate_skull", "skeleton", "bat", "ghost"],
+  lava: ["fire_imp", "dragon", "golem", "meteor"],
+  sky: ["bee", "drone", "ufo", "ghost"],
+  underwater: ["jellyfish", "octopus", "crab", "shark_bot"],
+};
+
+function pickDistinctSecondaryEnemy(
+  biome: BiomeType,
+  primary: EnemySpriteId,
+  rng: () => number
+): EnemySpriteId {
+  const pool = (BIOME_SECONDARY_ENEMIES[biome] ?? BIOME_SECONDARY_ENEMIES.forest).filter(
+    (e) => e !== primary
+  );
+  if (pool.length === 0) return primary === "bat" ? "slime" : "bat";
+  return pool[Math.floor(rng() * pool.length) % pool.length];
+}
+
+function tuneHeroPhysicsByWorld(blueprint: PlatformerBlueprint): PlatformerBlueprint["hero"] {
+  const hero = { ...blueprint.hero };
+  const primaryBiome = blueprint.levels[0]?.biome ?? "forest";
+  const isDefaultGravity = hero.gravity >= 305 && hero.gravity <= 345;
+  const isDefaultSpeed = hero.speed >= 70 && hero.speed <= 82;
+  const isDefaultJump = hero.jumpForce >= 148 && hero.jumpForce <= 162;
+
+  if (primaryBiome === "space" || primaryBiome === "sky") {
+    if (isDefaultGravity) hero.gravity = 255;
+    if (isDefaultJump) hero.jumpForce = 150;
+  } else if (primaryBiome === "underwater") {
+    if (isDefaultGravity) hero.gravity = 225;
+    if (isDefaultJump) hero.jumpForce = 142;
+    hero.maxJumps = Math.max(hero.maxJumps, 2);
+  }
+
+  if (blueprint.subgenre === "runner") {
+    if (isDefaultSpeed) hero.speed = 92;
+    if (isDefaultJump) hero.jumpForce = 158;
+  } else if (blueprint.subgenre === "obby") {
+    if (isDefaultSpeed) hero.speed = 82;
+    hero.maxJumps = Math.max(hero.maxJumps, 2);
+  }
+
+  return hero;
+}
 const LEVEL_H = 144;
 const GROUND_H = 16;
 const PLAT_H = 7;
@@ -156,9 +206,18 @@ const FLYER_SPRITES = new Set<string>([
   "ghost",
   "dragon",
   "meteor",
+  "drone",
+  "jellyfish",
+  "fire_imp",
 ]);
 
-const JUMPER_SPRITES = new Set<string>(["slime", "snowman", "spider"]);
+const JUMPER_SPRITES = new Set<string>([
+  "slime",
+  "snowman",
+  "spider",
+  "yeti",
+  "scorpion",
+]);
 
 function diffSpeedMult(difficulty: Difficulty): number {
   return diffMult(difficulty, 1.2);
@@ -384,6 +443,10 @@ function buildHorizontalLevel(
   );
   const pacing = computePacingMetrics(difficulty, levelIndex, totalLevels, subgenre);
   const spdMult = diffSpeedMult(difficulty);
+  const secondaryEnemy =
+    bp.secondaryEnemySprite && bp.secondaryEnemySprite !== bp.enemySprite
+      ? bp.secondaryEnemySprite
+      : pickDistinctSecondaryEnemy(bp.biome, bp.enemySprite, rng);
   const defaultBehavior = inferEnemyBehavior(bp.enemySprite);
   const allowSecondEnemy = difficulty !== "easy" && levelIndex >= 1;
   const middleCount = Math.max(1, blocks.length - 2);
@@ -433,12 +496,15 @@ function buildHorizontalLevel(
     overGap = false
   ) => {
     if (enemies.length >= 20) return;
-    if (overGap && defaultBehavior === "flyer") {
+    const useSecondary = enemies.length % 2 === 1;
+    const sprite = useSecondary ? secondaryEnemy : bp.enemySprite;
+    const behavior = useSecondary ? inferEnemyBehavior(sprite) : defaultBehavior;
+    if (overGap && behavior === "flyer") {
       const lift = difficulty === "easy" || subgenre === "runner" ? 26 : 16;
       enemies.push({
         x: Math.round(x),
         y: Math.max(24, Math.round(groundY - lift)),
-        sprite: bp.enemySprite,
+        sprite,
         behavior: "flyer",
         speed: Math.round(28 * spdMult),
         range: Math.max(12, Math.round(range)),
@@ -446,15 +512,15 @@ function buildHorizontalLevel(
       });
       return;
     }
-    const behavior: EnemyBehavior =
-      defaultBehavior === "flyer" ? "flyer" : defaultBehavior;
+    const resolvedBehavior: EnemyBehavior =
+      behavior === "flyer" ? "flyer" : behavior;
     const y =
-      behavior === "flyer" ? Math.max(24, groundY - 18) : groundY - 8;
+      resolvedBehavior === "flyer" ? Math.max(24, groundY - 18) : groundY - 8;
     enemies.push({
       x: Math.round(x),
       y: Math.round(y),
-      sprite: bp.enemySprite,
-      behavior,
+      sprite,
+      behavior: resolvedBehavior,
       speed: Math.round(26 * spdMult),
       range: Math.max(12, Math.round(range)),
       stompable: true,
@@ -1185,10 +1251,16 @@ function buildHorizontalLevel(
       });
       platforms.push({ x: exitX, y: exitY, w: exitW, h: GROUND_H, kind: "solid" });
 
-      if (rng() < 0.25) {
+      const boxX = lowX + 42;
+      const boxY = upperY - 24;
+      if (
+        rng() < 0.25 &&
+        boxY >= 20 &&
+        !hasPlatformOverlap(platforms, boxX, boxY, 12, 12, 2)
+      ) {
         platforms.push({
-          x: lowX + 42,
-          y: cursorY - 28,
+          x: boxX,
+          y: boxY,
           w: 12,
           h: 12,
           kind: "mystery",
@@ -1545,6 +1617,17 @@ function buildHorizontalLevel(
     cursorX += goalW + 12;
   }
 
+  const cappedCoins = coins.slice(0, 40);
+  const goalCoinsRequired =
+    bp.goalCoinsRequired !== undefined
+      ? Math.min(cappedCoins.length, Math.max(0, bp.goalCoinsRequired))
+      : !isFinal &&
+          subgenre === "classic" &&
+          cappedCoins.length >= 8 &&
+          (levelIndex === 1 || rng() < 0.35)
+        ? Math.max(3, Math.min(8, Math.floor(cappedCoins.length * 0.45)))
+        : 0;
+
   return {
     name: bp.name,
     biome: bp.biome,
@@ -1555,10 +1638,11 @@ function buildHorizontalLevel(
     height: LEVEL_H,
     spawn,
     goal,
+    ...(goalCoinsRequired > 0 ? { goalCoinsRequired } : {}),
     itemSprite: resolveCollectibleItemSprite(bp.itemSprite, bp.biome),
     platforms: platforms.slice(0, 60),
     enemies: enemies.slice(0, 20),
-    coins: coins.slice(0, 40),
+    coins: cappedCoins,
     checkpoints: checkpoints.slice(0, 12),
     teleports: teleports.slice(0, 6),
     keys: subgenre === "runner" || keys.length === 0 ? undefined : keys.slice(0, 6),
@@ -1580,6 +1664,10 @@ function buildVerticalLevel(
   const blocks = normalizeVerticalBlocks(bp.blocks, rng);
   const spdMult = diffSpeedMult(difficulty);
   const totalHeight = Math.max(380, 90 + blocks.length * 64);
+  const secondaryEnemy =
+    bp.secondaryEnemySprite && bp.secondaryEnemySprite !== bp.enemySprite
+      ? bp.secondaryEnemySprite
+      : pickDistinctSecondaryEnemy(bp.biome, bp.enemySprite, rng);
   const defaultBehavior = inferEnemyBehavior(bp.enemySprite);
 
   const platforms: PlatformTile[] = [];
@@ -1642,11 +1730,14 @@ function buildVerticalLevel(
       if (i === 2 && !isFinal && keys.length < 2) {
         keys.push({ x: x2 + 28, y: y2 - 12 });
       } else if (enemies.length < 20) {
+        const useSecondary = enemies.length % 2 === 1;
+        const sprite = useSecondary ? secondaryEnemy : bp.enemySprite;
+        const behavior = useSecondary ? inferEnemyBehavior(sprite) : defaultBehavior;
         enemies.push({
           x: x2 + 28,
-          y: defaultBehavior === "flyer" ? y2 - 16 : y2 - 8,
-          sprite: bp.enemySprite,
-          behavior: defaultBehavior,
+          y: behavior === "flyer" ? y2 - 16 : y2 - 8,
+          sprite,
+          behavior,
           speed: Math.round(24 * spdMult),
           range: 14,
           stompable: true,
@@ -1763,6 +1854,8 @@ export function buildPlatformerFromBlueprint(
         )
   );
 
+  const tunedHero = tuneHeroPhysicsByWorld(blueprint);
+
   return {
     mode: "platformer",
     subgenre: blueprint.subgenre,
@@ -1777,7 +1870,7 @@ export function buildPlatformerFromBlueprint(
     controlsHint: blueprint.controlsHint,
     difficulty: blueprint.difficulty,
     palette: blueprint.palette,
-    hero: blueprint.hero,
+    hero: tunedHero,
     level: builtLevels[0],
     levels: builtLevels,
     blueprint: { ...blueprint, seed },

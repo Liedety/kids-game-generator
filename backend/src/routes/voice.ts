@@ -56,8 +56,9 @@ export const voiceRoutes: FastifyPluginAsync = async (app) => {
       preHandler: [app.ctx.optionalAuth],
       config: {
         rateLimit: {
-          max: 25,
+          max: 15,
           timeWindow: "5 minutes",
+          keyGenerator: (request) => extractAiRateLimitKey(app, request),
         },
       },
     },

@@ -15,6 +15,7 @@ import {
   type GameJoinRow,
 } from "../db/gameMapper.js";
 import { AppError } from "../errors.js";
+import { extractAiRateLimitKey } from "./gamesAi.js";
 
 export {
   mapGameRowToCatalogItem,
@@ -266,7 +267,16 @@ export const gamesCatalogRoutes: FastifyPluginAsync = async (app) => {
 
   app.post<{ Params: { id: string } }>(
     "/api/games/:id/remix",
-    { preHandler: [app.ctx.requireAuth] },
+    {
+      preHandler: [app.ctx.requireAuth],
+      config: {
+        rateLimit: {
+          max: 20,
+          timeWindow: "5 minutes",
+          keyGenerator: (request) => extractAiRateLimitKey(app, request),
+        },
+      },
+    },
     async (request, reply): Promise<GameResponse> => {
       if (!request.user) {
         throw new AppError({
@@ -290,6 +300,24 @@ export const gamesCatalogRoutes: FastifyPluginAsync = async (app) => {
           statusCode: 403,
           code: "FORBIDDEN",
           message: "Ремикс можно сделать только из опубликованной игры.",
+        });
+      }
+
+      let rawDefinition: unknown;
+      try {
+        rawDefinition = JSON.parse(row.definition_json);
+      } catch {
+        throw new AppError({
+          statusCode: 422,
+          code: "INVALID_GAME_DEFINITION",
+          message: "Исходная игра повреждена и не может быть скопирована.",
+        });
+      }
+      if (!GameDefinitionSchema.safeParse(rawDefinition).success) {
+        throw new AppError({
+          statusCode: 422,
+          code: "INVALID_GAME_DEFINITION",
+          message: "Исходная игра повреждена и не может быть скопирована.",
         });
       }
 

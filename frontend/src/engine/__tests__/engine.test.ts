@@ -30,6 +30,7 @@ import {
 } from "../pixelParticles16Bit.ts";
 import { computeVictoryStars } from "../victoryScreen.ts";
 import {
+  BOSS_24_MATRICES,
   CLOSED_HELMET_SPRITES,
   ENEMY_MATRICES,
   HERO_HEAD_Y_OFFSET,
@@ -1941,6 +1942,9 @@ describe("Modular 2D Pixel-Art Platformer Engine", () => {
     keySt.px = 2;
     keySt.py = 1;
     stepPuzzle(keySt, keyTestGame, { ...idle, rightPressed: true }, 0.016);
+    for (let i = 0; i < 3; i += 1) {
+      stepPuzzle(keySt, keyTestGame, idle, 0.05);
+    }
     stepPuzzle(keySt, keyTestGame, { ...idle, rightPressed: true }, 0.016);
     expect(keySt.keysCollected.length).toBe(1);
 
@@ -1970,6 +1974,9 @@ describe("Modular 2D Pixel-Art Platformer Engine", () => {
     };
     const crackSt = createPuzzleState(crackTestGame, 2);
     stepPuzzle(crackSt, crackTestGame, { ...idle, rightPressed: true }, 0.016); // onto C (3,3)
+    for (let i = 0; i < 3; i += 1) {
+      stepPuzzle(crackSt, crackTestGame, idle, 0.05);
+    }
     stepPuzzle(crackSt, crackTestGame, { ...idle, upPressed: true }, 0.016);   // off C -> collapsed
     expect(crackSt.broken).toContain("3,3");
 
@@ -2065,6 +2072,202 @@ describe("Modular 2D Pixel-Art Platformer Engine", () => {
           b.y + 16 > p.y;
         expect(overlaps).toBe(false);
       }
+    }
+  });
+
+  it("buffers at most 1 puzzle direction mid-animation without snapping or jitter", () => {
+    const basePuzzle = SAMPLE_GAMES.find((g) => g.mode === "puzzle")!;
+    const openGame = structuredClone(basePuzzle);
+    openGame.puzzle!.rooms[0] = {
+      name: "Буфер",
+      biome: "castle",
+      weather: "none",
+      crateStyle: "book",
+      width: 10,
+      height: 7,
+      grid: [
+        "##########",
+        "#........#",
+        "#....T...#",
+        "#........#",
+        "#........#",
+        "#........#",
+        "##########",
+      ],
+      spawn: { x: 2, y: 3 },
+      crates: [{ x: 6, y: 3 }],
+      parMoves: 5,
+    };
+    const st = createPuzzleState(openGame, 0);
+    const idle = {
+      upPressed: false,
+      downPressed: false,
+      leftPressed: false,
+      rightPressed: false,
+      hintPressed: false,
+      undoPressed: false,
+      resetPressed: false,
+    };
+
+    stepPuzzle(st, openGame, { ...idle, rightPressed: true }, 0.016);
+    expect(st.px).toBe(3);
+    expect(st.moves).toBe(1);
+    expect(st.animT).toBeGreaterThan(0.05);
+
+    // Spam 3 direction presses mid-glide: position must stay 3 and only last dir is queued
+    stepPuzzle(st, openGame, { ...idle, rightPressed: true }, 0.016);
+    stepPuzzle(st, openGame, { ...idle, downPressed: true }, 0.016);
+    stepPuzzle(st, openGame, { ...idle, rightPressed: true }, 0.016);
+    expect(st.px).toBe(3);
+    expect(st.moves).toBe(1);
+    expect(st.queuedDir).toBe("right");
+
+    // Advance until active glide finishes; queued step fires cleanly once
+    for (let i = 0; i < 4; i += 1) {
+      stepPuzzle(st, openGame, idle, 0.04);
+    }
+    expect(st.px).toBe(4);
+    expect(st.moves).toBe(2);
+    expect(st.queuedDir).toBeNull();
+  });
+
+  it("supports goalCoinsRequired lock in platformerCore and twin/heavy weapon styles in shooterCore", () => {
+    const platBase = structuredClone(SAMPLE_GAMES[0]);
+    const lvl = platBase.levels![0];
+    lvl.goalCoinsRequired = 2;
+    const platSt = createPlatformerState(platBase, 0);
+    platSt.introCardActive = false;
+    platSt.levelCoinsGotCount = 1;
+    platSt.px = lvl.goal.x;
+    platSt.py = lvl.goal.y;
+    stepPlatformer(platSt, platBase, IDLE_INPUT, 0.016);
+    expect(platSt.levelTransitionT).toBe(0);
+    expect(platSt.toastText).toContain("СОБЕРИ ЕЩЁ 1");
+
+    const shooterBase = SAMPLE_GAMES.find((g) => g.mode === "shooter")!;
+    const twinShooter = structuredClone(shooterBase);
+    twinShooter.shooter!.weaponStyle = "twin";
+    const twinSt = createShooterState(twinShooter);
+    twinSt.introCardActive = false;
+    stepShooter(
+      twinSt,
+      twinShooter,
+      { left: false, right: false, fireHeld: false, firePressed: true, dashPressed: false },
+      0.016
+    );
+    const playerBullets = twinSt.bullets.filter((b) => b.fromPlayer);
+    expect(playerBullets.length).toBe(2);
+
+    const heavyShooter = structuredClone(shooterBase);
+    heavyShooter.shooter!.weaponStyle = "heavy";
+    const heavySt = createShooterState(heavyShooter);
+    heavySt.introCardActive = false;
+    stepShooter(
+      heavySt,
+      heavyShooter,
+      { left: false, right: false, fireHeld: false, firePressed: true, dashPressed: false },
+      0.016
+    );
+    const heavyBullets = heavySt.bullets.filter((b) => b.fromPlayer);
+    expect(heavyBullets.length).toBe(1);
+    expect(heavyBullets[0].damage).toBe(2);
+  });
+
+  it("validates 29 hero 12x12 matrices, 26 enemy 12x12 matrices, and 8 native 24x24 boss matrices without breaking canvas save/restore", () => {
+    const heroKeys = Object.keys(HERO_MATRICES);
+    expect(heroKeys.length).toBe(29);
+    for (const key of heroKeys) {
+      const m = HERO_MATRICES[key as keyof typeof HERO_MATRICES];
+      expect(m).toHaveLength(12);
+      for (const row of m) {
+        expect(row).toHaveLength(12);
+        expect(row).toMatch(/^[.#AEW]+$/);
+      }
+    }
+
+    const enemyKeys = Object.keys(ENEMY_MATRICES);
+    expect(enemyKeys.length).toBe(26);
+    for (const key of enemyKeys) {
+      const m = ENEMY_MATRICES[key as keyof typeof ENEMY_MATRICES];
+      expect(m).toHaveLength(12);
+      for (const row of m) {
+        expect(row).toHaveLength(12);
+        expect(row).toMatch(/^[.#AEW]+$/);
+      }
+    }
+
+    const bossKeys = Object.keys(BOSS_24_MATRICES);
+    expect(bossKeys.length).toBe(8);
+    for (const key of bossKeys) {
+      const m = BOSS_24_MATRICES[key as keyof typeof BOSS_24_MATRICES]!;
+      expect(m).toHaveLength(24);
+      for (const row of m) {
+        expect(row).toHaveLength(24);
+        expect(row).toMatch(/^[.#AEW]+$/);
+      }
+    }
+
+    // Verify platformer & shooter 24x24 boss rendering maintains saveCount === 1 && restoreCount === 1
+    const platBossGame = SAMPLE_GAMES.find((g) => g.mode === "platformer" && g.levels?.[2]?.boss)!;
+    const platBossSt = createPlatformerState(platBossGame, 2);
+    platBossSt.introCardActive = false;
+    platBossSt.grounded = true;
+    platBossSt.vy = 0;
+    platBossSt.squashX = 1;
+    platBossSt.squashY = 1;
+
+    const shooterBossGame = SAMPLE_GAMES.find((g) => g.mode === "shooter")!;
+    const shooterBossSt = createShooterState(shooterBossGame);
+    shooterBossSt.introCardActive = false;
+    shooterBossSt.boss = {
+      name: "Матка",
+      sprite: "ufo",
+      x: 68,
+      y: 22,
+      dir: 1,
+      hp: 10,
+      maxHp: 10,
+      speed: 25,
+      fireRate: 1,
+      fireTimer: 1,
+      attackPattern: "spread",
+      hitFlashT: 0,
+      alive: true,
+    };
+
+    for (const run of [
+      (ctx: CanvasRenderingContext2D) => renderPlatformerFrame(ctx, platBossSt, platBossGame, 500),
+      (ctx: CanvasRenderingContext2D) => renderShooterFrame(ctx, shooterBossSt, shooterBossGame, 500),
+    ]) {
+      let saveCount = 0;
+      let restoreCount = 0;
+      const mockCtx = {
+        canvas: { width: 640, height: 480 },
+        fillStyle: "#000000",
+        strokeStyle: "#000000",
+        lineWidth: 1,
+        globalAlpha: 1,
+        font: "10px monospace",
+        textAlign: "left",
+        textBaseline: "alphabetic",
+        fillRect: () => {},
+        strokeRect: () => {},
+        fillText: () => {},
+        beginPath: () => {},
+        moveTo: () => {},
+        lineTo: () => {},
+        stroke: () => {},
+        arc: () => {},
+        fill: () => {},
+        save: () => { saveCount += 1; },
+        restore: () => { restoreCount += 1; },
+        scale: () => {},
+        translate: () => {},
+        clearRect: () => {},
+      } as unknown as CanvasRenderingContext2D;
+      run(mockCtx);
+      expect(saveCount).toBe(1);
+      expect(restoreCount).toBe(1);
     }
   });
 });

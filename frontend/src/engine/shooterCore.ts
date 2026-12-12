@@ -32,6 +32,7 @@ import {
   detectMatrixHeadRow,
   drawPixelSprite16Bit,
   ENEMY_MATRICES,
+  getBossMatrix24,
   HERO_HEAD_Y_OFFSET,
   HERO_MATRICES,
   PROJECTILE_MATRICES,
@@ -104,6 +105,8 @@ export interface ShooterBullet {
   vy: number;
   fromPlayer: boolean;
   life: number;
+  damage?: number;
+  heavy?: boolean;
   trail?: Array<{ x: number; y: number }>;
 }
 
@@ -653,26 +656,52 @@ export function stepShooter(
   if ((input.fireHeld || effectiveFirePressed) && state.fireCooldownT <= 0) {
     const cx = state.px + 5;
     const cy = state.py - 2;
+    const weaponStyle = shooter.weaponStyle ?? "rapid";
+    const dmg = weaponStyle === "heavy" ? 2 : 1;
     if (state.spreadT > 0) {
       state.bullets.push(
-        { x: cx, y: cy, vx: 0, vy: -145, fromPlayer: true, life: 1.4, trail: [] },
-        { x: cx, y: cy, vx: -34, vy: -138, fromPlayer: true, life: 1.4, trail: [] },
-        { x: cx, y: cy, vx: 34, vy: -138, fromPlayer: true, life: 1.4, trail: [] }
+        { x: cx, y: cy, vx: 0, vy: -145, fromPlayer: true, life: 1.4, damage: dmg, trail: [] },
+        { x: cx, y: cy, vx: -34, vy: -138, fromPlayer: true, life: 1.4, damage: dmg, trail: [] },
+        { x: cx, y: cy, vx: 34, vy: -138, fromPlayer: true, life: 1.4, damage: dmg, trail: [] }
       );
+      state.heroRecoilY = 1.5;
+      state.fireCooldownT = 0.2;
+    } else if (weaponStyle === "twin") {
+      state.bullets.push(
+        { x: cx - 3, y: cy, vx: 0, vy: -148, fromPlayer: true, life: 1.4, damage: 1, trail: [] },
+        { x: cx + 3, y: cy, vx: 0, vy: -148, fromPlayer: true, life: 1.4, damage: 1, trail: [] }
+      );
+      state.heroRecoilY = 1.5;
+      state.fireCooldownT = 0.24;
+    } else if (weaponStyle === "heavy") {
+      state.bullets.push({
+        x: cx,
+        y: cy,
+        vx: 0,
+        vy: -132,
+        fromPlayer: true,
+        life: 1.4,
+        damage: 2,
+        heavy: true,
+        trail: [],
+      });
+      state.heroRecoilY = 2.4;
+      state.fireCooldownT = 0.3;
     } else {
       state.bullets.push({
         x: cx,
         y: cy,
         vx: 0,
-        vy: -148,
+        vy: -162,
         fromPlayer: true,
         life: 1.4,
+        damage: 1,
         trail: [],
       });
+      state.heroRecoilY = 1.3;
+      state.fireCooldownT = 0.17;
     }
     state.muzzleFlashT = 0.036;
-    state.heroRecoilY = 1.5;
-    state.fireCooldownT = state.spreadT > 0 ? 0.2 : 0.22;
     sfxOut.push("shoot");
   }
 
@@ -856,7 +885,7 @@ export function stepShooter(
         if (!en.alive) continue;
         if (rectsOverlap(bul.x - 1, bul.y - 2, 4, 5, en.x, en.y, 11, 10)) {
           bul.life = 0;
-          en.hp -= 1;
+          en.hp -= bul.damage ?? 1;
           en.hitFlashT = 0.11;
           en.recoilY = -3;
           hit = true;
@@ -903,7 +932,7 @@ export function stepShooter(
       if (!hit && state.boss && state.boss.alive) {
         const b = state.boss;
         if (rectsOverlap(bul.x - 1, bul.y - 2, 4, 5, b.x, b.y, 24, 20)) {
-          b.hp -= 1;
+          b.hp = Math.max(0, b.hp - (bul.damage ?? 1));
           b.hitFlashT = 0.12;
           bul.life = 0;
           state.score += 15;
@@ -1324,12 +1353,13 @@ export function renderShooterFrame(
     }
   }
 
-  // 4. Boss
+  // 4. Boss (native 24x24 at scale 2 = 48x48 when available, else 12x12 at scale 4)
   if (state.boss && state.boss.alive) {
     const b = state.boss;
     const bx = Math.round(b.x * 2);
     const by = Math.round(b.y * 2);
-    const bm = ENEMY_MATRICES[b.sprite] ?? ENEMY_MATRICES.ufo;
+    const boss24 = getBossMatrix24(b.sprite);
+    const bm = boss24 ?? ENEMY_MATRICES[b.sprite] ?? ENEMY_MATRICES.ufo;
     const bossFrame: 0 | 1 = Math.floor(state.animTime * 3) % 2 === 1 ? 1 : 0;
     drawPixelSprite16Bit(ctx, bm, bx, by, {
       primary: b.hitFlashT > 0 ? "#FFFFFF" : state.freezeT > 0 ? "#7DD3FC" : vp.hazard,
@@ -1338,7 +1368,7 @@ export function renderShooterFrame(
       accent: vp.accentLight,
       outline: vp.platOutline,
       walkFrame: bossFrame,
-      scale: 4,
+      scale: boss24 ? 2 : 4,
       blink: shouldSpriteBlink(nowMs, b.sprite, 1700),
     });
   }
@@ -1359,6 +1389,9 @@ export function renderShooterFrame(
           ctx.fillRect(Math.round(tp.x * 2) - 1, Math.round(tp.y * 2) + 2, ts, ts);
         }
         ctx.globalAlpha = prevAlpha;
+      }
+      if (bul.heavy) {
+        renderPixelGlow16Bit(ctx, bx, by, 10, vp.accentLight, 0.35);
       }
       renderPlayerBullet16Bit(ctx, bx, by, shooter.projectileKind, vp, nowMs);
     } else {

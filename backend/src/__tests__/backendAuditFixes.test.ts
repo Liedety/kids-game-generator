@@ -1228,4 +1228,122 @@ describe("Backend Audit P0/P1/P2 Fixes", () => {
     const game = await generateGame({ freeIdea: "пираты на волнах" }, client);
     expect(game.mode).toBe("platformer");
   });
+
+  it("genre switch on revise: platformer -> shooter when requested, but keeps platformer on 'Добавь стрельбу герою'", async () => {
+    const platformerSample = SAMPLE_GAME_ENTRIES.find(
+      (g) => g.definition.mode === "platformer"
+    )!.definition;
+    const shooterSample = SAMPLE_GAME_ENTRIES.find(
+      (g) => g.definition.mode === "shooter"
+    )!.definition;
+
+    const switchClient = new LlmClient({
+      baseUrl: "http://mock-llm.local/v1",
+      apiKey: "test",
+      model: "mock",
+      timeoutMs: 5000,
+      maxRetries: 0,
+      fetchImpl: makeMockLlmFetch(() => JSON.stringify(shooterSample.shooterBlueprint)),
+    });
+    const switched = await reviseGame(
+      platformerSample,
+      { instruction: "Переделай игру в космический шутер" },
+      switchClient
+    );
+    expect(switched.definition.mode).toBe("shooter");
+    expect(switched.definition.shooter).toBeDefined();
+    expect(switched.definition.level).toBeUndefined();
+    expect(switched.definition.levels).toBeUndefined();
+
+    const shootActionClient = new LlmClient({
+      baseUrl: "http://mock-llm.local/v1",
+      apiKey: "test",
+      model: "mock",
+      timeoutMs: 5000,
+      maxRetries: 0,
+      fetchImpl: makeMockLlmFetch(() =>
+        JSON.stringify({
+          blueprint: {
+            ...(platformerSample.blueprint ?? {}),
+            hero: { ...platformerSample.hero, action: "shoot" },
+          },
+          changeSummary: "Добавил герою стрельбу.",
+        })
+      ),
+    });
+    const stayedPlatformer = await reviseGame(
+      platformerSample,
+      { instruction: "Добавь стрельбу герою" },
+      shootActionClient
+    );
+    expect(stayedPlatformer.definition.mode).toBe("platformer");
+  });
+
+  it("genre switch on revise: shooter -> puzzle switches to BFS-solvable puzzle", async () => {
+    const shooterSample = SAMPLE_GAME_ENTRIES.find(
+      (g) => g.definition.mode === "shooter"
+    )!.definition;
+    const puzzleSample = SAMPLE_GAME_ENTRIES.find(
+      (g) => g.definition.mode === "puzzle"
+    )!.definition;
+
+    const client = new LlmClient({
+      baseUrl: "http://mock-llm.local/v1",
+      apiKey: "test",
+      model: "mock",
+      timeoutMs: 5000,
+      maxRetries: 0,
+      fetchImpl: makeMockLlmFetch(() => JSON.stringify(puzzleSample.puzzleBlueprint)),
+    });
+    const switched = await reviseGame(
+      shooterSample,
+      { instruction: "Поменяй жанр на головоломку с ящиками" },
+      client
+    );
+    expect(switched.definition.mode).toBe("puzzle");
+    expect(switched.definition.puzzle?.rooms.length).toBeGreaterThanOrEqual(4);
+    expect(switched.definition.shooter).toBeUndefined();
+  });
+
+  it("P0 remix: returns 422 INVALID_GAME_DEFINITION on corrupted definition_json without inserting a broken row", async () => {
+    const app = await buildApp({
+      config: { databasePath: ":memory:" },
+    });
+    try {
+      const reg = await app.inject({
+        method: "POST",
+        url: "/api/auth/register-nickname",
+        payload: { nickname: "RemixTester" },
+      });
+      const session = AuthSessionResponseSchema.parse(reg.json());
+      const now = new Date().toISOString();
+      app.ctx.db
+        .prepare(
+          `INSERT INTO games (
+            id, author_id, status, version, theme_id, mode, title, summary,
+            definition_json, last_change_summary, plays_count, likes_count, created_at, updated_at, published_at
+          ) VALUES (?, ?, 'published', 1, 'space', 'platformer', 'Corrupt', 'Corrupt', '{broken', NULL, 0, 0, ?, ?, ?)`
+        )
+        .run("corrupt-remix-1", session.user.id, now, now, now);
+
+      const beforeRow = app.ctx.db
+        .prepare("SELECT COUNT(*) AS cnt FROM games")
+        .get() as { cnt: number };
+
+      const remixRes = await app.inject({
+        method: "POST",
+        url: "/api/games/corrupt-remix-1/remix",
+        headers: { authorization: `Bearer ${session.token}` },
+      });
+      expect(remixRes.statusCode).toBe(422);
+      expect(remixRes.json().error.code).toBe("INVALID_GAME_DEFINITION");
+
+      const afterRow = app.ctx.db
+        .prepare("SELECT COUNT(*) AS cnt FROM games")
+        .get() as { cnt: number };
+      expect(afterRow.cnt).toBe(beforeRow.cnt);
+    } finally {
+      await app.close();
+    }
+  });
 });

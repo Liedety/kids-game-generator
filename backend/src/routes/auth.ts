@@ -44,6 +44,14 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
 
   app.get(
     "/api/auth/check-nickname",
+    {
+      config: {
+        rateLimit: {
+          max: 60,
+          timeWindow: "5 minutes",
+        },
+      },
+    },
     async (request): Promise<CheckNicknameResponse> => {
       const rawNickname =
         typeof (request.query as { nickname?: unknown })?.nickname === "string"

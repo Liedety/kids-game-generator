@@ -3,9 +3,12 @@ import {
   stripEmojis,
   stripEmojisDeep,
   type GameDefinition,
+  type GameMode,
+  type GenerateGameRequest,
   type ReviseGameRequest,
 } from "@kids-game/shared";
 import { z } from "zod";
+import { classifyGameModeWithLlm, generateGame } from "./gameGenerator.js";
 import {
   applySharedRevisionFields,
   buildBlueprintReviserSystemPrompt,
@@ -39,6 +42,57 @@ const ReviseEnvelopeSchema = z.object({
   changeSummary: z.string().min(2).max(240),
 });
 
+const MODE_RU_ACCUSATIVE: Record<GameMode, string> = {
+  platformer: "платформер",
+  shooter: "шутер",
+  puzzle: "головоломку",
+};
+
+const NEXT_MODE_CYCLE: Record<GameMode, GameMode> = {
+  platformer: "shooter",
+  shooter: "puzzle",
+  puzzle: "platformer",
+};
+
+function detectRequestedGenreSwitch(
+  instruction: string,
+  currentMode: GameMode
+): GameMode | null {
+  const text = instruction.toLowerCase();
+  const matches: GameMode[] = [];
+  if (
+    /шутер|стрелялк|волн\w*\s+враг|стрелять\s+по\s+волн|космическ\w*\s+бой|космобо|аркад\w*\s+шутер|галаг|spaceshooter|space\s+shooter/.test(
+      text
+    )
+  ) {
+    matches.push("shooter");
+  }
+  if (
+    /головоломк|сокобан|пазл|двигать\s+ящик|толкать\s+ящик|ящик\w*\s+на\s+плит|sokoban|puzzle/.test(
+      text
+    )
+  ) {
+    matches.push("puzzle");
+  }
+  if (
+    /платформер|обби|раннер|джампер|прыгать\s+по\s+платформ|бегать\s+и\s+прыгать|platformer|obby|runner|jumper/.test(
+      text
+    )
+  ) {
+    matches.push("platformer");
+  }
+  if (matches.length === 1 && matches[0] !== currentMode) {
+    return matches[0];
+  }
+  return null;
+}
+
+function isFullRemakeInstruction(instruction: string): boolean {
+  return /поменя\w*\s+жанр|смен\w*\s+жанр|другой\s+жанр|другую\s+игру|новую\s+игру|передела\w*\s+(полностью|всю|игру)|сделай\s+совсем\s+друг|вместо\s+этой\s+игры|измени\s+жанр/i.test(
+    instruction
+  );
+}
+
 export async function reviseGame(
   currentDefinition: GameDefinition,
   input: ReviseGameRequest,
@@ -47,6 +101,55 @@ export async function reviseGame(
 ): Promise<ReviseGameResult> {
   const snapshot = structuredClone(currentDefinition);
   const maxRetries = options?.maxRetries ?? llmClient.config.maxRetries;
+
+  let targetMode: GameMode | null = detectRequestedGenreSwitch(
+    input.instruction,
+    snapshot.mode
+  );
+  if (!targetMode && isFullRemakeInstruction(input.instruction)) {
+    const classified = await classifyGameModeWithLlm(
+      {
+        freeIdea: input.instruction,
+        hero: snapshot.hero.name,
+        themeId: snapshot.themeId,
+      },
+      llmClient,
+      {
+        headers: options?.headers,
+        simulateError: options?.simulateError,
+      }
+    );
+    if (classified.mode !== snapshot.mode) {
+      targetMode = classified.mode;
+    } else if (
+      /поменя\w*\s+жанр|смен\w*\s+жанр|другой\s+жанр|измени\s+жанр/i.test(
+        input.instruction
+      )
+    ) {
+      targetMode = NEXT_MODE_CYCLE[snapshot.mode];
+    }
+  }
+
+  if (targetMode && targetMode !== snapshot.mode) {
+    const genInput: GenerateGameRequest = {
+      mode: targetMode,
+      themeId: snapshot.themeId,
+      hero: snapshot.hero.name,
+      freeIdea: `Переделай игру «${snapshot.title}» (${snapshot.summary}) в новый жанр. Пожелание игрока: ${input.instruction}`,
+      ...(snapshot.coverArt ? { coverArt: snapshot.coverArt } : {}),
+    };
+    const nextDef = await generateGame(genInput, llmClient, {
+      maxRetries,
+      simulateError: options?.simulateError,
+      headers: options?.headers,
+    });
+    const cleanInstruction = stripEmojis(input.instruction).slice(0, 140);
+    return {
+      definition: nextDef,
+      changeSummary: `Жанр изменён на ${MODE_RU_ACCUSATIVE[targetMode]}: ${cleanInstruction}`,
+    };
+  }
+
   const handler = getGenreHandler(snapshot.mode);
   const prepared = handler.buildReviserPrompts(snapshot, input);
 

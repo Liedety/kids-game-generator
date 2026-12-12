@@ -24,6 +24,7 @@ import { buildShooterFromBlueprint, generateFreshSeed } from "../builders/index.
 import { validateAndSanitizeShooterGame } from "../shooterValidator.js";
 import {
   applySharedRevisionFields,
+  buildCreativeDirectorBrief,
   buildRevisionEditsLines,
   formatZodIssues,
   normalizeGenerateCoverArt,
@@ -45,6 +46,7 @@ export function buildShooterGeneratorSystemPrompt(themeConfig?: ThemeConfig): st
     `- hero.hat: ${HERO_HAT_TYPES.join(", ")}`,
     `- hero.accessory: ${HERO_ACCESSORY_TYPES.join(", ")} + hero.accessoryColor (#RRGGBB)`,
     `- hero.projectileKind / projectileKind: ${PROJECTILE_KINDS.join(", ")}`,
+    `- weaponStyle: rapid | twin | heavy (rapid — быстрый одиночный, twin — двойной выстрел, heavy — мощный с двойным уроном)`,
     `- waves[].pattern: ${SHOOTER_WAVE_PATTERNS.join(", ")} (чередуй минимум 4 разные формации: wedge=клин, sine=волна, dive=пикирующие, diamond=ромб с лидером, pincer=два фланга, wall=линия-щит)`,
     `- waves[].enemySprite / boss.sprite: ${ENEMY_SPRITES.join(", ")}`,
     `- waves[].drop (опционально, 3-4 дропа за игру): ${SHOOTER_DROP_KINDS.join(", ")}`,
@@ -100,6 +102,7 @@ function buildShooterUserPrompt(input: GenerateGameRequest): string {
   parts.push(
     `- Рекомендуемый порядок формаций волн (можешь варьировать, не повторяй подряд): ${suggestedWaves.join(" -> ")}`
   );
+  parts.push(buildCreativeDirectorBrief("shooter", input));
   parts.push(
     "Сделай 5–7 разнообразных волн (чередуй wedge, sine, dive, diamond, pincer, wall и разных врагов), расставь дропы spread/freeze/heart, добавь финального босса с подходящим attackPattern (spread/aimed/rain/burst), подбери герою экипировку и заполни introLine и victoryLine. Верни строго ОДИН JSON-объект без эмодзи."
   );

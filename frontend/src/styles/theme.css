@@ -434,6 +434,23 @@ textarea {
   width: var(--dpad-size);
   height: var(--dpad-size);
   flex-shrink: 0;
+  transition: transform 60ms ease;
+}
+
+.dpad-cross.is-dir-left {
+  transform: translateY(3px) perspective(260px) rotateY(-7deg);
+}
+
+.dpad-cross.is-dir-right {
+  transform: translateY(3px) perspective(260px) rotateY(7deg);
+}
+
+.dpad-cross.is-dir-up {
+  transform: translateY(3px) perspective(260px) rotateX(7deg);
+}
+
+.dpad-cross.is-dir-down {
+  transform: translateY(3px) perspective(260px) rotateX(-7deg);
 }
 
 .dpad-dish {
@@ -450,11 +467,22 @@ textarea {
   box-shadow:
     inset 0 2px 1px rgba(255, 255, 255, 0.16),
     inset 0 -3px 2px rgba(0, 0, 0, 0.45),
-    0 3px 0 var(--gbc-dpad-shadow);
+    0 5px 0 var(--gbc-dpad-shadow),
+    0 7px 10px rgba(0, 0, 0, 0.34);
   display: flex;
   align-items: center;
   justify-content: space-between;
   color: var(--gbc-dpad-arrow);
+  transition: box-shadow 60ms ease, filter 60ms ease;
+}
+
+.dpad-cross[class*="is-dir-"] .dpad-arm {
+  filter: brightness(1.1);
+  box-shadow:
+    inset 0 2px 1px rgba(255, 255, 255, 0.14),
+    inset 0 -1px 2px rgba(0, 0, 0, 0.4),
+    0 2px 0 var(--gbc-dpad-shadow),
+    0 3px 4px rgba(0, 0, 0, 0.3);
 }
 
 .dpad-h {
@@ -518,8 +546,8 @@ textarea {
 .dpad-hit.is-pressed {
   background: var(--gbc-accent);
   color: var(--gbc-accent-fg);
-  transform: scale(0.94);
-  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.35), 0 0 10px rgba(217, 164, 20, 0.55);
+  transform: scale(0.95);
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.38);
 }
 
 .dpad-spacer {

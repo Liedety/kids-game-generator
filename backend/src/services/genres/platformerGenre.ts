@@ -29,6 +29,7 @@ import { buildPlatformerFromBlueprint, generateFreshSeed } from "../builders/ind
 import { validateAndSanitizePlatformerGame } from "../platformerValidator.js";
 import {
   applySharedRevisionFields,
+  buildCreativeDirectorBrief,
   buildRevisionEditsLines,
   formatZodIssues,
   normalizeGenerateCoverArt,
@@ -86,9 +87,10 @@ export function buildGameGeneratorSystemPrompt(themeConfig?: ThemeConfig): strin
     `- hero.customSpriteHalf (ЭКСПЕРИМЕНТАЛЬНО, опционально): ровно 12 строк по 6 символов из [.1234] (левая половина 12x12, зеркалится; 1=основной, 2=акцент, 3=глаза/тёмный, 4=белый блик). Заполняй ТОЛЬКО если ребёнок попросил экзотического героя, которого нет в hero.sprite (например: самовар, будильник, карандаш), максимум 1 кастомный спрайт на игру.`,
     `- hero.action: ${HERO_ACTIONS.join(", ")} (dash — рывок на кнопке B, shoot — стрельба на кнопке B)`,
     `- hero.projectileKind: ${PROJECTILE_KINDS.join(", ")}`,
-    `- levels[].enemySprite / bossSprite: ${ENEMY_SPRITES.join(", ")}`,
+    `- levels[].enemySprite / secondaryEnemySprite / bossSprite: ${ENEMY_SPRITES.join(", ")} (задавай разные primary и secondary враги, не оставляй один клон!)`,
     `- levels[].itemSprite: ${COLLECTIBLE_ITEM_SPRITES.join(", ")} (не используй "key" как обычную монету — "key" только для замков в key_high; чередуй разные предметы по уровням!)`,
     `- levels[].goalSprite: ${GOAL_SPRITES.join(", ")}`,
+    `- levels[].goalCoinsRequired (опционально, 0..20): если > 0, выход-цель открывается только после сбора указанного числа монет/предметов на уровне.`,
     `- platforms[].kind (используется билдером): ${PLATFORM_KINDS.join(", ")}`,
     `- levels[].biome: ${BIOME_TYPES.join(", ")}`,
     `- levels[].weather: ${WEATHER_TYPES.join(", ")} (для помещений indoor_wall ставь "none")`,
@@ -292,6 +294,7 @@ function buildPlatformerUserPrompt(input: GenerateGameRequest): string {
   parts.push(
     `- Рекомендуемый ритм блоков (для горизонтальных поджанров, варьируй с ур.1): ${rhythms.join("; ")}`
   );
+  parts.push(buildCreativeDirectorBrief("platformer", input));
   const bossClause = includeBoss
     ? "и мини-босса (boss_goal) на финальном уровне"
     : "и закончи финальный уровень обычной целью (goal) без мини-босса (не задавай bossSprite/bossPattern/bossHp)";

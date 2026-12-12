@@ -20,6 +20,16 @@ export const HERO_SPRITES = [
   "frog",
   "shark",
   "sage",
+  "owl",
+  "raccoon",
+  "samurai",
+  "superhero",
+  "cowboy",
+  "diver",
+  "bee_hero",
+  "alien_friend",
+  "mech",
+  "wolf",
 ] as const;
 
 export const ENEMY_SPRITES = [
@@ -39,6 +49,16 @@ export const ENEMY_SPRITES = [
   "skeleton",
   "pumpkin",
   "shark_bot",
+  "scorpion",
+  "mummy",
+  "yeti",
+  "jellyfish",
+  "turret",
+  "drone",
+  "pirate_skull",
+  "fire_imp",
+  "octopus",
+  "beetle",
 ] as const;
 
 export const ITEM_SPRITES = [

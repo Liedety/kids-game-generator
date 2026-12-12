@@ -314,4 +314,35 @@ describe("Puzzle builder, validator, genre registry & Russian-only text sanitize
     expect(cleaned).not.toContain("Boss_1");
     expect(cleaned).toContain("замке");
   });
+
+  it("avoids repeating identical room layouts across 4 base rooms in one game", () => {
+    const bp = {
+      mode: "puzzle" as const,
+      title: "Уникальные Залы",
+      summary: "Четыре разные комнаты.",
+      genre: "Головоломка",
+      themeId: "castle",
+      accentColor: "#f59e0b",
+      difficulty: "normal" as const,
+      crateStyle: "book" as const,
+      palette: {
+        sky: "#1b263b",
+        ground: "#415a77",
+        platform: "#778da9",
+        accent: "#f59e0b",
+        hazard: "#ef4444",
+      },
+      hero: { name: "Лис", sprite: "fox" as const },
+      seed: 424242,
+      rooms: [
+        { name: "Зал 1", biome: "castle" as const, weather: "none" as const, gridSize: "10x7" as const, crateCount: 2, mechanics: [] },
+        { name: "Зал 2", biome: "castle" as const, weather: "none" as const, gridSize: "10x7" as const, crateCount: 2, mechanics: [] },
+        { name: "Зал 3", biome: "snow" as const, weather: "snow" as const, gridSize: "10x7" as const, crateCount: 2, mechanics: ["ice" as const] },
+        { name: "Зал 4", biome: "snow" as const, weather: "snow" as const, gridSize: "10x7" as const, crateCount: 2, mechanics: ["ice" as const] },
+      ],
+    };
+    const built = buildPuzzleFromBlueprint(bp);
+    const grids = built.puzzle!.rooms.map((r) => r.grid.join("\n"));
+    expect(new Set(grids).size).toBe(4);
+  });
 });

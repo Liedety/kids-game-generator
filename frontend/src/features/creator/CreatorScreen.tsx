@@ -43,7 +43,6 @@ const FALLBACK_RANDOM_IDEAS: readonly string[] = [
 
 interface PendingCreatorDraft {
   idea?: string;
-  mode?: string;
 }
 
 function readPendingDraft(): PendingCreatorDraft {
@@ -65,7 +64,6 @@ export function CreatorScreen() {
   const initialDraft = useMemo(() => readPendingDraft(), []);
   const [heroId] = useState<HeroSpriteId>(() => readSelectedHero());
   const [idea, setIdea] = useState<string>(() => initialDraft.idea ?? "");
-  const [mode] = useState<string>(() => initialDraft.mode ?? "platformer");
   const [themes, setThemes] = useState<ThemeConfig[]>([]);
   const [voiceReady, setVoiceReady] = useState(false);
   const [diceRolling, setDiceRolling] = useState(false);
@@ -111,7 +109,7 @@ export function CreatorScreen() {
         try {
           sessionStorage.setItem(
             PENDING_IDEA_KEY,
-            JSON.stringify({ idea: cleaned, mode })
+            JSON.stringify({ idea: cleaned })
           );
         } catch {
           // Ignore storage errors
@@ -162,7 +160,7 @@ export function CreatorScreen() {
         setGenerating(false);
       }
     },
-    [mode, navigate, user]
+    [navigate, user]
   );
 
   const handleVoiceParsed = useCallback((parsed: VoiceParseIdeaResponse) => {

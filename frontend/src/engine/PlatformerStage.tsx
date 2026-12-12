@@ -101,6 +101,16 @@ export function PlatformerStage({ game, bootKey, compact = false }: PlatformerSt
   const dpadPointerIdRef = useRef<number | null>(null);
   const dpadDirRef = useRef<"left" | "right" | "up" | "down" | null>(null);
 
+  const setPuzzleDirPressed = useCallback(
+    (dir: "up" | "down" | "left" | "right") => {
+      puzzleInputRef.current.upPressed = dir === "up";
+      puzzleInputRef.current.downPressed = dir === "down";
+      puzzleInputRef.current.leftPressed = dir === "left";
+      puzzleInputRef.current.rightPressed = dir === "right";
+    },
+    []
+  );
+
   const applyDpadDirection = useCallback(
     (nextDir: "left" | "right" | "up" | "down" | null) => {
       const prevDir = dpadDirRef.current;
@@ -110,24 +120,19 @@ export function PlatformerStage({ game, bootKey, compact = false }: PlatformerSt
       inputRef.current.left = nextDir === "left";
       inputRef.current.right = nextDir === "right";
 
-      if (nextDir === "left" && prevDir !== "left") {
-        puzzleInputRef.current.leftPressed = true;
-      }
-      if (nextDir === "right" && prevDir !== "right") {
-        puzzleInputRef.current.rightPressed = true;
+      if (nextDir && nextDir !== prevDir) {
+        setPuzzleDirPressed(nextDir);
       }
 
       if (nextDir === "up" && prevDir !== "up") {
         inputRef.current.jumpPressed = true;
         inputRef.current.jumpHeld = true;
-        puzzleInputRef.current.upPressed = true;
       } else if (prevDir === "up" && nextDir !== "up") {
         inputRef.current.jumpHeld = false;
       }
 
       if (nextDir === "down" && prevDir !== "down") {
         inputRef.current.dashPressed = true;
-        puzzleInputRef.current.downPressed = true;
       }
 
       setPressed((prev) => ({
@@ -138,24 +143,39 @@ export function PlatformerStage({ game, bootKey, compact = false }: PlatformerSt
         down: nextDir === "down",
       }));
     },
-    []
+    [setPuzzleDirPressed]
   );
 
   const computeDpadDirection = (
     el: HTMLDivElement,
     clientX: number,
-    clientY: number
+    clientY: number,
+    prevDir: "left" | "right" | "up" | "down" | null
   ): "left" | "right" | "up" | "down" | null => {
     const rect = el.getBoundingClientRect();
     const cx = rect.left + rect.width / 2;
     const cy = rect.top + rect.height / 2;
     const dx = clientX - cx;
     const dy = clientY - cy;
-    const deadzone = Math.min(rect.width, rect.height) * 0.11;
+    const deadzone = Math.min(rect.width, rect.height) * (prevDir ? 0.08 : 0.12);
     if (Math.hypot(dx, dy) < deadzone) {
       return null;
     }
-    if (Math.abs(dx) >= Math.abs(dy)) {
+    const absX = Math.abs(dx);
+    const absY = Math.abs(dy);
+    if (prevDir === "left" || prevDir === "right") {
+      if (absY > absX * 1.25) {
+        return dy < 0 ? "up" : "down";
+      }
+      return dx < 0 ? "left" : "right";
+    }
+    if (prevDir === "up" || prevDir === "down") {
+      if (absX > absY * 1.25) {
+        return dx < 0 ? "left" : "right";
+      }
+      return dy < 0 ? "up" : "down";
+    }
+    if (absX >= absY) {
       return dx < 0 ? "left" : "right";
     }
     return dy < 0 ? "up" : "down";
@@ -307,21 +327,21 @@ export function PlatformerStage({ game, bootKey, compact = false }: PlatformerSt
 
       if (e.code === "ArrowLeft" || e.code === "KeyA") {
         inputRef.current.left = true;
-        if (!e.repeat) puzzleInputRef.current.leftPressed = true;
+        if (!e.repeat) setPuzzleDirPressed("left");
         setBtnPressed("left", true);
       } else if (e.code === "ArrowRight" || e.code === "KeyD") {
         inputRef.current.right = true;
-        if (!e.repeat) puzzleInputRef.current.rightPressed = true;
+        if (!e.repeat) setPuzzleDirPressed("right");
         setBtnPressed("right", true);
       } else if (e.code === "ArrowDown" || e.code === "KeyS") {
-        if (!e.repeat) puzzleInputRef.current.downPressed = true;
+        if (!e.repeat) setPuzzleDirPressed("down");
         setBtnPressed("down", true);
       } else if (e.code === "Space" || e.code === "ArrowUp" || e.code === "KeyW") {
         e.preventDefault();
         if (!e.repeat) {
           inputRef.current.jumpPressed = true;
           if (e.code === "ArrowUp" || e.code === "KeyW") {
-            puzzleInputRef.current.upPressed = true;
+            setPuzzleDirPressed("up");
           } else {
             puzzleInputRef.current.hintPressed = true;
           }
@@ -387,9 +407,18 @@ export function PlatformerStage({ game, bootKey, compact = false }: PlatformerSt
       window.removeEventListener("keyup", onKeyUp);
       window.removeEventListener("blur", releaseAll);
     };
-  }, [restartGame, setBtnPressed]);
+  }, [isPuzzle, restartGame, setBtnPressed, setPuzzleDirPressed]);
 
   const speakerDots = Array.from({ length: 20 });
+  const dpadPressedClass = pressed.left
+    ? "is-dir-left"
+    : pressed.right
+      ? "is-dir-right"
+      : pressed.up
+        ? "is-dir-up"
+        : pressed.down
+          ? "is-dir-down"
+          : "";
 
   return (
     <section
@@ -453,7 +482,7 @@ export function PlatformerStage({ game, bootKey, compact = false }: PlatformerSt
         <div className="gbc-main-controls">
           {/* Molded Sliding Cross D-Pad */}
           <div
-            className="dpad-cross"
+            className={`dpad-cross ${dpadPressedClass}`.trim()}
             role="group"
             aria-label="Крестовина управления"
             onPointerDown={(e) => {
@@ -465,13 +494,23 @@ export function PlatformerStage({ game, bootKey, compact = false }: PlatformerSt
                 // Ignore in non-DOM test environments
               }
               applyDpadDirection(
-                computeDpadDirection(e.currentTarget, e.clientX, e.clientY)
+                computeDpadDirection(
+                  e.currentTarget,
+                  e.clientX,
+                  e.clientY,
+                  dpadDirRef.current
+                )
               );
             }}
             onPointerMove={(e) => {
               if (dpadPointerIdRef.current !== e.pointerId) return;
               applyDpadDirection(
-                computeDpadDirection(e.currentTarget, e.clientX, e.clientY)
+                computeDpadDirection(
+                  e.currentTarget,
+                  e.clientX,
+                  e.clientY,
+                  dpadDirRef.current
+                )
               );
             }}
             onPointerUp={(e) => {

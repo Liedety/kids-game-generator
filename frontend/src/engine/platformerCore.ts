@@ -17,6 +17,7 @@ import {
   detectMatrixHeadRow,
   drawPixelSprite16Bit,
   ENEMY_MATRICES,
+  getBossMatrix24,
   GOAL_MATRICES,
   HERO_HEAD_Y_OFFSET,
   HERO_MATRICES,
@@ -1511,9 +1512,16 @@ export function stepPlatformer(
       10
     )
   ) {
+    const coinsRequired = level.goalCoinsRequired ?? 0;
+    const coinsLocked = coinsRequired > 0 && state.levelCoinsGotCount < coinsRequired;
     const keysLocked = state.totalKeys > 0 && state.keysCollected < state.totalKeys;
     const bossLocked = Boolean(state.boss && state.boss.alive);
-    if (keysLocked) {
+    if (coinsLocked) {
+      if (state.toastT <= 0) {
+        state.toastText = `СОБЕРИ ЕЩЁ ${coinsRequired - state.levelCoinsGotCount}`;
+        state.toastT = 1.2;
+      }
+    } else if (keysLocked) {
       if (state.toastT <= 0) {
         state.toastText = `КЛЮЧИ: ${state.keysCollected}/${state.totalKeys}`;
         state.toastT = 1.0;
@@ -2039,20 +2047,22 @@ export function renderPlatformerFrame(
     });
   }
 
-  // 11. Mini-boss (12x12 at scale 3 = 36x36 with crown & contact shadow)
+  // 11. Mini-boss (native 24x24 at scale 2 when available, else 12x12 at scale 3)
   if (state.boss && state.boss.alive && level.boss) {
     const b = state.boss;
-    const bm = ENEMY_MATRICES[level.boss.sprite] ?? ENEMY_MATRICES.dragon;
+    const boss24 = getBossMatrix24(level.boss.sprite);
+    const bm = boss24 ?? ENEMY_MATRICES[level.boss.sprite] ?? ENEMY_MATRICES.dragon;
+    const bossScale = boss24 ? 2 : 3;
     const bx = Math.round((b.x - cx) * 2);
     const by = Math.round((b.y - cy) * 2);
     renderContactShadow16Bit(ctx, bx + 16, by + 32, 30);
-    drawPixelSprite16Bit(ctx, bm, bx - 2, by - 4, {
+    drawPixelSprite16Bit(ctx, bm, boss24 ? bx - 8 : bx - 2, boss24 ? by - 16 : by - 4, {
       primary: vp.hazard,
       primaryLight: vp.hazardLight,
       primaryDark: vp.hazardDark,
       accent: vp.accent,
       flipX: b.dir < 0,
-      scale: 3,
+      scale: bossScale,
       walkFrame,
       flashWhite: b.hitFlashT > 0,
       crown: true,

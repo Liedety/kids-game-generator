@@ -1018,4 +1018,85 @@ describe("Platformer Block Builder", () => {
     expect(builtNoBoss.levels![1].boss).toBeUndefined();
     expect(builtNoBoss.levels![1].goal.sprite).toBe("trophy");
   });
+
+  it("places 2 distinct enemy sprites per level, tunes biome physics, and supports goalCoinsRequired", () => {
+    const spaceBp = makeBaseBlueprint({
+      seed: 321,
+      levels: [
+        {
+          name: "Космос 1",
+          biome: "space",
+          weather: "stars",
+          itemSprite: "star",
+          enemySprite: "ufo",
+          secondaryEnemySprite: "alien",
+          goalSprite: "portal",
+          goalCoinsRequired: 4,
+          blocks: ["start", "gap", "stairs", "bridge_chasm", "hazard_moving", "goal"],
+        },
+      ],
+    });
+    const built = buildPlatformerFromBlueprint(spaceBp);
+    expect(built.hero.gravity).toBe(255);
+    expect(built.levels![0].goalCoinsRequired).toBe(4);
+    const sprites = new Set(built.levels![0].enemies.map((e) => e.sprite));
+    expect(sprites.size).toBeGreaterThanOrEqual(2);
+    expect(sprites.has("ufo")).toBe(true);
+    expect(sprites.has("alien")).toBe(true);
+  });
+
+  it("prevents mystery/breakable blocks from overlapping other platforms and deduplicates overlapping coins", () => {
+    for (let seed = 500; seed < 525; seed += 1) {
+      const bp = makeBaseBlueprint({
+        seed,
+        levels: [
+          {
+            name: "Платформы",
+            biome: "lava",
+            weather: "embers",
+            itemSprite: "gem",
+            enemySprite: "golem",
+            goalSprite: "flag",
+            blocks: ["start", "split_path", "mystery_boxes", "split_path", "goal"],
+          },
+        ],
+      });
+      const built = validateAndSanitizePlatformerGame(buildPlatformerFromBlueprint(bp));
+      const lvl = built.levels![0];
+      const plats = lvl.platforms;
+      for (let i = 0; i < plats.length; i += 1) {
+        const a = plats[i];
+        if (a.kind !== "mystery" && a.kind !== "breakable") continue;
+        for (let j = 0; j < plats.length; j += 1) {
+          if (i === j || plats[j].kind === "hazard") continue;
+          const b = plats[j];
+          const overlap =
+            a.x < b.x + b.w &&
+            a.x + a.w > b.x &&
+            a.y < b.y + b.h &&
+            a.y + a.h > b.y;
+          expect(overlap).toBe(false);
+        }
+      }
+      for (let i = 0; i < lvl.coins.length; i += 1) {
+        for (let j = i + 1; j < lvl.coins.length; j += 1) {
+          const dist = Math.hypot(
+            lvl.coins[i].x - lvl.coins[j].x,
+            lvl.coins[i].y - lvl.coins[j].y
+          );
+          expect(dist).toBeGreaterThanOrEqual(10);
+        }
+      }
+    }
+
+    const base = makeBaseBlueprint({ seed: 10 });
+    const built = buildPlatformerFromBlueprint(base);
+    const dirty = structuredClone(built);
+    const lvl = dirty.levels![0];
+    lvl.platforms.push({ x: lvl.platforms[0].x + 2, y: lvl.platforms[0].y, w: 12, h: 12, kind: "mystery", reward: "coin" });
+    lvl.coins.push({ x: 80, y: 100 }, { x: 84, y: 102 });
+    const cleaned = validateAndSanitizePlatformerGame(dirty);
+    const nearbyCoins = cleaned.levels![0].coins.filter((c) => Math.hypot(c.x - 80, c.y - 100) < 10);
+    expect(nearbyCoins.length).toBeLessThanOrEqual(1);
+  });
 });

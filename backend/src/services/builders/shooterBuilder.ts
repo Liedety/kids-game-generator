@@ -4,13 +4,29 @@ import {
   type BiomeType,
   type EnemySpriteId,
   type GameDefinition,
+  type ProjectileKind,
   type ShooterBlueprint,
   type ShooterBossAttackPattern,
   type ShooterDropKind,
   type ShooterWaveDef,
   type ShooterWavePattern,
+  type ShooterWeaponStyle,
 } from "@kids-game/shared";
 import { diffMult, generateFreshSeed, mulberry32 } from "./common.js";
+
+function resolveShooterWeaponStyle(
+  explicit: ShooterWeaponStyle | undefined,
+  projectileKind: ProjectileKind,
+  rng: () => number
+): ShooterWeaponStyle {
+  if (explicit) return explicit;
+  if (projectileKind === "fireball" || projectileKind === "snowball") return "heavy";
+  if (projectileKind === "laser") return rng() < 0.5 ? "twin" : "rapid";
+  const r = rng();
+  if (r < 0.34) return "twin";
+  if (r < 0.62) return "heavy";
+  return "rapid";
+}
 
 function defaultBossAttackForBiome(biome: BiomeType): ShooterBossAttackPattern {
   switch (biome) {
@@ -159,6 +175,7 @@ export function buildShooterFromBlueprint(bp: ShooterBlueprint): GameDefinition 
     6,
     Math.min(20, Math.round(bp.boss.hp * (bp.difficulty === "easy" ? 0.85 : bp.difficulty === "hard" ? 1.2 : 1)))
   );
+  const weaponStyle = resolveShooterWeaponStyle(bp.weaponStyle, bp.projectileKind, rng);
 
   return {
     mode: "shooter",
@@ -184,6 +201,7 @@ export function buildShooterFromBlueprint(bp: ShooterBlueprint): GameDefinition 
       weather: bp.weather,
       ...(bp.visualStyle ? { visualStyle: bp.visualStyle } : {}),
       projectileKind: bp.projectileKind,
+      weaponStyle,
       bulletSpeed: Math.max(45, Math.min(95, Math.round(70 * mult))),
       waves,
       boss: {
@@ -195,6 +213,6 @@ export function buildShooterFromBlueprint(bp: ShooterBlueprint): GameDefinition 
           bp.boss.attackPattern ?? defaultBossAttackForBiome(bp.biome),
       },
     },
-    shooterBlueprint: { ...bp, seed },
+    shooterBlueprint: { ...bp, weaponStyle, seed },
   };
 }

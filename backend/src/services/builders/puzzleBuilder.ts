@@ -76,6 +76,42 @@ const TEMPLATES_10X7_BASE: RoomTemplate[] = [
       { x: 5, y: 3 },
     ],
   },
+  {
+    width: 10,
+    height: 7,
+    grid: [
+      "##########",
+      "#........#",
+      "#.T..#...#",
+      "#....#..T#",
+      "#........#",
+      "#........#",
+      "##########",
+    ],
+    spawn: { x: 1, y: 5 },
+    crates: [
+      { x: 2, y: 3 },
+      { x: 7, y: 4 },
+    ],
+  },
+  {
+    width: 10,
+    height: 7,
+    grid: [
+      "##########",
+      "#........#",
+      "#..#T....#",
+      "#...#..T.#",
+      "#........#",
+      "#........#",
+      "##########",
+    ],
+    spawn: { x: 2, y: 4 },
+    crates: [
+      { x: 4, y: 3 },
+      { x: 6, y: 4 },
+    ],
+  },
 ];
 
 const TEMPLATES_10X7_ICE: RoomTemplate[] = [
@@ -114,6 +150,25 @@ const TEMPLATES_10X7_ICE: RoomTemplate[] = [
     crates: [
       { x: 2, y: 3 },
       { x: 3, y: 4 },
+    ],
+    mechanic: "ice",
+  },
+  {
+    width: 10,
+    height: 7,
+    grid: [
+      "##########",
+      "#..T.....#",
+      "#..III...#",
+      "#.....I..#",
+      "#....IT..#",
+      "#........#",
+      "##########",
+    ],
+    spawn: { x: 7, y: 1 },
+    crates: [
+      { x: 5, y: 2 },
+      { x: 5, y: 4 },
     ],
     mechanic: "ice",
   },
@@ -158,6 +213,25 @@ const TEMPLATES_10X7_KEY: RoomTemplate[] = [
     ],
     mechanic: "key_door",
   },
+  {
+    width: 10,
+    height: 7,
+    grid: [
+      "##########",
+      "#.....T..#",
+      "#..K.#...#",
+      "#....D...#",
+      "#..#.#T..#",
+      "#........#",
+      "##########",
+    ],
+    spawn: { x: 1, y: 2 },
+    crates: [
+      { x: 6, y: 2 },
+      { x: 7, y: 3 },
+    ],
+    mechanic: "key_door",
+  },
 ];
 
 const TEMPLATES_10X7_CRACKED: RoomTemplate[] = [
@@ -196,6 +270,25 @@ const TEMPLATES_10X7_CRACKED: RoomTemplate[] = [
     crates: [
       { x: 4, y: 3 },
       { x: 5, y: 3 },
+    ],
+    mechanic: "cracked",
+  },
+  {
+    width: 10,
+    height: 7,
+    grid: [
+      "##########",
+      "#........#",
+      "#.T.C..T.#",
+      "#...#....#",
+      "#...C....#",
+      "#........#",
+      "##########",
+    ],
+    spawn: { x: 1, y: 5 },
+    crates: [
+      { x: 3, y: 2 },
+      { x: 6, y: 4 },
     ],
     mechanic: "cracked",
   },
@@ -285,6 +378,26 @@ const TEMPLATES_12X8: RoomTemplate[] = [
     ],
     mechanic: "cracked",
   },
+  {
+    width: 12,
+    height: 8,
+    grid: [
+      "############",
+      "#..........#",
+      "#...T..T...#",
+      "#..#....#..#",
+      "#.....T....#",
+      "#..........#",
+      "#..........#",
+      "############",
+    ],
+    spawn: { x: 2, y: 6 },
+    crates: [
+      { x: 4, y: 4 },
+      { x: 7, y: 4 },
+      { x: 6, y: 5 },
+    ],
+  },
 ];
 
 function flipTemplateHoriz(tpl: RoomTemplate): RoomTemplate {
@@ -316,11 +429,16 @@ function hashString32(input: string): number {
   return hash >>> 0;
 }
 
+function templateSignature(tpl: RoomTemplate): string {
+  return `${tpl.width}x${tpl.height}:${tpl.grid.join("|")}`;
+}
+
 function pickTemplateForRoom(
   spec: PuzzleBlueprintRoom,
   difficulty: Difficulty,
   index: number,
-  rng: () => number
+  rng: () => number,
+  usedSignatures?: Set<string>
 ): RoomTemplate {
   const wantLarge = spec.gridSize === "12x8" || (difficulty === "hard" && index >= 2);
   let pool: RoomTemplate[];
@@ -355,7 +473,15 @@ function pickTemplateForRoom(
     pool = pool.filter((t) => Math.abs(t.crates.length - spec.crateCount) === minDiff);
   }
 
+  if (usedSignatures && usedSignatures.size > 0) {
+    const unused = pool.filter((t) => !usedSignatures.has(templateSignature(t)));
+    if (unused.length > 0) {
+      pool = unused;
+    }
+  }
+
   let tpl = pool[(Math.floor(rng() * pool.length) + index) % pool.length];
+  usedSignatures?.add(templateSignature(tpl));
   if (rng() < 0.5) tpl = flipTemplateHoriz(tpl);
   if (rng() < 0.35) tpl = flipTemplateVert(tpl);
   return tpl;
@@ -375,7 +501,8 @@ export function buildGuaranteedPuzzleRoom(
   },
   index = 0,
   seed = 1337,
-  difficulty: Difficulty = "normal"
+  difficulty: Difficulty = "normal",
+  usedSignatures?: Set<string>
 ): PuzzleRoomDef {
   const rng = mulberry32(seed + index * 97);
   const spec: PuzzleBlueprintRoom = {
@@ -391,7 +518,7 @@ export function buildGuaranteedPuzzleRoom(
   };
 
   const candidates: RoomTemplate[] = [
-    pickTemplateForRoom(spec, difficulty, index, rng),
+    pickTemplateForRoom(spec, difficulty, index, rng, usedSignatures),
     TEMPLATES_10X7_BASE[0],
     TEMPLATES_12X8[0],
   ];
@@ -470,6 +597,7 @@ export function buildPuzzleFromBlueprint(bp: PuzzleBlueprint): GameDefinition {
 
   const effectiveSeed =
     (seed ^ hashString32(`${bp.title}|${bp.themeId}|${bp.summary}`)) >>> 0;
+  const usedSignatures = new Set<string>();
 
   const rooms: PuzzleRoomDef[] = rawRooms.map((spec, idx) =>
     buildGuaranteedPuzzleRoom(
@@ -486,7 +614,8 @@ export function buildPuzzleFromBlueprint(bp: PuzzleBlueprint): GameDefinition {
       },
       idx,
       effectiveSeed,
-      bp.difficulty
+      bp.difficulty,
+      usedSignatures
     )
   );
 
