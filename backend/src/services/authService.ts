@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import {
+  EMOJI_REGEX,
   LoginPinRequestSchema,
   PinCodeSchema,
   RedeemTransferRequestSchema,
@@ -13,7 +14,6 @@ import {
 import type { SqliteDatabase } from "../db/client.js";
 import { AppError } from "../errors.js";
 import type { ModerationService } from "./moderationService.js";
-import { EMOJI_REGEX } from "./themeLoader.js";
 
 export const TRANSFER_CODE_TTL_SECONDS = 300;
 export const MAX_TRANSFER_ATTEMPTS = 5;
@@ -177,6 +177,9 @@ export function createAuthService(
   const touchSessionStmt = db.prepare<[string, string]>(
     "UPDATE sessions SET last_used_at = ? WHERE id = ?"
   );
+  const deleteExpiredTransferCodesStmt = db.prepare<[string]>(
+    "DELETE FROM transfer_codes WHERE expires_at <= ?"
+  );
   const insertTransferCodeStmt = db.prepare<[string, string, string]>(
     "INSERT INTO transfer_codes (code_hash, user_id, expires_at, used_at, attempts) VALUES (?, ?, ?, NULL, 0)"
   );
@@ -233,7 +236,9 @@ export function createAuthService(
       }
     }
 
-    while (suggestions.length < count) {
+    let fallbackAttempts = 0;
+    while (suggestions.length < count && fallbackAttempts < 100) {
+      fallbackAttempts += 1;
       const fallback = `Игрок${crypto.randomInt(1000, 99999)}`;
       if (
         !picked.has(fallback.toLowerCase()) &&
@@ -331,7 +336,7 @@ export function createAuthService(
         insertUserStmt.run(user.id, user.nickname, user.created_at, resolvedPin);
         return createSessionForUser(user, timestampIso);
       });
-      return registerTx();
+      return registerTx.immediate();
     } catch (err) {
       if (err instanceof AppError) {
         throw err;
@@ -504,6 +509,7 @@ export function createAuthService(
     }
 
     const current = now();
+    deleteExpiredTransferCodesStmt.run(current.toISOString());
     const expiresAt = new Date(
       current.getTime() + transferCodeTtlSeconds * 1000
     ).toISOString();

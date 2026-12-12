@@ -47,6 +47,14 @@ const SHOOTER_QUICK_EDITS = [
   { label: "Быстрее", prompt: "Ускорь выстрелы и движение героя" },
 ];
 
+const PUZZLE_QUICK_EDITS = [
+  { label: "Полегче", prompt: "Сделай комнаты проще и понятнее для ребёнка" },
+  { label: "Сложнее", prompt: "Добавь ещё головоломок и ящиков в комнаты" },
+  { label: "Лёд", prompt: "Добавь скользкий лёд и ледяной биом" },
+  { label: "Ключ и дверь", prompt: "Добавь ключ и запертые ворота в комнату" },
+  { label: "Больше комнат", prompt: "Добавь ещё одну новую комнату с загадкой" },
+];
+
 export function EditorScreen() {
   const { id } = useParams<{ id: string }>();
   const location = useLocation();
@@ -287,9 +295,11 @@ export function EditorScreen() {
   const isListening = voice.status === "recording";
   const isVoiceBusy = voice.status === "processing" || voice.refining;
   const quickEdits =
-    (game.definition.mode as string) === "shooter"
+    game.definition.mode === "shooter"
       ? SHOOTER_QUICK_EDITS
-      : PLATFORMER_QUICK_EDITS;
+      : game.definition.mode === "puzzle"
+        ? PUZZLE_QUICK_EDITS
+        : PLATFORMER_QUICK_EDITS;
 
   const ridges = (
     <div className="gbc-grip-ridges" aria-hidden="true">

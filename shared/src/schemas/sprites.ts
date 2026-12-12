@@ -19,6 +19,7 @@ export const HERO_SPRITES = [
   "dog",
   "frog",
   "shark",
+  "sage",
 ] as const;
 
 export const ENEMY_SPRITES = [

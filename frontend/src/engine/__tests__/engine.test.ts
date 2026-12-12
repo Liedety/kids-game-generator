@@ -11,13 +11,32 @@ import {
   type GameDefinition,
 } from "@kids-game/shared";
 import { describe, expect, it } from "vitest";
-import { renderPixelGlow16Bit } from "../pixelRenderer16Bit.ts";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { PlatformerStage } from "../PlatformerStage.tsx";
+import { renderPixelGlow16Bit, renderSkyAndParallax16Bit } from "../pixelRenderer16Bit.ts";
+import { deriveVisualPalette } from "../paletteShade.ts";
+import {
+  createParticlePool,
+  emitDustBurst16Bit,
+  emitGoalLockBurst16Bit,
+  emitSlideTrail16Bit,
+  emitSparkBurst16Bit,
+  emitStarBurst16Bit,
+  emitUndoTrail16Bit,
+  MAX_PARTICLES,
+  renderParticles16Bit,
+  stepParticles16Bit,
+} from "../pixelParticles16Bit.ts";
 import { computeVictoryStars } from "../victoryScreen.ts";
 import {
+  CLOSED_HELMET_SPRITES,
   ENEMY_MATRICES,
   HERO_HEAD_Y_OFFSET,
   HERO_MATRICES,
+  isBlinkWindow,
   ITEM_MATRICES,
+  shouldSpriteBlink,
 } from "../pixelSprites.ts";
 import {
   createPlatformerState,
@@ -28,6 +47,19 @@ import {
   VIEW_W,
   type PlatformerInput,
 } from "../platformerCore.ts";
+import {
+  createShooterState,
+  renderShooterFrame,
+  stepShooter,
+  type ShooterInput,
+} from "../shooterCore.ts";
+import {
+  computePuzzleStars,
+  createPuzzleState,
+  renderPuzzleFrame,
+  stepPuzzle,
+  type PuzzleInput,
+} from "../puzzleCore.ts";
 
 const EMOJI_REGEX = /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u;
 
@@ -40,10 +72,42 @@ const IDLE_INPUT: PlatformerInput = {
 };
 
 describe("Modular 2D Pixel-Art Platformer Engine", () => {
-  it("validates all 7 SAMPLE_GAMES initialize and step cleanly without emojis", () => {
-    expect(SAMPLE_GAMES).toHaveLength(7);
+  it("validates all 6 SAMPLE_GAMES initialize and step cleanly without emojis", () => {
+    expect(SAMPLE_GAMES).toHaveLength(6);
     for (const game of SAMPLE_GAMES) {
       expect(EMOJI_REGEX.test(JSON.stringify(game))).toBe(false);
+      if (game.mode === "shooter") {
+        const st = createShooterState(game);
+        for (let i = 0; i < 15; i += 1) {
+          stepShooter(
+            st,
+            game,
+            { left: false, right: false, fireHeld: false, firePressed: false, dashPressed: false },
+            0.016
+          );
+        }
+        expect(Number.isFinite(st.px)).toBe(true);
+        continue;
+      }
+      if (game.mode === "puzzle") {
+        const st = createPuzzleState(game);
+        stepPuzzle(
+          st,
+          game,
+          {
+            upPressed: false,
+            downPressed: false,
+            leftPressed: false,
+            rightPressed: false,
+            hintPressed: false,
+            undoPressed: false,
+            resetPressed: false,
+          },
+          0.016
+        );
+        expect(Number.isFinite(st.px)).toBe(true);
+        continue;
+      }
       const state = createPlatformerState(game);
       for (let i = 0; i < 20; i += 1) {
         stepPlatformer(state, game, IDLE_INPUT, 0.016);
@@ -413,8 +477,18 @@ describe("Modular 2D Pixel-Art Platformer Engine", () => {
       },
     } as unknown as CanvasRenderingContext2D;
 
-    // Render all 4 sample games across all 3 levels (covers all 8 biomes, 5 weathers, keys, switches, power-ups, bosses)
+    // Render all sample games (platformers across all levels, shooters via shooter renderer)
     for (const game of SAMPLE_GAMES) {
+      if (game.mode === "shooter") {
+        const st = createShooterState(game);
+        renderShooterFrame(mockCtx, st, game, 1200);
+        continue;
+      }
+      if (game.mode === "puzzle") {
+        const st = createPuzzleState(game);
+        renderPuzzleFrame(mockCtx, st, game, 1200);
+        continue;
+      }
       for (let lvlIdx = 0; lvlIdx < (game.levels?.length ?? 1); lvlIdx += 1) {
         const st = createPlatformerState(game, lvlIdx);
         renderPlatformerFrame(mockCtx, st, game, 1200);
@@ -1028,7 +1102,7 @@ describe("Modular 2D Pixel-Art Platformer Engine", () => {
     expect(restoreCount).toBe(1);
     expect(textCalls.some((t) => t.includes("ПОБЕДА"))).toBe(true);
     expect(textCalls.some((t) => t.includes("ОЧКИ: 640"))).toBe(true);
-    expect(textCalls.some((t) => t.includes("дракон") || t.includes("Дракон"))).toBe(true);
+    expect(textCalls.some((t) => t.includes("Замок") || t.includes("Корона"))).toBe(true);
   });
 
   it("shows pre-level story intro card when enabled, pauses gameplay, dismisses on input, and keeps exact ctx.save count", () => {
@@ -1076,11 +1150,921 @@ describe("Modular 2D Pixel-Art Platformer Engine", () => {
     expect(saveCount).toBe(1);
     expect(restoreCount).toBe(1);
     expect(textCalls.some((t) => t.includes("СТАРТ"))).toBe(true);
-    expect(textCalls.some((t) => t.includes("Дракон") || t.includes("ключи"))).toBe(true);
+    expect(textCalls.some((t) => t.includes("Рыцарь") || t.includes("короной"))).toBe(true);
 
     // Dismiss on jumpPressed
     stepPlatformer(st, game, { ...IDLE_INPUT, jumpPressed: true }, 0.016);
     expect(st.introCardActive).toBe(false);
     expect(st.elapsed).toBeGreaterThan(startElapsed);
+  });
+
+  it("runs Radiant-lite shooter core (move, autofire, dash, drops, soft retry, boss win) with exact ctx.save count", () => {
+    const shooterGame = structuredClone(SAMPLE_GAMES.find((g) => g.mode === "shooter")!);
+    const idle: ShooterInput = {
+      left: false,
+      right: false,
+      fireHeld: false,
+      firePressed: false,
+      dashPressed: false,
+    };
+
+    const st = createShooterState(shooterGame, { showIntroCard: true });
+    expect(st.introCardActive).toBe(true);
+    expect(st.hp).toBe(3);
+    expect(st.enemies.length).toBeGreaterThanOrEqual(8);
+    expect(st.enemies.some((e) => e.maxHp >= 2)).toBe(true);
+    expect(st.enemies.some((e) => e.leaderDrop && e.maxHp >= 2)).toBe(true);
+
+    // Dismiss intro with right move and shoot
+    const startX = st.px;
+    const sfx = stepShooter(st, shooterGame, { ...idle, right: true, firePressed: true }, 0.05);
+    expect(st.introCardActive).toBe(false);
+    expect(st.muzzleFlashT).toBeGreaterThan(0);
+    stepShooter(st, shooterGame, { ...idle, right: true, fireHeld: true }, 0.05);
+    expect(st.px).toBeGreaterThan(startX);
+    expect(st.bullets.some((b) => b.fromPlayer)).toBe(true);
+    expect(sfx).toContain("shoot");
+
+    // Multi-HP armored enemy survives first hit with hitFlashT & recoil
+    const toughEnemy = st.enemies.find((e) => e.maxHp >= 2)!;
+    const hpBefore = toughEnemy.hp;
+    st.bullets.push({
+      x: toughEnemy.x + 4,
+      y: toughEnemy.y + 4,
+      vx: 0,
+      vy: -20,
+      fromPlayer: true,
+      life: 1,
+    });
+    const hitSfx = stepShooter(st, shooterGame, idle, 0.016);
+    expect(hitSfx).toContain("bossHit");
+    expect(toughEnemy.alive).toBe(true);
+    expect(toughEnemy.hp).toBe(hpBefore - 1);
+    expect(toughEnemy.hitFlashT).toBeGreaterThan(0);
+
+    // Dash triggers invulnerability window & cooldown
+    const sfxDash = stepShooter(st, shooterGame, { ...idle, dashPressed: true }, 0.016);
+    expect(sfxDash).toContain("dash");
+    expect(st.dashT).toBeGreaterThan(0);
+    expect(st.dashCooldownT).toBeGreaterThan(0);
+
+    // Power-up drops apply spread, freeze, heart
+    st.hp = 2;
+    st.drops.push(
+      { x: st.px, y: st.py, vy: 0, kind: "spread", got: false },
+      { x: st.px, y: st.py, vy: 0, kind: "freeze", got: false },
+      { x: st.px, y: st.py, vy: 0, kind: "heart", got: false }
+    );
+    stepShooter(st, shooterGame, idle, 0.016);
+    expect(st.spreadT).toBeGreaterThan(0);
+    expect(st.freezeT).toBeGreaterThan(0);
+    expect(st.hp).toBe(3);
+
+    // Defeat all waves -> boss spawns -> defeat boss -> win
+    st.waveIndex = shooterGame.shooter!.waves.length - 1;
+    st.enemies.forEach((e) => {
+      e.alive = false;
+    });
+    stepShooter(st, shooterGame, idle, 0.016);
+    expect(st.waveDelayT).toBeGreaterThan(0);
+    expect(st.inBoss).toBe(false);
+    for (let i = 0; i < 26; i += 1) stepShooter(st, shooterGame, idle, 0.05);
+    expect(st.inBoss).toBe(true);
+    expect(st.boss).not.toBeNull();
+
+    st.boss!.hp = 1;
+    st.bullets.push({
+      x: st.boss!.x + 12,
+      y: st.boss!.y + 10,
+      vx: 0,
+      vy: -20,
+      fromPlayer: true,
+      life: 1,
+    });
+    const winSfx = stepShooter(st, shooterGame, idle, 0.016);
+    expect(winSfx).toContain("win");
+    expect(st.won).toBe(true);
+
+    // Render frame keeps exact save/restore = 1
+    let saveCount = 0;
+    let restoreCount = 0;
+    const mockCtx = {
+      canvas: { width: 640, height: 480 },
+      fillStyle: "",
+      strokeStyle: "",
+      lineWidth: 1,
+      font: "",
+      textAlign: "left",
+      textBaseline: "alphabetic",
+      save() {
+        saveCount += 1;
+      },
+      restore() {
+        restoreCount += 1;
+      },
+      scale() {},
+      translate() {},
+      fillRect() {},
+      strokeRect() {},
+      fillText() {},
+    } as unknown as CanvasRenderingContext2D;
+
+    renderShooterFrame(mockCtx, st, shooterGame, 2000);
+    expect(saveCount).toBe(1);
+    expect(restoreCount).toBe(1);
+  });
+
+  it("spawns diamond/pincer/wall formations and fires all 4 boss attack patterns", () => {
+    const base = structuredClone(SAMPLE_GAMES.find((g) => g.mode === "shooter")!);
+    const idle = {
+      left: false,
+      right: false,
+      fireHeld: false,
+      firePressed: false,
+      dashPressed: false,
+    };
+
+    // Verify diamond, pincer, and wall wave spawning
+    for (const pattern of ["diamond", "pincer", "wall"] as const) {
+      const g = structuredClone(base);
+      g.shooter!.waves[0] = { ...g.shooter!.waves[0], pattern };
+      const s = createShooterState(g, { showIntroCard: false });
+      expect(s.enemies.length).toBeGreaterThanOrEqual(8);
+      expect(s.enemies.every((e) => e.pattern === pattern)).toBe(true);
+      if (pattern === "pincer") {
+        // Center corridor stays open between left flank and right flank
+        expect(s.enemies.some((e) => e.baseX < 55)).toBe(true);
+        expect(s.enemies.some((e) => e.baseX > 95)).toBe(true);
+        expect(s.enemies.some((e) => e.baseX >= 60 && e.baseX <= 92)).toBe(false);
+      }
+      if (pattern === "wall") {
+        expect(s.enemies).toHaveLength(12);
+      }
+    }
+
+    // Verify all 4 boss attack patterns emit expected bullet counts
+    const expectedCounts = { spread: 3, aimed: 2, rain: 4, burst: 3 } as const;
+    for (const attackPattern of ["spread", "aimed", "rain", "burst"] as const) {
+      const g = structuredClone(base);
+      g.shooter!.boss.attackPattern = attackPattern;
+      const s = createShooterState(g, { showIntroCard: false });
+      s.waveIndex = g.shooter!.waves.length - 1;
+      s.enemies.forEach((e) => {
+        e.alive = false;
+      });
+      stepShooter(s, g, idle, 0.016);
+      for (let i = 0; i < 26; i += 1) stepShooter(s, g, idle, 0.05);
+      expect(s.boss?.attackPattern).toBe(attackPattern);
+      s.boss!.fireTimer = 0;
+      stepShooter(s, g, idle, 0.016);
+      const enemyBullets = s.bullets.filter((b) => !b.fromPlayer);
+      expect(enemyBullets).toHaveLength(expectedCounts[attackPattern]);
+    }
+  });
+
+  it("plays 16-bit death effects for enemies and bosses in both platformer and shooter with exact save/restore = 1", () => {
+    let saveCount = 0;
+    let restoreCount = 0;
+    const mockCtx = {
+      canvas: { width: 640, height: 480 },
+      fillStyle: "",
+      strokeStyle: "",
+      lineWidth: 1,
+      globalAlpha: 1,
+      font: "",
+      textAlign: "left",
+      textBaseline: "alphabetic",
+      save() {
+        saveCount += 1;
+      },
+      restore() {
+        restoreCount += 1;
+      },
+      scale() {},
+      translate() {},
+      fillRect() {},
+      strokeRect() {},
+      fillText() {},
+      measureText(t: string) {
+        return { width: t.length * 6 };
+      },
+    } as unknown as CanvasRenderingContext2D;
+
+    // 1. Platformer stomp & boss death effect
+    const platGame = structuredClone(SAMPLE_GAMES[0]);
+    const platLevel = platGame.levels![0];
+    const pSt = createPlatformerState(platGame, 0, { showIntroCard: false });
+    if (pSt.enemies.length > 0) {
+      const targetEn = pSt.enemies[0];
+      platLevel.enemies[targetEn.index].stompable = true;
+      pSt.px = targetEn.x;
+      pSt.py = targetEn.y - 6;
+      pSt.vy = 40;
+      stepPlatformer(
+        pSt,
+        platGame,
+        { left: false, right: false, jumpPressed: false, jumpHeld: false, dashPressed: false },
+        0.016
+      );
+      expect(pSt.deathEffects.some((fx) => fx.kind === "enemy_stomp")).toBe(true);
+    }
+
+    // Trigger boss death effect via projectile
+    platLevel.boss = {
+      x: 40,
+      y: 80,
+      sprite: "dragon",
+      hp: 1,
+      pattern: "patrol",
+      speed: 20,
+      range: 20,
+    };
+    const bossSt = createPlatformerState(platGame, 0, { showIntroCard: false });
+    bossSt.boss = {
+      x: 40,
+      y: 80,
+      baseX: 40,
+      baseY: 80,
+      vy: 0,
+      dir: 1,
+      hp: 1,
+      maxHp: 1,
+      phase: 0,
+      hopCooldown: 1,
+      hitFlashT: 0,
+      alive: true,
+    };
+    bossSt.projectiles.push({
+      x: 44,
+      y: 84,
+      vx: 20,
+      vy: 0,
+      kind: "star",
+      life: 1,
+    });
+    stepPlatformer(
+      bossSt,
+      platGame,
+      { left: false, right: false, jumpPressed: false, jumpHeld: false, dashPressed: false },
+      0.016
+    );
+    expect(bossSt.boss?.alive).toBe(false);
+    expect(bossSt.deathEffects.some((fx) => fx.kind === "boss")).toBe(true);
+
+    saveCount = 0;
+    restoreCount = 0;
+    renderPlatformerFrame(mockCtx, bossSt, platGame, 2000);
+    expect(saveCount).toBe(1);
+    expect(restoreCount).toBe(1);
+
+    // Advance past boss death duration -> cleaned up
+    for (let i = 0; i < 30; i += 1) {
+      stepPlatformer(
+        bossSt,
+        platGame,
+        { left: false, right: false, jumpPressed: false, jumpHeld: false, dashPressed: false },
+        0.05
+      );
+    }
+    expect(bossSt.deathEffects).toHaveLength(0);
+
+    // 2. Shooter enemy blast & boss cascading explosion during won state
+    const shGame = structuredClone(SAMPLE_GAMES.find((g) => g.mode === "shooter")!);
+    const shSt = createShooterState(shGame, { showIntroCard: false });
+    const idle = {
+      left: false,
+      right: false,
+      fireHeld: false,
+      firePressed: false,
+      dashPressed: false,
+    };
+    const firstEn = shSt.enemies[0];
+    firstEn.hp = 1;
+    shSt.bullets.push({
+      x: firstEn.x + 5,
+      y: firstEn.y + 5,
+      vx: 0,
+      vy: -20,
+      fromPlayer: true,
+      life: 1,
+    });
+    stepShooter(shSt, shGame, idle, 0.016);
+    expect(shSt.deathEffects.some((fx) => fx.kind === "enemy_blast")).toBe(true);
+
+    shSt.waveIndex = shGame.shooter!.waves.length - 1;
+    shSt.enemies.forEach((e) => {
+      e.alive = false;
+    });
+    stepShooter(shSt, shGame, idle, 0.016);
+    for (let i = 0; i < 26; i += 1) stepShooter(shSt, shGame, idle, 0.05);
+    shSt.boss!.hp = 1;
+    shSt.bullets.push({
+      x: shSt.boss!.x + 12,
+      y: shSt.boss!.y + 10,
+      vx: 0,
+      vy: -20,
+      fromPlayer: true,
+      life: 1,
+    });
+    stepShooter(shSt, shGame, idle, 0.016);
+    expect(shSt.won).toBe(true);
+    expect(shSt.deathEffects.some((fx) => fx.kind === "boss")).toBe(true);
+
+    // Render mid-explosion (before victory screen appears at winElapsed >= 1.0)
+    saveCount = 0;
+    restoreCount = 0;
+    renderShooterFrame(mockCtx, shSt, shGame, 2500);
+    expect(saveCount).toBe(1);
+    expect(restoreCount).toBe(1);
+
+    // Step through explosion while won === true -> clears cleanly and renders victory card
+    for (let i = 0; i < 30; i += 1) {
+      stepShooter(shSt, shGame, idle, 0.05);
+    }
+    expect(shSt.deathEffects).toHaveLength(0);
+    expect(shSt.winElapsed).toBeGreaterThanOrEqual(1.0);
+
+    saveCount = 0;
+    restoreCount = 0;
+    renderShooterFrame(mockCtx, shSt, shGame, 3500);
+    expect(saveCount).toBe(1);
+    expect(restoreCount).toBe(1);
+  });
+
+  it("plays gentle game-over animation before retrying wave in shooter with exact save/restore = 1", () => {
+    const shGame = structuredClone(SAMPLE_GAMES.find((g) => g.mode === "shooter")!);
+    const st = createShooterState(shGame, { showIntroCard: false });
+    const idle = {
+      left: false,
+      right: false,
+      fireHeld: false,
+      firePressed: false,
+      dashPressed: false,
+    };
+
+    // Hit hero at 1 HP -> triggers gameOver animation instead of instant reset
+    st.hp = 1;
+    st.invulnT = 0;
+    st.bullets.push({
+      x: st.px + 5,
+      y: st.py + 5,
+      vx: 0,
+      vy: 0,
+      fromPlayer: false,
+      life: 1,
+    });
+    stepShooter(st, shGame, idle, 0.016);
+    expect(st.hp).toBe(0);
+    expect(st.gameOverT).toBeGreaterThan(0);
+
+    let saveCount = 0;
+    let restoreCount = 0;
+    const mockCtx = {
+      canvas: { width: 640, height: 480 },
+      fillStyle: "",
+      strokeStyle: "",
+      lineWidth: 1,
+      globalAlpha: 1,
+      font: "",
+      textAlign: "left",
+      textBaseline: "alphabetic",
+      save() {
+        saveCount += 1;
+      },
+      restore() {
+        restoreCount += 1;
+      },
+      scale() {},
+      translate() {},
+      fillRect() {},
+      strokeRect() {},
+      fillText() {},
+      measureText(t: string) {
+        return { width: t.length * 6 };
+      },
+    } as unknown as CanvasRenderingContext2D;
+
+    // Render hero burst phase and overlay card phase
+    renderShooterFrame(mockCtx, st, shGame, 1000);
+    expect(saveCount).toBe(1);
+    expect(restoreCount).toBe(1);
+
+    for (let i = 0; i < 8; i += 1) {
+      stepShooter(st, shGame, idle, 0.05);
+    }
+    expect(st.gameOverElapsed).toBeGreaterThanOrEqual(0.22);
+    saveCount = 0;
+    restoreCount = 0;
+    renderShooterFrame(mockCtx, st, shGame, 1400);
+    expect(saveCount).toBe(1);
+    expect(restoreCount).toBe(1);
+
+    // Let timer expire -> wave retries with full HP and invulnerability
+    for (let i = 0; i < 30; i += 1) {
+      stepShooter(st, shGame, idle, 0.05);
+    }
+    expect(st.gameOverT).toBe(0);
+    expect(st.hp).toBe(st.maxHp);
+    expect(st.invulnT).toBeGreaterThan(0);
+  });
+
+  it("shared 16-bit particle system enforces cap, steps, and renders with zero save/restore", () => {
+    const pool = createParticlePool();
+    for (let i = 0; i < 15; i += 1) {
+      emitSparkBurst16Bit(pool, 20, 20, "#FFE066", "#FFFFFF", 6);
+    }
+    expect(pool.length).toBeLessThanOrEqual(MAX_PARTICLES);
+
+    emitDustBurst16Bit(pool, 10, 10, "#E4DCC8", 3, 1);
+    emitStarBurst16Bit(pool, 12, 12, "#FFE066", 3);
+    emitSlideTrail16Bit(pool, 14, 14, "#C8ECFF");
+    emitGoalLockBurst16Bit(pool, 16, 16, "#FFE066", "#7BF1A8");
+    emitUndoTrail16Bit(pool, 18, 18, 1, 0);
+    expect(pool.length).toBeLessThanOrEqual(MAX_PARTICLES);
+
+    let saveCount = 0;
+    let restoreCount = 0;
+    let rectsDrawn = 0;
+    const mockCtx = {
+      globalAlpha: 1,
+      fillStyle: "",
+      save() { saveCount += 1; },
+      restore() { restoreCount += 1; },
+      fillRect() { rectsDrawn += 1; },
+    } as unknown as CanvasRenderingContext2D;
+
+    renderParticles16Bit(mockCtx, pool, 0, 0, 2);
+    expect(saveCount).toBe(0);
+    expect(restoreCount).toBe(0);
+    expect(rectsDrawn).toBeGreaterThan(0);
+    expect(mockCtx.globalAlpha).toBe(1);
+
+    stepParticles16Bit(pool, 2.0);
+    expect(pool.length).toBe(0);
+  });
+
+  it("shouldSpriteBlink skips closed helmets and blinks periodically for open faces", () => {
+    for (const helmet of CLOSED_HELMET_SPRITES) {
+      expect(shouldSpriteBlink(3390, helmet)).toBe(false);
+    }
+    expect(isBlinkWindow(3390)).toBe(true);
+    expect(isBlinkWindow(1000)).toBe(false);
+    expect(shouldSpriteBlink(3390, "cat")).toBe(true);
+    expect(shouldSpriteBlink(1000, "cat")).toBe(false);
+  });
+
+  it("platformerCore applies 40ms hitstop on stomp, buffers jump, bounces coin HUD, and keeps save/restore=1", () => {
+    const testGame: GameDefinition = {
+      ...structuredClone(SAMPLE_GAMES[0]),
+      levels: undefined,
+      level: {
+        width: 240,
+        height: 120,
+        spawn: { x: 40, y: 60 },
+        goal: { x: 200, y: 82, sprite: "flag" },
+        itemSprite: "coin",
+        platforms: [{ x: 0, y: 92, w: 240, h: 20, kind: "solid" }],
+        enemies: [
+          { x: 40, y: 84, sprite: "slime", behavior: "patrol", speed: 0, range: 10, stompable: true },
+        ],
+        coins: [{ x: 44, y: 64 }],
+        checkpoints: [],
+        teleports: [],
+      },
+    };
+    const st = createPlatformerState(testGame);
+    // Drop onto enemy to stomp
+    st.px = 40;
+    st.py = 76;
+    st.vy = 80;
+    st.grounded = false;
+    stepPlatformer(st, testGame, IDLE_INPUT, 0.016);
+    expect(st.hitstopT).toBeCloseTo(0.04, 2);
+    expect(st.particles.length).toBeGreaterThan(0);
+
+    // Pressing jump during hitstop buffers it instead of dropping it
+    const pyFrozen = st.py;
+    stepPlatformer(st, testGame, { ...IDLE_INPUT, jumpPressed: true }, 0.016);
+    expect(st.py).toBe(pyFrozen);
+    expect(st.bufferedJump).toBe(true);
+
+    // Collect coin triggers 150ms HUD bounce timer
+    st.hitstopT = 0;
+    st.bufferedJump = false;
+    st.px = 42;
+    st.py = 62;
+    stepPlatformer(st, testGame, IDLE_INPUT, 0.016);
+    expect(st.coinBounceT).toBeGreaterThan(0);
+
+    let saveCount = 0;
+    let restoreCount = 0;
+    const mockCtx = {
+      canvas: { width: 640, height: 480 },
+      fillStyle: "",
+      strokeStyle: "",
+      lineWidth: 1,
+      globalAlpha: 1,
+      font: "",
+      textAlign: "left",
+      textBaseline: "alphabetic",
+      save() { saveCount += 1; },
+      restore() { restoreCount += 1; },
+      scale() {},
+      translate() {},
+      fillRect() {},
+      strokeRect() {},
+      fillText() {},
+      measureText(t: string) { return { width: t.length * 6 }; },
+    } as unknown as CanvasRenderingContext2D;
+
+    // Standard grounded frame with active particles, coinBounceT & eye blink keeps exact save/restore = 1
+    st.deathEffects = [];
+    st.grounded = true;
+    st.squashX = 1;
+    st.squashY = 1;
+    st.vy = 0;
+    renderPlatformerFrame(mockCtx, st, testGame, 3390);
+    expect(saveCount).toBe(1);
+    expect(restoreCount).toBe(1);
+  });
+
+  it("shooterCore skips hitstop on normal enemies, applies 40ms/70ms hitstop on boss, and tracks bossGhostHp", () => {
+    const shGame = SAMPLE_GAMES.find((g) => g.mode === "shooter")!;
+    const st = createShooterState(shGame);
+    const idle: ShooterInput = {
+      left: false,
+      right: false,
+      fireHeld: false,
+      firePressed: false,
+      dashPressed: false,
+    };
+
+    // Hit normal enemy -> NO hitstop
+    const targetEnemy = st.enemies.find((e) => e.alive)!;
+    st.bullets.push({
+      x: targetEnemy.x + 4,
+      y: targetEnemy.y + 4,
+      vx: 0,
+      vy: -10,
+      fromPlayer: true,
+      life: 1,
+      trail: [{ x: targetEnemy.x + 4, y: targetEnemy.y + 10 }],
+    });
+    stepShooter(st, shGame, idle, 0.016);
+    expect(st.hitstopT).toBe(0);
+
+    // Activate boss with 2 HP
+    st.enemies.forEach((e) => { e.alive = false; });
+    st.inBoss = true;
+    st.boss = {
+      name: "Босс",
+      sprite: "ufo",
+      x: 60,
+      y: 22,
+      dir: 1,
+      hp: 2,
+      maxHp: 10,
+      speed: 0,
+      fireRate: 0.5,
+      fireTimer: 5,
+      attackPattern: "spread",
+      hitFlashT: 0,
+      alive: true,
+    };
+    st.bossGhostHp = 2;
+
+    // Non-lethal hit -> 40ms hitstop & bossGhostHp trails above hp
+    st.bullets.push({ x: 70, y: 30, vx: 0, vy: 0, fromPlayer: true, life: 1, trail: [] });
+    stepShooter(st, shGame, idle, 0.016);
+    expect(st.boss.hp).toBe(1);
+    expect(st.hitstopT).toBeCloseTo(0.04, 2);
+    expect(st.bossGhostHp).toBeGreaterThan(st.boss.hp);
+
+    // Wait out hitstop & deal lethal hit -> 70ms hitstop
+    st.hitstopT = 0;
+    st.bullets.push({ x: 70, y: 30, vx: 0, vy: 0, fromPlayer: true, life: 1, trail: [] });
+    stepShooter(st, shGame, idle, 0.016);
+    expect(st.boss.alive).toBe(false);
+    expect(st.hitstopT).toBeCloseTo(0.07, 2);
+
+    let saveCount = 0;
+    let restoreCount = 0;
+    const mockCtx = {
+      canvas: { width: 640, height: 480 },
+      fillStyle: "",
+      strokeStyle: "",
+      lineWidth: 1,
+      globalAlpha: 1,
+      font: "",
+      textAlign: "left",
+      textBaseline: "alphabetic",
+      save() { saveCount += 1; },
+      restore() { restoreCount += 1; },
+      scale() {},
+      translate() {},
+      fillRect() {},
+      strokeRect() {},
+      fillText() {},
+      measureText(t: string) { return { width: t.length * 6 }; },
+    } as unknown as CanvasRenderingContext2D;
+
+    renderShooterFrame(mockCtx, st, shGame, 3390);
+    expect(saveCount).toBe(1);
+    expect(restoreCount).toBe(1);
+  });
+
+  it("parallax lab_monitors never pops out while still partially visible on screen", () => {
+    const vs = {
+      backdrop: "indoor_wall" as const,
+      bgMotif: "lab_monitors" as const,
+      tileStyle: "metal" as const,
+      propStyle: "monitors" as const,
+      hazardStyle: "electric" as const,
+    };
+    const vp = deriveVisualPalette(
+      {
+        sky: "#5B95B0",
+        ground: "#243447",
+        platform: "#3F5F73",
+        accent: "#4ADE80",
+        hazard: "#EF4444",
+      },
+      "space",
+      "#4ADE80",
+      vs
+    );
+
+    const getMonitorXs = (cx: number): number[] => {
+      const xs: number[] = [];
+      const mockCtx = {
+        fillStyle: "",
+        globalAlpha: 1,
+        fillRect(x: number, y: number, w: number, h: number) {
+          if (y === 56 && w === 48 && h === 36) {
+            xs.push(x);
+          }
+        },
+      } as unknown as CanvasRenderingContext2D;
+      renderSkyAndParallax16Bit(mockCtx, vs, vp, cx, 0, 1000);
+      return xs.sort((a, b) => a - b);
+    };
+
+    let prev = getMonitorXs(0);
+    expect(prev.length).toBe(5);
+    for (let cx = 4; cx <= 600; cx += 4) {
+      const cur = getMonitorXs(cx);
+      expect(cur.length).toBe(5);
+      // Every visible monitor from previous frame must still be present or have exited completely (x + 48 <= 0)
+      for (const px of prev) {
+        if (px + 48 > 0 && px < 320) {
+          const stillNear = cur.some((nx) => Math.abs(nx - px) <= 4);
+          expect(stillNear).toBe(true);
+        }
+      }
+      prev = cur;
+    }
+  });
+
+  it("puzzleCore handles movement, crate push, ice slide, key/door, cracked floor, Undo, BFS hint, win stars & save/restore=1", () => {
+    const puzzleGame = SAMPLE_GAMES.find((g) => g.mode === "puzzle")!;
+    const caveGame = SAMPLE_GAMES.filter((g) => g.mode === "puzzle")[1];
+    const idle: PuzzleInput = {
+      upPressed: false,
+      downPressed: false,
+      leftPressed: false,
+      rightPressed: false,
+      hintPressed: false,
+      undoPressed: false,
+      resetPressed: false,
+    };
+
+    // 1. Hint button (A) computes BFS direction and increments hintsUsed
+    const st = createPuzzleState(puzzleGame);
+    stepPuzzle(st, puzzleGame, { ...idle, hintPressed: true }, 0.016);
+    expect(st.hintsUsed).toBe(1);
+    expect(st.hintDir).not.toBeNull();
+
+    // 2. Render frame keeps exact save/restore = 1
+    let saveCount = 0;
+    let restoreCount = 0;
+    const mockCtx = {
+      canvas: { width: 640, height: 480 },
+      fillStyle: "",
+      strokeStyle: "",
+      lineWidth: 1,
+      globalAlpha: 1,
+      font: "",
+      textAlign: "left",
+      textBaseline: "alphabetic",
+      save() { saveCount += 1; },
+      restore() { restoreCount += 1; },
+      scale() {},
+      translate() {},
+      fillRect() {},
+      strokeRect() {},
+      fillText() {},
+      measureText(t: string) { return { width: t.length * 6 }; },
+    } as unknown as CanvasRenderingContext2D;
+    renderPuzzleFrame(mockCtx, st, puzzleGame, 1000);
+    expect(saveCount).toBe(1);
+    expect(restoreCount).toBe(1);
+
+    // 3. Move & Undo rewind (80ms anim + undo particles)
+    const startX = st.px;
+    const startY = st.py;
+    stepPuzzle(st, puzzleGame, { ...idle, rightPressed: true }, 0.016);
+    expect(st.moves).toBe(1);
+    expect(st.history.length).toBe(1);
+    stepPuzzle(st, puzzleGame, { ...idle, undoPressed: true }, 0.016);
+    expect(st.px).toBe(startX);
+    expect(st.py).toBe(startY);
+    expect(st.moves).toBe(0);
+    expect(st.animIsUndo).toBe(true);
+    expect(st.particles.length).toBeGreaterThan(0);
+
+    // 4. Ice slide & crate push on a dedicated ice puzzle room
+    const iceTestGame = structuredClone(caveGame);
+    iceTestGame.puzzle!.rooms[0] = {
+      name: "Ледяной тест",
+      biome: "snow",
+      weather: "snow",
+      crateStyle: "crystal",
+      width: 10,
+      height: 7,
+      grid: [
+        "##########",
+        "#........#",
+        "#..IIIT..#",
+        "#........#",
+        "#..IIIT..#",
+        "#........#",
+        "##########",
+      ],
+      spawn: { x: 1, y: 2 },
+      crates: [
+        { x: 2, y: 2 },
+        { x: 2, y: 4 },
+      ],
+      parMoves: 10,
+    };
+    const caveSt = createPuzzleState(iceTestGame);
+    stepPuzzle(caveSt, iceTestGame, { ...idle, rightPressed: true }, 0.016);
+    expect(caveSt.crates[0].x).toBe(6); // slid across III directly onto target T
+
+    // 5. Key pickup & cracked floor collapse
+    const keyTestGame = structuredClone(caveGame);
+    keyTestGame.puzzle!.rooms[1] = {
+      name: "Ключевой тест",
+      biome: "castle",
+      weather: "none",
+      crateStyle: "crystal",
+      width: 10,
+      height: 7,
+      grid: [
+        "##########",
+        "#...K....#",
+        "#..#D#T..#",
+        "#........#",
+        "#....T...#",
+        "#........#",
+        "##########",
+      ],
+      spawn: { x: 2, y: 2 },
+      crates: [
+        { x: 4, y: 3 },
+        { x: 6, y: 4 },
+      ],
+      parMoves: 10,
+    };
+    const keySt = createPuzzleState(keyTestGame, 1);
+    keyTestGame.puzzle!.rooms[1].spawn = { x: 2, y: 1 };
+    keySt.px = 2;
+    keySt.py = 1;
+    stepPuzzle(keySt, keyTestGame, { ...idle, rightPressed: true }, 0.016);
+    stepPuzzle(keySt, keyTestGame, { ...idle, rightPressed: true }, 0.016);
+    expect(keySt.keysCollected.length).toBe(1);
+
+    const crackTestGame = structuredClone(caveGame);
+    crackTestGame.puzzle!.rooms[2] = {
+      name: "Трещина тест",
+      biome: "lava",
+      weather: "embers",
+      crateStyle: "crystal",
+      width: 10,
+      height: 7,
+      grid: [
+        "##########",
+        "#...T.T..#",
+        "#........#",
+        "#..C..C..#",
+        "#..#..#..#",
+        "#........#",
+        "##########",
+      ],
+      spawn: { x: 2, y: 3 },
+      crates: [
+        { x: 4, y: 2 },
+        { x: 6, y: 2 },
+      ],
+      parMoves: 10,
+    };
+    const crackSt = createPuzzleState(crackTestGame, 2);
+    stepPuzzle(crackSt, crackTestGame, { ...idle, rightPressed: true }, 0.016); // onto C (3,3)
+    stepPuzzle(crackSt, crackTestGame, { ...idle, upPressed: true }, 0.016);   // off C -> collapsed
+    expect(crackSt.broken).toContain("3,3");
+
+    // 6. Victory stars calculation
+    expect(computePuzzleStars(10, 10, 0)).toBe(3);
+    expect(computePuzzleStars(16, 10, 2)).toBe(2);
+    expect(computePuzzleStars(30, 10, 5)).toBe(1);
+  });
+
+  it("PlatformerStage renders cleanly for platformer, shooter, and puzzle games without crashing", () => {
+    for (const game of SAMPLE_GAMES) {
+      const html = renderToStaticMarkup(createElement(PlatformerStage, { game }));
+      expect(html).toContain("<canvas");
+    }
+  });
+
+  it("animates disappearing platforms with crumble particles & ghost outline and keeps swoop boss clear of solid platforms", () => {
+    // 1. Disappearing platform telegraph -> crumble -> ghost outline -> respawn
+    const disGame = structuredClone(SAMPLE_GAMES[0]);
+    disGame.levels = [
+      {
+        ...disGame.levels![0],
+        width: 320,
+        height: 144,
+        spawn: { x: 20, y: 100 },
+        goal: { x: 280, y: 100, sprite: "flag" },
+        enemies: [],
+        platforms: [
+          { x: 0, y: 112, w: 64, h: 16, kind: "disappearing" },
+          { x: 240, y: 112, w: 80, h: 16, kind: "solid" },
+        ],
+      },
+    ];
+    disGame.level = disGame.levels[0];
+
+    const st = createPlatformerState(disGame, 0);
+    // Land on disappearing platform
+    for (let i = 0; i < 15; i += 1) {
+      stepPlatformer(st, disGame, IDLE_INPUT, 0.016);
+    }
+    expect(st.platforms[0].disappearPhase).toBe("shaking");
+
+    // Step through 0.65s shake -> gone + crumble dust particles
+    for (let i = 0; i < 45; i += 1) {
+      stepPlatformer(st, disGame, IDLE_INPUT, 0.016);
+    }
+    expect(st.platforms[0].disappearPhase).toBe("gone");
+    expect(st.particles.length).toBeGreaterThan(0);
+
+    // Render while gone -> ghost outline drawn with exact save/restore = 1
+    st.grounded = true;
+    st.vy = 0;
+    st.squashX = 1;
+    st.squashY = 1;
+    let saveCount = 0;
+    let restoreCount = 0;
+    let fillRectCount = 0;
+    const mockCtx = {
+      canvas: { width: 640, height: 480 },
+      fillStyle: "",
+      strokeStyle: "",
+      lineWidth: 1,
+      font: "",
+      textAlign: "left",
+      textBaseline: "alphabetic",
+      save() { saveCount += 1; },
+      restore() { restoreCount += 1; },
+      scale() {},
+      translate() {},
+      fillRect() { fillRectCount += 1; },
+      strokeRect() {},
+      fillText() {},
+    } as unknown as CanvasRenderingContext2D;
+    renderPlatformerFrame(mockCtx, st, disGame, 1000);
+    expect(saveCount).toBe(1);
+    expect(restoreCount).toBe(1);
+    expect(fillRectCount).toBeGreaterThan(0);
+
+    // 2. Swoop boss on sample-platformer-lava-bastion Level 3 never overlaps solid platforms
+    const lavaGame = SAMPLE_GAMES.find((g) => g.mode === "platformer" && g.levels?.[2]?.boss?.pattern === "swoop")!;
+    expect(lavaGame).toBeDefined();
+    const bossSt = createPlatformerState(lavaGame, 2);
+    bossSt.introCardActive = false;
+    for (let i = 0; i < 300; i += 1) {
+      stepPlatformer(bossSt, lavaGame, IDLE_INPUT, 0.016);
+      const b = bossSt.boss!;
+      for (const p of bossSt.platforms) {
+        if (p.def.kind === "hazard" || p.disappearPhase === "gone" || p.broken) continue;
+        const overlaps =
+          b.x < p.x + p.w &&
+          b.x + 16 > p.x &&
+          b.y < p.y + p.h &&
+          b.y + 16 > p.y;
+        expect(overlaps).toBe(false);
+      }
+    }
   });
 });

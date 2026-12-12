@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import type { GameDefinition, ModerationViolation } from "@kids-game/shared";
+import { hasEmoji, type GameDefinition, type ModerationViolation } from "@kids-game/shared";
 import { REPO_ROOT } from "../config.js";
 
 export interface BannedWordsConfig {
@@ -34,6 +34,7 @@ const DEFAULT_BANNED_WORDS_PATH = path.join(
 const ZERO_WIDTH_REGEX = /[\u200B-\u200D\uFEFF]/g;
 const HEX_COLOR_REGEX = /^#[0-9a-fA-F]{6}$/;
 const GRID_ROW_REGEX = /^[.#~]{5,}$/;
+const PUZZLE_GRID_ROW_REGEX = /^[#.TICKDX~]{5,}$/;
 
 const RU_HOMOGLYPH_MAP: Record<string, string> = {
   a: "а",
@@ -397,10 +398,14 @@ export function createModerationService(
     ): void => {
       if (typeof node === "string") {
         const trimmed = node.trim();
+        const isPuzzleGridRow =
+          /(?:^|\.)grid\[\d+\]$/.test(currentPath) &&
+          PUZZLE_GRID_ROW_REGEX.test(trimmed);
         if (
           trimmed.length === 0 ||
           HEX_COLOR_REGEX.test(trimmed) ||
-          GRID_ROW_REGEX.test(trimmed)
+          GRID_ROW_REGEX.test(trimmed) ||
+          isPuzzleGridRow
         ) {
           return;
         }
@@ -465,6 +470,16 @@ export function createModerationService(
       }).violations
     );
     pushAll(deepModerateJson(definition).violations);
+
+    if (hasEmoji(JSON.stringify(definition))) {
+      pushAll([
+        {
+          type: "invalid_schema",
+          field: "definition",
+          reason: "Эмодзи запрещены в описании игры.",
+        },
+      ]);
+    }
 
     return {
       ok: violations.length === 0,

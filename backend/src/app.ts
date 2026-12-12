@@ -131,6 +131,9 @@ export async function buildApp(
       });
 
     const optionalAuth: preHandlerHookHandler = async (request) => {
+      if (request.user) {
+        return;
+      }
       const token = extractBearerToken(request);
       if (!token) {
         request.user = null;
@@ -140,6 +143,9 @@ export async function buildApp(
     };
 
     const requireAuth: preHandlerHookHandler = async (request) => {
+      if (request.user) {
+        return;
+      }
       const token = extractBearerToken(request);
       if (!token) {
         throw new AppError({
@@ -161,6 +167,7 @@ export async function buildApp(
 
     const app = Fastify({
       logger: options.logger ?? false,
+      trustProxy: config.trustProxy,
     });
 
     const ctx: AppContext = {

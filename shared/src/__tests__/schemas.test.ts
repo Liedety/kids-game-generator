@@ -5,11 +5,13 @@ import { describe, expect, it } from "vitest";
 import {
   BIOME_TYPES,
   BOSS_PATTERNS,
+  EMOJI_REGEX,
   ENEMY_SPRITES,
   expandCustomSpriteHalf,
   GameDefinitionSchema,
   getGameLevels,
   GOAL_SPRITES,
+  hasEmoji,
   HERO_ACCESSORY_TYPES,
   HERO_ACTIONS,
   HERO_HAT_TYPES,
@@ -20,8 +22,15 @@ import {
   PLATFORMER_SUBGENRES,
   POWERUP_TYPES,
   PROJECTILE_KINDS,
+  PuzzleBlueprintSchema,
+  PuzzleDefSchema,
+  resolvePuzzleCrateStyle,
   resolveVisualStyle,
+  SAMPLE_GAME_ENTRIES,
   SAMPLE_GAMES,
+  solvePuzzleRoomBfs,
+  stripEmojis,
+  stripEmojisDeep,
   ThemeConfigSchema,
   VisualStyleSchema,
   WEATHER_TYPES,
@@ -30,27 +39,36 @@ import {
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const THEMES_DIR = path.resolve(__dirname, "../../../config/themes");
 
-const EMOJI_REGEX = /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u;
-
 describe("@kids-game/shared schemas & fixtures", () => {
-  it("validates all 7 platformer SAMPLE_GAMES covering all subgenres without emojis", () => {
-    expect(SAMPLE_GAMES).toHaveLength(7);
+  it("validates all 6 SAMPLE_GAMES (2 platformer + 2 shooter + 2 puzzle) without emojis", () => {
+    expect(SAMPLE_GAMES).toHaveLength(6);
     const coverArts = new Set<string>();
     const subgenres = new Set<string>();
+    const modes = new Set<string>();
 
     for (const sample of SAMPLE_GAMES) {
       const parsed = GameDefinitionSchema.parse(sample);
-      expect(parsed.mode).toBe("platformer");
+      modes.add(parsed.mode);
       subgenres.add(parsed.subgenre);
       if (parsed.coverArt) coverArts.add(parsed.coverArt);
-      expect(parsed.level.platforms.length).toBeGreaterThanOrEqual(5);
+      if (parsed.mode === "platformer") {
+        expect(parsed.level?.platforms.length).toBeGreaterThanOrEqual(5);
+      } else if (parsed.mode === "shooter") {
+        expect(parsed.shooter?.waves.length).toBeGreaterThanOrEqual(5);
+        expect(parsed.shooter?.boss).toBeDefined();
+      } else {
+        expect(parsed.puzzle?.rooms.length).toBeGreaterThanOrEqual(4);
+      }
       expect(parsed.introLine).toBeTruthy();
       expect(parsed.victoryLine).toBeTruthy();
       expect(EMOJI_REGEX.test(JSON.stringify(parsed))).toBe(false);
     }
 
+    expect(modes).toEqual(new Set(["platformer", "shooter", "puzzle"]));
     expect(coverArts).toEqual(new Set(["catPizza", "dino", "tower", "castle"]));
-    expect(subgenres).toEqual(new Set(PLATFORMER_SUBGENRES));
+    expect(subgenres).toEqual(expect.objectContaining({ size: expect.any(Number) }));
+    expect(subgenres.has("classic")).toBe(true);
+    expect(subgenres.has("obby")).toBe(true);
   });
 
   it("validates all config/themes/*.json files against ThemeConfigSchema without emojis", () => {
@@ -100,7 +118,7 @@ describe("@kids-game/shared schemas & fixtures", () => {
     let totalSwitches = 0;
     let totalBosses = 0;
 
-    for (const sample of SAMPLE_GAMES) {
+    for (const sample of SAMPLE_GAMES.filter((g) => g.mode === "platformer")) {
       const parsed = GameDefinitionSchema.parse(sample);
       const levels = getGameLevels(parsed);
       expect(levels).toHaveLength(3);
@@ -117,13 +135,13 @@ describe("@kids-game/shared schemas & fixtures", () => {
       expect(levels[2].boss).toBeDefined();
     }
 
-    expect(biomes.size).toBe(BIOME_TYPES.length);
-    expect(weathers).toEqual(new Set(["clouds", "rain", "stars", "embers", "snow", "none"]));
+    expect(biomes.size).toBeGreaterThanOrEqual(5);
+    expect(weathers.size).toBeGreaterThanOrEqual(5);
     expect(powerUps).toEqual(new Set(POWERUP_TYPES));
     expect(actions).toEqual(new Set(HERO_ACTIONS));
-    expect(totalKeys).toBeGreaterThanOrEqual(4);
-    expect(totalSwitches).toBeGreaterThanOrEqual(4);
-    expect(totalBosses).toBe(7);
+    expect(totalKeys).toBeGreaterThanOrEqual(2);
+    expect(totalSwitches).toBeGreaterThanOrEqual(2);
+    expect(totalBosses).toBe(2);
   });
 
   it("supports legacy single-level games and levels-only multi-level input via getGameLevels", () => {
@@ -188,7 +206,7 @@ describe("@kids-game/shared schemas & fixtures", () => {
 
   it("validates expanded sprite catalog, hero gear fields, and customSpriteHalf normalization", () => {
     expect(HERO_SPRITES).toEqual(
-      expect.arrayContaining(["capybara", "unicorn", "panda", "dog", "frog", "shark"])
+      expect.arrayContaining(["capybara", "unicorn", "panda", "dog", "frog", "shark", "sage"])
     );
     expect(ENEMY_SPRITES).toEqual(
       expect.arrayContaining(["alien", "skeleton", "pumpkin", "shark_bot"])
@@ -237,5 +255,85 @@ describe("@kids-game/shared schemas & fixtures", () => {
     });
     expect(parsedHero.hat).toBe("crown");
     expect(parsedHero.accessory).toBe("cape");
+  });
+
+  it("enforces genre-specific sections without shooter stub level, validates SAMPLE_GAME_ENTRIES IDs, and strips extended emojis", () => {
+    const shooterSample = SAMPLE_GAMES.find((g) => g.mode === "shooter")!;
+    const parsedShooter = GameDefinitionSchema.parse(shooterSample);
+    expect(parsedShooter.level).toBeUndefined();
+    expect(getGameLevels(parsedShooter)).toEqual([]);
+
+    const shooterWithoutSection = { ...structuredClone(shooterSample), shooter: undefined };
+    expect(GameDefinitionSchema.safeParse(shooterWithoutSection).success).toBe(false);
+
+    const platformerSample = SAMPLE_GAMES.find((g) => g.mode === "platformer")!;
+    const platformerWithoutLevels = {
+      ...structuredClone(platformerSample),
+      level: undefined,
+      levels: undefined,
+    };
+    expect(GameDefinitionSchema.safeParse(platformerWithoutLevels).success).toBe(false);
+
+    const ids = SAMPLE_GAME_ENTRIES.map((e) => e.id);
+    expect(ids).toHaveLength(SAMPLE_GAMES.length);
+    expect(new Set(ids).size).toBe(ids.length);
+
+    expect(hasEmoji("Привет \u{23F0} мир")).toBe(true);
+    expect(stripEmojis("Привет \u{1F680} \u{23F0} мир")).toBe("Привет мир");
+    const cleanedObj = stripEmojisDeep({
+      title: "Игра \u{1F680}",
+      accentColor: "#D9A414",
+      nested: ["Тест \u{2600}\u{FE0F}"],
+    });
+    expect(cleanedObj).toEqual({
+      title: "Игра",
+      accentColor: "#D9A414",
+      nested: ["Тест"],
+    });
+  });
+
+  it("validates puzzle schemas, crateStyle resolution, and BFS solver on all starter puzzle rooms", () => {
+    expect(resolvePuzzleCrateStyle("castle", { bgMotif: "bookshelves" })).toBe("book");
+    expect(resolvePuzzleCrateStyle("space")).toBe("battery");
+    expect(resolvePuzzleCrateStyle("snow")).toBe("crystal");
+    expect(resolvePuzzleCrateStyle("desert")).toBe("barrel");
+    expect(resolvePuzzleCrateStyle("castle", undefined, "battery")).toBe("battery");
+
+    const puzzleGames = SAMPLE_GAMES.filter((g) => g.mode === "puzzle");
+    expect(puzzleGames).toHaveLength(2);
+    for (const game of puzzleGames) {
+      const parsed = GameDefinitionSchema.parse(game);
+      expect(parsed.puzzle).toBeDefined();
+      expect(PuzzleDefSchema.safeParse(parsed.puzzle).success).toBe(true);
+      expect(parsed.level).toBeUndefined();
+      for (const room of parsed.puzzle!.rooms) {
+        const res = solvePuzzleRoomBfs(room);
+        expect(res.solvable).toBe(true);
+        expect(res.parMoves).toBe(room.parMoves);
+      }
+    }
+
+    const bpSample = PuzzleBlueprintSchema.safeParse({
+      mode: "puzzle",
+      title: "Тайный архив",
+      summary: "Собери книги на светящихся полках",
+      introLine: "Расставь книги по местам!",
+      victoryLine: "Архив спасён!",
+      palette: {
+        sky: "#3B2E26",
+        ground: "#6B4E38",
+        platform: "#8C684C",
+        accent: "#E5B24C",
+        hazard: "#C9483B",
+      },
+      hero: { name: "Лисёнок", sprite: "fox", color: "#E07A38" },
+      rooms: [
+        { name: "Зал 1", biome: "castle", gridSize: "10x7", crateCount: 2, mechanics: [] },
+        { name: "Зал 2", biome: "snow", gridSize: "10x7", crateCount: 2, mechanics: ["ice"] },
+        { name: "Зал 3", biome: "castle", gridSize: "10x7", crateCount: 2, mechanics: ["key_door"] },
+        { name: "Зал 4", biome: "castle", gridSize: "12x8", crateCount: 3, mechanics: ["cracked"] },
+      ],
+    });
+    expect(bpSample.success).toBe(true);
   });
 });

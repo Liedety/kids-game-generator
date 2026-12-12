@@ -1,4 +1,16 @@
 export {
+  diffMult,
+  generateFreshSeed,
+  mulberry32,
+  sanitizeRussianLabel,
+  sanitizeRussianStoryLine,
+} from "./common.js";
+export {
   buildPlatformerFromBlueprint,
   inferEnemyBehavior,
 } from "./platformerBuilder.js";
+export { buildShooterFromBlueprint } from "./shooterBuilder.js";
+export {
+  buildGuaranteedPuzzleRoom,
+  buildPuzzleFromBlueprint,
+} from "./puzzleBuilder.js";

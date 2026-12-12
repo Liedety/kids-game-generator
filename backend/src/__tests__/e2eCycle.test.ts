@@ -294,7 +294,7 @@ describe("E2E full user cycle, resilience, themes, and deployment configs (T11)"
       headers: { Authorization: `Bearer ${playerB.token}` },
     });
     const allCatalog = CatalogResponseSchema.parse(allCatalogRes.json());
-    expect(allCatalog.total).toBe(8);
+    expect(allCatalog.total).toBe(7);
     expect(allCatalog.items[0].id).toBe(published.id);
     expect(allCatalog.items[0].playsCount).toBe(2);
     expect(allCatalog.items[0].likesCount).toBe(1);
@@ -324,7 +324,7 @@ describe("E2E full user cycle, resilience, themes, and deployment configs (T11)"
       method: "GET",
       url: "/api/catalog",
     });
-    expect(CatalogResponseSchema.parse(catalogAfterRestart.json()).total).toBe(8);
+    expect(CatalogResponseSchema.parse(catalogAfterRestart.json()).total).toBe(7);
   });
 
   it("blocks moderation violations across nickname, prompt, and htmlCode fields without leaking to catalog (ФТ-6)", async () => {
@@ -379,12 +379,40 @@ describe("E2E full user cycle, resilience, themes, and deployment configs (T11)"
       headers: { Authorization: `Bearer ${player.token}` },
       payload: { themeId: "magic-forest", goal: "Найти все лесные ключи" },
     });
-    expect(genRes.statusCode).toBe(201);
-    const created = GameResponseSchema.parse(genRes.json()).game;
+    expect(genRes.statusCode).toBe(422);
+    const genErr = ApiErrorResponseSchema.parse(genRes.json());
+    expect(genErr.error.code).toBe("MODERATION_REJECTED");
+    expect(genErr.error.violations).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ field: "summary" }),
+      ])
+    );
+
+    const draftId = "unsafe-draft-moderation-test";
+    const nowIso = new Date().toISOString();
+    app.ctx.db
+      .prepare(
+        `INSERT INTO games (
+          id, author_id, status, version, theme_id, mode,
+          title, summary, definition_json, last_change_summary,
+          plays_count, likes_count, created_at, updated_at, published_at
+        ) VALUES (?, ?, 'draft', 1, ?, ?, ?, ?, ?, NULL, 0, 0, ?, ?, NULL)`
+      )
+      .run(
+        draftId,
+        player.user.id,
+        unsafeGame.themeId,
+        unsafeGame.mode,
+        unsafeGame.title,
+        unsafeGame.summary,
+        JSON.stringify(unsafeGame),
+        nowIso,
+        nowIso
+      );
 
     const pubRes = await app.inject({
       method: "POST",
-      url: `/api/games/${created.id}/publish`,
+      url: `/api/games/${draftId}/publish`,
       headers: { Authorization: `Bearer ${player.token}` },
     });
     expect(pubRes.statusCode).toBe(422);
@@ -398,7 +426,7 @@ describe("E2E full user cycle, resilience, themes, and deployment configs (T11)"
 
     const readBack = await app.inject({
       method: "GET",
-      url: `/api/games/${created.id}`,
+      url: `/api/games/${draftId}`,
       headers: { Authorization: `Bearer ${player.token}` },
     });
     expect(GameResponseSchema.parse(readBack.json()).game.status).toBe("draft");
@@ -408,11 +436,11 @@ describe("E2E full user cycle, resilience, themes, and deployment configs (T11)"
       url: "/api/catalog",
     });
     const catalog = CatalogResponseSchema.parse(catalogRes.json());
-    expect(catalog.items.some((i) => i.id === created.id)).toBe(false);
+    expect(catalog.items.some((i) => i.id === draftId)).toBe(false);
   });
 
   it("handles simulated LLM errors gracefully via ALLOW_TEST_HEADERS without losing v1 data (ФТ-2, ФТ-3)", async () => {
-    const sample = structuredClone(SAMPLE_GAMES[2]);
+    const sample = structuredClone(SAMPLE_GAMES[0]);
     const llmFetch = vi.fn(async () =>
       makeOpenAiChatResponse(JSON.stringify(sample))
     );

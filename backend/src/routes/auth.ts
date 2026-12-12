@@ -12,9 +12,20 @@ import {
   type UserProfile,
 } from "@kids-game/shared";
 import { AppError } from "../errors.js";
+import { extractAiRateLimitKey } from "./gamesAi.js";
 
 export const authRoutes: FastifyPluginAsync = async (app) => {
-  app.post("/api/auth/register-nickname", async (request, reply) => {
+  app.post(
+    "/api/auth/register-nickname",
+    {
+      config: {
+        rateLimit: {
+          max: 25,
+          timeWindow: "10 minutes",
+        },
+      },
+    },
+    async (request, reply) => {
     const parsed = RegisterNicknameRequestSchema.safeParse(request.body ?? {});
     if (!parsed.success) {
       throw new AppError({
@@ -132,7 +143,16 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
 
   app.post(
     "/api/auth/transfer-code",
-    { preHandler: [app.ctx.requireAuth] },
+    {
+      preHandler: [app.ctx.requireAuth],
+      config: {
+        rateLimit: {
+          max: 10,
+          timeWindow: "5 minutes",
+          keyGenerator: (request) => extractAiRateLimitKey(app, request),
+        },
+      },
+    },
     async (request, reply): Promise<TransferCodeResponse> => {
       if (!request.user) {
         throw new AppError({

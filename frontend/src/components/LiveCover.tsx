@@ -332,17 +332,45 @@ export interface LiveCoverProps {
 
 /** Builds a CatalogCover snapshot from a full GameDefinition for LiveCover rendering. */
 export function definitionToCatalogCover(definition: GameDefinition): CatalogCover {
+  if (definition.mode === "shooter") {
+    return {
+      biome: definition.shooter?.biome ?? "space",
+      heroColor: definition.hero.color,
+      palette: definition.palette,
+      enemySprite:
+        definition.shooter?.waves[0]?.enemySprite ??
+        definition.shooter?.boss.sprite ??
+        "ufo",
+      enemyFlies: true,
+      itemSprite: "star",
+      goalSprite: "rocket",
+      levelsCount: definition.shooter?.waves.length ?? 5,
+    };
+  }
+  if (definition.mode === "puzzle") {
+    const firstRoom = definition.puzzle?.rooms[0];
+    return {
+      biome: firstRoom?.biome ?? "castle",
+      heroColor: definition.hero.color,
+      palette: firstRoom?.palette ?? definition.palette,
+      enemySprite: null,
+      enemyFlies: false,
+      itemSprite: "key",
+      goalSprite: "portal",
+      levelsCount: definition.puzzle?.rooms.length ?? 4,
+    };
+  }
   const levels = getGameLevels(definition);
   const first = levels[0] ?? definition.level;
-  const firstEnemy = first.enemies?.[0];
+  const firstEnemy = first?.enemies?.[0];
   return {
-    biome: first.biome ?? "forest",
+    biome: first?.biome ?? "forest",
     heroColor: definition.hero.color,
-    palette: first.palette ?? definition.palette,
-    enemySprite: firstEnemy?.sprite ?? first.boss?.sprite ?? null,
+    palette: first?.palette ?? definition.palette,
+    enemySprite: firstEnemy?.sprite ?? first?.boss?.sprite ?? null,
     enemyFlies: firstEnemy?.behavior === "flyer",
-    itemSprite: first.itemSprite ?? "coin",
-    goalSprite: first.goal?.sprite ?? "flag",
+    itemSprite: first?.itemSprite ?? "coin",
+    goalSprite: first?.goal?.sprite ?? "flag",
     levelsCount: levels.length || 1,
   };
 }

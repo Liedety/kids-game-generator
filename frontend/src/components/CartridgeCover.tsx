@@ -41,24 +41,29 @@ export function CartridgeCover({
   const matrix = HERO_MATRICES[heroSprite] ?? HERO_MATRICES.cat;
   const heroColor = accentColor ?? p.accent;
   const isShooter = mode === "shooter";
+  const isPuzzle = mode === "puzzle";
 
   const spriteRects: Array<{ x: number; y: number; fill: string }> = [];
   const startX = isShooter
     ? 26
-    : subgenre === "jumper"
-      ? 35
-      : subgenre === "runner"
-        ? 9
-        : subgenre === "obby"
-          ? 8
-          : 11;
+    : isPuzzle
+      ? 14
+      : subgenre === "jumper"
+        ? 35
+        : subgenre === "runner"
+          ? 9
+          : subgenre === "obby"
+            ? 8
+            : 11;
   const startY = isShooter
     ? 32
-    : subgenre === "jumper"
-      ? 12
-      : subgenre === "runner"
-        ? 26
-        : 18;
+    : isPuzzle
+      ? 24
+      : subgenre === "jumper"
+        ? 12
+        : subgenre === "runner"
+          ? 26
+          : 18;
 
   for (let row = 0; row < matrix.length; row += 1) {
     const line = matrix[row];
@@ -108,6 +113,18 @@ export function CartridgeCover({
           {/* Hero laser shot */}
           <rect x="31" y="18" width="2" height="10" fill={p.accent} />
           <rect x="31" y="16" width="2" height="3" fill="#FFF4C2" />
+        </>
+      ) : isPuzzle ? (
+        <>
+          {/* Puzzle stone room walls, target tile & pushable crate */}
+          <rect x="0" y="0" width="64" height="6" fill={p.ground} />
+          <rect x="0" y="42" width="64" height="6" fill={p.ground} />
+          <rect x="0" y="0" width="6" height="48" fill={p.ground} />
+          <rect x="58" y="0" width="6" height="48" fill={p.ground} />
+          <rect x="44" y="25" width="8" height="8" fill={p.accent} opacity="0.35" />
+          <rect x="46" y="27" width="4" height="4" fill={p.accent} />
+          <rect x="29" y="24" width="10" height="10" fill={p.platform} />
+          <rect x="31" y="26" width="6" height="6" fill={p.accent} opacity="0.7" />
         </>
       ) : (
         <>

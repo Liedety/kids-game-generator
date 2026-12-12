@@ -7,7 +7,7 @@ import {
   type PlayCounterResponse,
 } from "@kids-game/shared";
 import { AppError } from "../errors.js";
-import { mapGameRowToCatalogItem, type GameJoinRow } from "./gamesCatalog.js";
+import { safeMapGameRowToCatalogItem, type GameJoinRow } from "../db/gameMapper.js";
 
 function escapeSqlLikePattern(value: string): string {
   return value.replace(/[\\%_]/g, "\\$&");
@@ -77,6 +77,11 @@ export const catalogRoutes: FastifyPluginAsync = async (app) => {
         filterParams.push(query.theme);
       }
 
+      if (query.mode) {
+        whereClauses.push("g.mode = ?");
+        filterParams.push(query.mode);
+      }
+
       if (query.q && query.q.length > 0) {
         const pattern = `%${escapeSqlLikePattern(query.q.trim().toLowerCase())}%`;
         whereClauses.push(
@@ -133,8 +138,17 @@ export const catalogRoutes: FastifyPluginAsync = async (app) => {
         )
         .all(viewerId, ...filterParams, query.limit, query.offset);
 
+      const items = rows.flatMap((row) => {
+        const mapped = safeMapGameRowToCatalogItem(row);
+        if (!mapped) {
+          request.log.warn({ gameId: row.id }, "Skipping corrupted game in catalog");
+          return [];
+        }
+        return [mapped];
+      });
+
       return {
-        items: rows.map(mapGameRowToCatalogItem),
+        items,
         total: countRow?.total ?? 0,
       };
     }
@@ -142,6 +156,14 @@ export const catalogRoutes: FastifyPluginAsync = async (app) => {
 
   app.post<{ Params: { id: string } }>(
     "/api/catalog/:id/play",
+    {
+      config: {
+        rateLimit: {
+          max: 30,
+          timeWindow: "1 minute",
+        },
+      },
+    },
     async (request): Promise<PlayCounterResponse> => {
       const updateResult = incrementPlayStmt.run(request.params.id);
       if (updateResult.changes === 0) {

@@ -191,9 +191,14 @@ describe("LlmClient", () => {
 describe("platformerValidator", () => {
   it("passes all 4 clean SAMPLE_GAMES and adds safe support if missing under spawn", () => {
     for (const sample of SAMPLE_GAMES) {
+      if (sample.mode === "puzzle") continue;
       const sanitized = validateAndSanitizePlatformerGame(sample);
-      expect(sanitized.mode).toBe("platformer");
-      expect(sanitized.level.platforms.length).toBeGreaterThanOrEqual(5);
+      expect(sanitized.mode).toBe(sample.mode);
+      if (sample.mode === "platformer") {
+        expect(sanitized.level.platforms.length).toBeGreaterThanOrEqual(5);
+      } else {
+        expect(sanitized.shooter?.waves.length).toBeGreaterThanOrEqual(5);
+      }
     }
 
     const floatingSpawn = structuredClone(SAMPLE_GAMES[0]);
@@ -290,7 +295,10 @@ describe("platformerValidator", () => {
   });
 
   it("accounts for jumper X-wrap in BFS reachability without adding unnecessary platforms", () => {
-    const jumper = structuredClone(SAMPLE_GAMES[2]);
+    const jumper = {
+      ...structuredClone(SAMPLE_GAMES[0]),
+      subgenre: "jumper" as const,
+    };
     // Simple 2-platform wrap level: spawn on left edge, goal on right edge (wrapped distance is tiny)
     const wrapLvl = {
       width: 160,
@@ -391,7 +399,7 @@ describe("platformerValidator", () => {
 
 describe("gameGenerator", () => {
   it("generates valid platformer games and strips emojis", async () => {
-    for (const sample of SAMPLE_GAMES) {
+    for (const sample of SAMPLE_GAMES.filter((g) => g.mode === "platformer")) {
       const withEmoji = structuredClone(sample);
       withEmoji.title = `${sample.title} 🚀🔥`;
       withEmoji.summary = `${sample.summary} ✨`;
@@ -502,7 +510,7 @@ describe("gameGenerator", () => {
       if (attempt === 1) {
         return makeOpenAiResponse("{not valid json");
       }
-      return makeOpenAiResponse(JSON.stringify(SAMPLE_GAMES[2]));
+      return makeOpenAiResponse(JSON.stringify(SAMPLE_GAMES[0]));
     });
 
     const client = new LlmClient({
@@ -511,7 +519,7 @@ describe("gameGenerator", () => {
       fetchImpl: fetchMock as typeof fetch,
     });
 
-    const game = await generateGame({ freeIdea: "Космос", themeId: "space" }, client, {
+    const game = await generateGame({ mode: "platformer", freeIdea: "Космос", themeId: "space" }, client, {
       themeConfig: theme,
     });
 
@@ -557,7 +565,7 @@ describe("gameReviser", () => {
     expect(res.definition.title).toBe("Турбо Кот и Пицца");
     expect(res.changeSummary).toBe("Сложность повышена до hard");
     expect(EMOJI_CHECK.test(JSON.stringify(res))).toBe(false);
-    expect(v1.difficulty).toBe("easy");
+    expect(v1.difficulty).toBe("normal");
   });
 
   it("preserves v1 and throws retryable LlmError when LLM fails", async () => {
@@ -592,6 +600,7 @@ describe("gameReviser", () => {
 
     let capturedMaxTokens: number | undefined;
     const v1 = structuredClone(SAMPLE_GAMES[0]);
+    delete v1.blueprint;
     const fetchMock = vi.fn(async (_url: unknown, init?: RequestInit) => {
       const body = JSON.parse(String(init?.body)) as { max_tokens?: number };
       capturedMaxTokens = body.max_tokens;

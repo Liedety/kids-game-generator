@@ -1,4 +1,4 @@
-import { GameDefinitionSchema, SAMPLE_GAMES } from "@kids-game/shared";
+import { GameDefinitionSchema, SAMPLE_GAME_ENTRIES } from "@kids-game/shared";
 import type { SqliteDatabase } from "./client.js";
 
 export const SYSTEM_AUTHOR_ID = "system-author-kids-studio";
@@ -44,14 +44,14 @@ export function seedSampleGames(db: SqliteDatabase): SeedResult {
   );
 
   const selectExistingStmt = db.prepare<[string, string]>(
-    "SELECT definition_json FROM games WHERE id = ? AND author_id = ?"
+    "SELECT mode, definition_json FROM games WHERE id = ? AND author_id = ?"
   );
 
   const updateGameStmt = db.prepare<
-    [string, string, string, string, string, string]
+    [string, string, string, string, string, string, string]
   >(
     `UPDATE games
-     SET theme_id = ?, title = ?, summary = ?, definition_json = ?
+     SET theme_id = ?, mode = ?, title = ?, summary = ?, definition_json = ?
      WHERE id = ? AND author_id = ?`
   );
 
@@ -64,9 +64,10 @@ export function seedSampleGames(db: SqliteDatabase): SeedResult {
 
     let seededCount = 0;
 
-    for (let i = 0; i < SAMPLE_GAMES.length; i += 1) {
-      const def = GameDefinitionSchema.parse(SAMPLE_GAMES[i]);
-      const gameId = `sample-game-${i + 1}-${def.coverArt ?? def.subgenre}`;
+    for (let i = 0; i < SAMPLE_GAME_ENTRIES.length; i += 1) {
+      const entry = SAMPLE_GAME_ENTRIES[i];
+      const def = GameDefinitionSchema.parse(entry.definition);
+      const gameId = entry.id;
       const serialized = JSON.stringify(def);
       const publishedAt = new Date(
         SEED_BASE_TIME_MS + i * 60 * 60 * 1000
@@ -94,11 +95,15 @@ export function seedSampleGames(db: SqliteDatabase): SeedResult {
         seededCount += info.changes;
       } else {
         const existing = selectExistingStmt.get(gameId, SYSTEM_AUTHOR_ID) as
-          | { definition_json: string }
+          | { mode: string; definition_json: string }
           | undefined;
-        if (existing && existing.definition_json !== serialized) {
+        if (
+          existing &&
+          (existing.definition_json !== serialized || existing.mode !== def.mode)
+        ) {
           updateGameStmt.run(
             def.themeId,
+            def.mode,
             def.title,
             def.summary,
             serialized,
@@ -107,6 +112,14 @@ export function seedSampleGames(db: SqliteDatabase): SeedResult {
           );
         }
       }
+    }
+
+    const activeIds = SAMPLE_GAME_ENTRIES.map((e) => e.id);
+    if (activeIds.length > 0) {
+      const placeholders = activeIds.map(() => "?").join(", ");
+      db.prepare(
+        `DELETE FROM games WHERE author_id = ? AND id NOT IN (${placeholders})`
+      ).run(SYSTEM_AUTHOR_ID, ...activeIds);
     }
 
     return {

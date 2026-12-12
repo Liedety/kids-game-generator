@@ -334,6 +334,188 @@ describe("AI & Voice routes integration", () => {
     );
   });
 
+  it("uses app.ctx.now() for timestamps on POST /api/games/generate", async () => {
+    const fixedIso = "2026-01-15T12:34:56.000Z";
+    const sample = structuredClone(SAMPLE_GAMES[0]);
+    const llmFetch = vi.fn(async () =>
+      makeOpenAiResponse(JSON.stringify(sample))
+    );
+
+    const app = await buildApp({
+      now: () => new Date(fixedIso),
+      config: {
+        databasePath: ":memory:",
+        allowTestHeaders: true,
+        llm: {
+          baseUrl: "http://localhost:11434/v1",
+          apiKey: "",
+          model: "test-llm",
+          timeoutMs: 5000,
+          maxRetries: 1,
+        },
+      },
+      llmFetch: llmFetch as typeof fetch,
+    });
+    appsToClose.push(app);
+
+    const token = await registerUser(app, "ЧасыТест01");
+    const genRes = await app.inject({
+      method: "POST",
+      url: "/api/games/generate",
+      headers: { Authorization: `Bearer ${token}` },
+      payload: { themeId: "space", goal: "Собери звёзды" },
+    });
+    expect(genRes.statusCode).toBe(201);
+    const { game } = genRes.json() as {
+      game: { createdAt: string; updatedAt: string };
+    };
+    expect(game.createdAt).toBe(fixedIso);
+    expect(game.updatedAt).toBe(fixedIso);
+  });
+
+  it("blocks unsafe LLM output on POST /api/games/:id/revise without overwriting a published game", async () => {
+    const cleanSample = structuredClone(SAMPLE_GAMES[0]);
+    const unsafeSample = structuredClone(SAMPLE_GAMES[0]);
+    unsafeSample.summary = "Пиши мне в t.me/secret_channel за призом";
+
+    let callIndex = 0;
+    const llmFetch = vi.fn(async () => {
+      callIndex += 1;
+      if (callIndex === 1) {
+        return makeOpenAiResponse(JSON.stringify(cleanSample));
+      }
+      return makeOpenAiResponse(
+        JSON.stringify({
+          definition: unsafeSample,
+          changeSummary: "Добавлена ссылка в описание",
+        })
+      );
+    });
+
+    const app = await createTestApp({ llmFetch: llmFetch as typeof fetch });
+    const token = await registerUser(app, "ЗащитаИгры01");
+
+    const genRes = await app.inject({
+      method: "POST",
+      url: "/api/games/generate",
+      headers: { Authorization: `Bearer ${token}` },
+      payload: { themeId: "space", goal: "Собери звёзды" },
+    });
+    expect(genRes.statusCode).toBe(201);
+    const created = (genRes.json() as { game: { id: string; summary: string } }).game;
+
+    const pubRes = await app.inject({
+      method: "POST",
+      url: `/api/games/${created.id}/publish`,
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    expect(pubRes.statusCode).toBe(200);
+
+    const revRes = await app.inject({
+      method: "POST",
+      url: `/api/games/${created.id}/revise`,
+      headers: { Authorization: `Bearer ${token}` },
+      payload: { instruction: "Добавь описание" },
+    });
+    expect(revRes.statusCode).toBe(422);
+    expect((revRes.json() as { error: { code: string } }).error.code).toBe(
+      "MODERATION_REJECTED"
+    );
+
+    const getRes = await app.inject({
+      method: "GET",
+      url: `/api/games/${created.id}`,
+    });
+    expect(getRes.statusCode).toBe(200);
+    const saved = (
+      getRes.json() as { game: { version: number; status: string; summary: string } }
+    ).game;
+    expect(saved.version).toBe(1);
+    expect(saved.status).toBe("published");
+    expect(saved.summary).toBe(created.summary);
+  });
+
+  it("isolates AI generate rate limits per user on the same IP", async () => {
+    const sample = structuredClone(SAMPLE_GAMES[0]);
+    const llmFetch = vi.fn(async () =>
+      makeOpenAiResponse(JSON.stringify(sample))
+    );
+
+    const app = await createTestApp({ llmFetch: llmFetch as typeof fetch });
+    const tokenA = await registerUser(app, "ЛимитИгрокА");
+    const tokenB = await registerUser(app, "ЛимитИгрокБ");
+
+    for (let i = 0; i < 30; i += 1) {
+      const res = await app.inject({
+        method: "POST",
+        url: "/api/games/generate",
+        headers: { Authorization: `Bearer ${tokenA}` },
+        payload: { themeId: "space", goal: `Уровень ${i + 1}` },
+      });
+      expect(res.statusCode).toBe(201);
+    }
+
+    const blockedA = await app.inject({
+      method: "POST",
+      url: "/api/games/generate",
+      headers: { Authorization: `Bearer ${tokenA}` },
+      payload: { themeId: "space", goal: "Лишняя генерация" },
+    });
+    expect(blockedA.statusCode).toBe(429);
+    expect((blockedA.json() as { error: { code: string } }).error.code).toBe(
+      "RATE_LIMITED"
+    );
+
+    const allowedB = await app.inject({
+      method: "POST",
+      url: "/api/games/generate",
+      headers: { Authorization: `Bearer ${tokenB}` },
+      payload: { themeId: "space", goal: "Первая игра второго игрока" },
+    });
+    expect(allowedB.statusCode).toBe(201);
+  });
+
+  it("falls back to local idea parsing on POST /api/voice/parse-idea when LLM fails after STT", async () => {
+    const mp = makeMultipartAudioPayload("fake-audio-bytes");
+    const sttFetch = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            text: "Хочу игру про космос и звёзды",
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        )
+    );
+    const llmFetch = vi.fn(
+      async () => new Response("Internal Server Error", { status: 500 })
+    );
+
+    const app = await createTestApp({
+      sttFetch: sttFetch as typeof fetch,
+      llmFetch: llmFetch as typeof fetch,
+    });
+    const token = await registerUser(app, "ФоллбэкГолос01");
+
+    const res = await app.inject({
+      method: "POST",
+      url: "/api/voice/parse-idea",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "content-type": mp.contentType,
+      },
+      payload: mp.body,
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({
+      transcript: "Хочу игру про космос и звёзды",
+      themeId: "space",
+      customTheme: null,
+      hero: null,
+      goal: "Хочу игру про космос и звёзды",
+      rawIdea: "Хочу игру про космос и звёзды",
+    });
+  });
+
   it("handles POST /api/voice/refine-text for unclear child speech without requiring login", async () => {
     const llmFetch = vi.fn(async () =>
       makeOpenAiResponse(

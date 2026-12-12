@@ -4,6 +4,7 @@ import {
   normalizeCustomSpriteHalf,
   resolveVisualStyle,
   type BiomeType,
+  type EnemySpriteId,
   type GameDefinition,
   type LevelDef,
   type PlatformTile,
@@ -24,10 +25,27 @@ import {
   POWERUP_MATRICES,
   PROJECTILE_MATRICES,
   renderHeroWithGear16Bit,
+  shouldSpriteBlink,
   SWITCH_OFF_MATRIX,
   SWITCH_ON_MATRIX,
 } from "./pixelSprites.ts";
 import { deriveVisualPalette } from "./paletteShade.ts";
+import {
+  createDeathEffect,
+  renderDeathEffects16Bit,
+  stepDeathEffects,
+  type DeathEffect,
+} from "./deathEffects.ts";
+import {
+  createParticlePool,
+  emitDustBurst16Bit,
+  emitSlideTrail16Bit,
+  emitSparkBurst16Bit,
+  emitStarBurst16Bit,
+  renderParticles16Bit,
+  stepParticles16Bit,
+  type PixelParticle,
+} from "./pixelParticles16Bit.ts";
 import {
   startLevelReveal,
   startLevelTransition,
@@ -52,6 +70,9 @@ export const VIEW_H = 120;
 export const RENDER_SCALE = 4;
 const PLAYER_SIZE = 8;
 const BOSS_SIZE = 16;
+const DISAPPEAR_SHAKE_SEC = 0.65;
+const DISAPPEAR_GONE_SEC = 2.0;
+const DISAPPEAR_RESPAWN_WARN_SEC = 0.45;
 
 export interface PlatformerInput {
   left: boolean;
@@ -109,6 +130,7 @@ export interface RuntimeProjectile {
   vy: number;
   kind: ProjectileKind;
   life: number;
+  trail?: Array<{ x: number; y: number }>;
 }
 
 export interface RuntimeBoss {
@@ -212,6 +234,17 @@ export interface PlatformerSimState {
   checkpointsHit: boolean[];
   checkpointsRaise: number[];
   sparks: RuntimeSpark[];
+  particles: PixelParticle[];
+  deathEffects: DeathEffect[];
+  hitstopT: number;
+  bufferedJump: boolean;
+  bufferedDash: boolean;
+  recoilX: number;
+  muzzleFlashT: number;
+  coinBounceT: number;
+  keyBounceT: number;
+  bossGhostHp: number;
+  prevVxSign: number;
   animTime: number;
   squashX: number;
   squashY: number;
@@ -445,6 +478,17 @@ function buildLevelFields(
     checkpointsHit: level.checkpoints.map(() => false),
     checkpointsRaise: level.checkpoints.map(() => 0),
     sparks: [],
+    particles: createParticlePool(),
+    deathEffects: [],
+    hitstopT: 0,
+    bufferedJump: false,
+    bufferedDash: false,
+    recoilX: 0,
+    muzzleFlashT: 0,
+    coinBounceT: 0,
+    keyBounceT: 0,
+    bossGhostHp: level.boss ? level.boss.hp : 0,
+    prevVxSign: 0,
     animTime: 0,
     squashX: 1,
     squashY: 1,
@@ -569,6 +613,37 @@ export function stepPlatformer(
     return sfxOut;
   }
 
+  // Always decay HUD reaction timers & step visual particles/deathEffects even during hitstop
+  if (state.coinBounceT > 0) state.coinBounceT = Math.max(0, state.coinBounceT - dt);
+  if (state.keyBounceT > 0) state.keyBounceT = Math.max(0, state.keyBounceT - dt);
+  if (state.muzzleFlashT > 0) state.muzzleFlashT = Math.max(0, state.muzzleFlashT - dt);
+  if (Math.abs(state.recoilX) > 0.05) {
+    state.recoilX *= Math.max(0, 1 - dt * 18);
+  } else {
+    state.recoilX = 0;
+  }
+  if (state.boss && state.bossGhostHp > state.boss.hp) {
+    const catchUpRate = 1 / 0.25; // 1 HP segment catches up over 250ms
+    state.bossGhostHp = Math.max(state.boss.hp, state.bossGhostHp - catchUpRate * dt);
+  } else if (state.boss && state.bossGhostHp < state.boss.hp) {
+    state.bossGhostHp = state.boss.hp;
+  }
+
+  if (state.hitstopT > 0) {
+    if (input.jumpPressed) state.bufferedJump = true;
+    if (input.dashPressed) state.bufferedDash = true;
+    state.hitstopT = Math.max(0, state.hitstopT - dt);
+    state.particles = stepParticles16Bit(state.particles, dt);
+    state.deathEffects = stepDeathEffects(state.deathEffects, dt);
+    updateSparks(state, dt);
+    return sfxOut;
+  }
+
+  const effectiveJumpPressed = input.jumpPressed || state.bufferedJump;
+  const effectiveDashPressed = input.dashPressed || state.bufferedDash;
+  state.bufferedJump = false;
+  state.bufferedDash = false;
+
   state.elapsed += dt;
   if (state.grounded && Math.abs(state.vx) > 6) {
     state.animTime += dt * 9;
@@ -646,13 +721,17 @@ export function stepPlatformer(
         p.disappearTimer -= dt;
         if (p.disappearTimer <= 0) {
           p.disappearPhase = "gone";
-          p.disappearTimer = 2.0;
+          p.disappearTimer = DISAPPEAR_GONE_SEC;
+          emitDustBurst16Bit(state.particles, p.x + p.w * 0.25, p.y + 3, "#E4DCC8", 3, 0);
+          emitDustBurst16Bit(state.particles, p.x + p.w * 0.5, p.y + 3, "#D2C4A8", 4, 0);
+          emitDustBurst16Bit(state.particles, p.x + p.w * 0.75, p.y + 3, "#E4DCC8", 3, 0);
         }
       } else if (p.disappearPhase === "gone") {
         p.disappearTimer -= dt;
         if (p.disappearTimer <= 0) {
           p.disappearPhase = "solid";
           p.disappearTimer = 0;
+          emitSparkBurst16Bit(state.particles, p.x + p.w * 0.5, p.y + 2, "#FFF3B0", "#FFFFFF", 5);
         }
       }
     }
@@ -678,18 +757,20 @@ export function stepPlatformer(
     state.coyoteT = Math.max(0, state.coyoteT - dt);
   }
 
-  if (input.jumpPressed) {
+  if (effectiveJumpPressed) {
     state.jumpBufferT = 0.1;
   } else {
     state.jumpBufferT = Math.max(0, state.jumpBufferT - dt);
   }
 
   // 3. Button B action: Shoot OR Dash
-  if (input.dashPressed) {
+  if (effectiveDashPressed) {
     if (heroAction === "shoot") {
       if (state.shootCooldownT <= 0 && state.projectiles.length < 5) {
         const kind = hero.projectileKind ?? "star";
         state.shootCooldownT = 0.26;
+        state.recoilX = -state.dir * 2;
+        state.muzzleFlashT = 0.036;
         state.projectiles.push({
           x: state.px + (state.dir > 0 ? PLAYER_SIZE : -4),
           y: state.py + 2,
@@ -697,7 +778,16 @@ export function stepPlatformer(
           vy: kind === "snowball" ? -26 : 0,
           kind,
           life: 1.25,
+          trail: [],
         });
+        emitSparkBurst16Bit(
+          state.particles,
+          state.px + (state.dir > 0 ? PLAYER_SIZE : 0),
+          state.py + 4,
+          palette.accent,
+          "#FFF9E6",
+          4
+        );
         addBurst(
           state,
           state.px + (state.dir > 0 ? PLAYER_SIZE : 0),
@@ -714,6 +804,14 @@ export function stepPlatformer(
       state.vy = Math.min(state.vy, 0);
       state.squashX = 1.22;
       state.squashY = 0.82;
+      emitDustBurst16Bit(
+        state.particles,
+        state.px + (state.dir > 0 ? 1 : PLAYER_SIZE - 1),
+        state.py + PLAYER_SIZE - 1,
+        "#E4DCC8",
+        4,
+        -state.dir
+      );
       addDust(state, state.px + (state.dir > 0 ? 1 : PLAYER_SIZE - 1), state.py + PLAYER_SIZE - 1, 4, 28);
       addBurst(state, state.px + 4, state.py + 4, hero.color, 4);
       sfxOut.push("dash");
@@ -873,7 +971,7 @@ export function stepPlatformer(
       if (p.def.kind === "ice") newOnIce = true;
       if (p.def.kind === "disappearing" && p.disappearPhase === "solid") {
         p.disappearPhase = "shaking";
-        p.disappearTimer = 0.45;
+        p.disappearTimer = DISAPPEAR_SHAKE_SEC;
       }
       continue;
     }
@@ -933,8 +1031,24 @@ export function stepPlatformer(
   if (!wasGrounded && newGrounded) {
     state.squashX = 1.24;
     state.squashY = 0.78;
+    emitDustBurst16Bit(state.particles, state.px + 4, state.py + PLAYER_SIZE, "#E4DCC8", 4, 0);
     addDust(state, state.px + 4, state.py + PLAYER_SIZE, 5, 26);
   }
+  const curVxSign = Math.abs(state.vx) > 12 ? Math.sign(state.vx) : 0;
+  if (newGrounded && curVxSign !== 0 && curVxSign !== state.prevVxSign) {
+    emitDustBurst16Bit(
+      state.particles,
+      state.px + (curVxSign > 0 ? 1 : PLAYER_SIZE - 1),
+      state.py + PLAYER_SIZE,
+      newOnIce ? "#C8ECFF" : "#E4DCC8",
+      3,
+      -curVxSign
+    );
+  }
+  if (newGrounded && newOnIce && Math.abs(state.vx) > 20 && state.trailCooldownT <= 0) {
+    emitSlideTrail16Bit(state.particles, state.px + 4, state.py + PLAYER_SIZE, "#C8ECFF");
+  }
+  state.prevVxSign = curVxSign;
   state.grounded = newGrounded;
   state.standingPlatIndex = newStandingIndex;
   state.onIce = newOnIce;
@@ -1046,12 +1160,14 @@ export function stepPlatformer(
     if (rectsOverlap(state.px, state.py, PLAYER_SIZE, PLAYER_SIZE, k.x - 4, k.y - 4, 10, 10)) {
       state.keysGot[i] = true;
       state.keysCollected += 1;
+      state.keyBounceT = 0.15;
       state.score += 20;
       state.toastText =
         state.keysCollected >= state.totalKeys
           ? "ДВЕРЬ ОТКРЫТА!"
           : `КЛЮЧ ${state.keysCollected}/${state.totalKeys}`;
       state.toastT = 1.4;
+      emitStarBurst16Bit(state.particles, k.x, k.y, "#F2C94C", 4);
       addBurst(state, k.x, k.y, "#F2C94C", 6);
       sfxOut.push("key");
     }
@@ -1105,7 +1221,9 @@ export function stepPlatformer(
       state.coinsGot[i] = true;
       state.coinsCollected += 1;
       state.levelCoinsGotCount += 1;
+      state.coinBounceT = 0.15;
       state.score += 10;
+      emitStarBurst16Bit(state.particles, c.x, c.y, palette.accent, 4);
       addBurst(state, c.x, c.y, palette.accent, 4);
       sfxOut.push("coin");
     }
@@ -1114,6 +1232,9 @@ export function stepPlatformer(
   // 10b. Update Projectiles & check hits on enemies/boss
   const activeProjectiles: RuntimeProjectile[] = [];
   for (const proj of state.projectiles) {
+    if (!proj.trail) proj.trail = [];
+    proj.trail.push({ x: proj.x, y: proj.y });
+    if (proj.trail.length > 3) proj.trail.shift();
     proj.x += proj.vx * dt;
     if (proj.kind === "snowball") {
       proj.vy += 120 * dt;
@@ -1134,6 +1255,22 @@ export function stepPlatformer(
         en.alive = false;
         consumed = true;
         state.score += 25;
+        state.deathEffects.push(
+          createDeathEffect({
+            kind: "enemy_blast",
+            x: en.x - 2,
+            y: en.y - 2,
+            sprite: level.enemies[en.index]?.sprite ?? "slime",
+            scale: 2,
+            flipX: en.dir < 0,
+            primary: palette.hazard,
+            primaryLight: "#FFFFFF",
+            primaryDark: "#7F1D1D",
+            accent: palette.accent,
+            outline: "#101418",
+            scoreLabel: "+25",
+          })
+        );
         addBurst(state, en.x + 4, en.y + 4, "#FFFFFF", 6);
         sfxOut.push("stomp");
         break;
@@ -1145,7 +1282,7 @@ export function stepPlatformer(
       const b = state.boss;
       if (rectsOverlap(proj.x, proj.y, 4, 4, b.x, b.y, BOSS_SIZE, BOSS_SIZE)) {
         consumed = true;
-        damageBoss(state, b, palette, sfxOut);
+        damageBoss(state, b, palette, sfxOut, level.boss?.sprite ?? "dragon");
       }
     }
 
@@ -1237,6 +1374,24 @@ export function stepPlatformer(
         state.vy = -125;
         state.jumpsLeft = Math.max(1, hero.maxJumps - 1);
         state.score += 25;
+        state.hitstopT = Math.max(state.hitstopT, 0.04);
+        state.deathEffects.push(
+          createDeathEffect({
+            kind: "enemy_stomp",
+            x: en.x - 2,
+            y: en.y - 2,
+            sprite: edef.sprite,
+            scale: 2,
+            flipX: en.dir < 0,
+            primary: palette.hazard,
+            primaryLight: "#FFFFFF",
+            primaryDark: "#7F1D1D",
+            accent: palette.accent,
+            outline: "#101418",
+            scoreLabel: "+25",
+          })
+        );
+        emitSparkBurst16Bit(state.particles, en.x + 4, en.y + 4, "#FFFFFF", palette.accent, 6);
         addBurst(state, en.x + 4, en.y + 4, "#FFFFFF", 6);
         sfxOut.push("stomp");
       } else if (state.hurtFlashT <= 0) {
@@ -1255,6 +1410,7 @@ export function stepPlatformer(
     b.phase += dt * 2.4;
 
     if (bdef.pattern === "swoop") {
+      const prevBossX = b.x;
       b.x += b.dir * bdef.speed * dt;
       if (b.x >= b.baseX + bdef.range) {
         b.x = b.baseX + bdef.range;
@@ -1263,7 +1419,23 @@ export function stepPlatformer(
         b.x = b.baseX - bdef.range;
         b.dir = 1;
       }
-      b.y = b.baseY + Math.sin(b.phase) * 14;
+      // Arc upward from baseY to baseY - 20 so swoop never plunges through the arena floor
+      b.y = b.baseY - (1 - Math.cos(b.phase)) * 10;
+
+      for (const p of state.platforms) {
+        if (p.def.kind === "hazard" || p.disappearPhase === "gone" || p.broken) continue;
+        if (!rectsOverlap(b.x, b.y, BOSS_SIZE, BOSS_SIZE, p.x, p.y, p.w, p.h)) {
+          continue;
+        }
+        if (prevBossY + BOSS_SIZE <= p.y + 4) {
+          b.y = p.y - BOSS_SIZE;
+        } else if (p.y - BOSS_SIZE >= 18) {
+          b.y = p.y - BOSS_SIZE;
+        } else {
+          b.x = prevBossX;
+          b.dir = b.dir === 1 ? -1 : 1;
+        }
+      }
     } else if (bdef.pattern === "hop") {
       b.x += b.dir * bdef.speed * 0.85 * dt;
       if (b.x >= b.baseX + bdef.range) {
@@ -1318,7 +1490,7 @@ export function stepPlatformer(
         state.hurtFlashT = Math.max(state.hurtFlashT, 0.35);
         state.jumpsLeft = Math.max(1, hero.maxJumps - 1);
         if (b.hitFlashT <= 0) {
-          damageBoss(state, b, palette, sfxOut);
+          damageBoss(state, b, palette, sfxOut, level.boss?.sprite ?? "dragon");
         }
       } else if (state.hurtFlashT <= 0 && b.hitFlashT <= 0) {
         handlePlayerHit(state, sfxOut, true);
@@ -1370,6 +1542,8 @@ export function stepPlatformer(
 
   updateCamera(state, level, dt);
   updateSparks(state, dt);
+  state.particles = stepParticles16Bit(state.particles, dt);
+  state.deathEffects = stepDeathEffects(state.deathEffects, dt);
   return sfxOut;
 }
 
@@ -1399,6 +1573,7 @@ function applyPowerUpEffect(
     state.toastText = "УСКОРЕНИЕ";
   }
   state.toastT = 1.4;
+  emitStarBurst16Bit(state.particles, x, y, "#FFFFFF", 5);
   addBurst(state, x, y, "#FFFFFF", 7);
   sfxOut.push("powerup");
 }
@@ -1425,11 +1600,14 @@ function triggerMysteryBlock(
       kind,
       got: false,
     });
+    emitSparkBurst16Bit(state.particles, cx, p.y, "#FFF3B0", "#FFFFFF", 6);
     addBurst(state, cx, p.y, "#FFF3B0", 7);
     sfxOut.push("powerup");
   } else {
     state.score += 10;
     state.coinsCollected += 1;
+    state.coinBounceT = 0.15;
+    emitStarBurst16Bit(state.particles, cx, p.y - 2, palette.accent, 4);
     addBurst(state, cx, p.y - 2, palette.accent, 6);
     sfxOut.push("coin");
   }
@@ -1444,6 +1622,8 @@ function breakBlock(
   if (p.broken) return;
   p.broken = true;
   state.score += 5;
+  state.hitstopT = Math.max(state.hitstopT, 0.04);
+  emitSparkBurst16Bit(state.particles, p.x + p.w * 0.5, p.y + p.h * 0.5, palette.platform, "#E4DCC8", 7);
   addBurst(state, p.x + p.w * 0.5, p.y + p.h * 0.5, palette.platform, 8);
   sfxOut.push("stomp");
 }
@@ -1452,11 +1632,14 @@ function damageBoss(
   state: PlatformerSimState,
   boss: RuntimeBoss,
   palette: WorldPalette,
-  sfxOut: RetroSfxKind[]
+  sfxOut: RetroSfxKind[],
+  bossSprite: EnemySpriteId = "dragon"
 ): void {
   boss.hp -= 1;
   boss.hitFlashT = 0.25;
+  state.hitstopT = Math.max(state.hitstopT, boss.hp <= 0 ? 0.07 : 0.04);
   triggerShake(state, 0.16, 2.2);
+  emitSparkBurst16Bit(state.particles, boss.x + 8, boss.y + 8, palette.accent, "#FFF9E6", 7);
   addBurst(state, boss.x + 8, boss.y + 8, palette.accent, 7);
   sfxOut.push("bossHit");
   if (boss.hp <= 0) {
@@ -1465,6 +1648,22 @@ function damageBoss(
     state.toastText = "БОСС ПОВЕРЖЕН!";
     state.toastT = 1.8;
     triggerShake(state, 0.24, 2.8);
+    state.deathEffects.push(
+      createDeathEffect({
+        kind: "boss",
+        x: boss.x - 1,
+        y: boss.y - 1,
+        sprite: bossSprite,
+        scale: 3,
+        flipX: boss.dir < 0,
+        primary: palette.hazard,
+        primaryLight: "#FFFFFF",
+        primaryDark: "#7F1D1D",
+        accent: palette.accent,
+        outline: "#101418",
+        scoreLabel: "+100",
+      })
+    );
     addBurst(state, boss.x + 8, boss.y + 8, "#FFFFFF", 12);
   }
 }
@@ -1553,6 +1752,14 @@ export function renderPlatformerFrame(
   const renderPlatforms = state.platforms.map((p) => {
     const shakeOff =
       p.disappearPhase === "shaking" ? (Math.floor(nowMs / 45) % 2 === 0 ? 1 : -1) : 0;
+    const disappearProgress =
+      p.disappearPhase === "shaking"
+        ? clamp(1 - p.disappearTimer / DISAPPEAR_SHAKE_SEC, 0, 1)
+        : 0;
+    const respawnProgress =
+      p.disappearPhase === "gone" && p.disappearTimer <= DISAPPEAR_RESPAWN_WARN_SEC
+        ? clamp(1 - p.disappearTimer / DISAPPEAR_RESPAWN_WARN_SEC, 0, 1)
+        : 0;
     return {
       ...p.def,
       baseX: p.def.x,
@@ -1563,6 +1770,8 @@ export function renderPlatformerFrame(
       h: p.h,
       visible: p.disappearPhase !== "gone" && !p.broken,
       blinkT: p.disappearPhase === "shaking" ? p.disappearTimer : 0,
+      disappearProgress,
+      respawnProgress,
       used: p.used,
       bumpAnim: p.bumpAnim,
     };
@@ -1847,8 +2056,12 @@ export function renderPlatformerFrame(
       walkFrame,
       flashWhite: b.hitFlashT > 0,
       crown: true,
+      blink: shouldSpriteBlink(nowMs, level.boss.sprite, 1700),
     });
   }
+
+  // 11c. Enemy & boss death animations (16-bit stomp puffs, blasts, cascading boss finale)
+  renderDeathEffects16Bit(ctx, state.deathEffects, cx, cy, 2);
 
   // 12. Projectiles (8x8 in 320x240)
   for (const proj of state.projectiles) {
@@ -1863,6 +2076,19 @@ export function renderPlatformerFrame(
             : vp.accent;
     const projPx = (proj.x - cx) * 2;
     const projPy = (proj.y - cy) * 2;
+    // 2-3 fading trail pixels behind projectile
+    if (proj.trail && proj.trail.length > 0) {
+      const prevAlpha = typeof ctx.globalAlpha === "number" ? ctx.globalAlpha : 1;
+      for (let ti = 0; ti < proj.trail.length; ti += 1) {
+        const tp = proj.trail[ti];
+        const ratio = (ti + 1) / (proj.trail.length + 1);
+        ctx.globalAlpha = prevAlpha * (0.45 * ratio);
+        ctx.fillStyle = ti === proj.trail.length - 1 ? "#FFFFFF" : projPrimary;
+        const ts = ti === 0 ? 2 : 3;
+        ctx.fillRect(Math.round((tp.x - cx) * 2) + 2, Math.round((tp.y - cy) * 2) + 2, ts, ts);
+      }
+      ctx.globalAlpha = prevAlpha;
+    }
     renderPixelGlow16Bit(ctx, projPx + 4, projPy + 4, 6, projPrimary, 0.22);
     drawPixelSprite16Bit(ctx, pm, projPx, projPy, {
       primary: projPrimary,
@@ -1927,7 +2153,10 @@ export function renderPlatformerFrame(
       state.grounded && Math.abs(state.vx) <= 6 && Math.floor(nowMs / 420) % 2 === 1
         ? 1
         : 0;
-    renderHeroWithGear16Bit(ctx, hm, hx - 4, hy - 8, {
+    const walkBobY = state.grounded && Math.abs(state.vx) > 8 && heroWalkFrame === 1 ? -1 : 0;
+    const heroDrawX = hx - 4 + Math.round(state.recoilX * 2);
+    const heroDrawY = hy - 8 + walkBobY;
+    renderHeroWithGear16Bit(ctx, hm, heroDrawX, heroDrawY, {
       primary: vp.heroPrimary,
       primaryLight: vp.heroLight,
       primaryDark: vp.heroDark,
@@ -1947,10 +2176,19 @@ export function renderPlatformerFrame(
       vx: state.vx,
       vy: state.vy,
       nowMs,
+      spriteId: hero.sprite,
     });
+    if (state.muzzleFlashT > 0) {
+      const fx = Math.round(hx + (state.dir > 0 ? 15 : -5));
+      const fy = Math.round(hy + 4);
+      ctx.fillStyle = "#FFF9E6";
+      ctx.fillRect(fx, fy, 6, 4);
+      ctx.fillStyle = vp.accentLight;
+      ctx.fillRect(fx + (state.dir > 0 ? 4 : -2), fy + 1, 3, 2);
+    }
   }
 
-  // 14. Dust puffs, Sparks & subtle foreground parallax
+  // 14. Dust puffs, Sparks, 16-bit shared particles & subtle foreground parallax
   for (const d of state.dusts) {
     ctx.fillStyle = d.color;
     ctx.fillRect(Math.round((d.x - cx) * 2), Math.round((d.y - cy) * 2), d.size, d.size);
@@ -1959,6 +2197,7 @@ export function renderPlatformerFrame(
     ctx.fillStyle = sp.color;
     ctx.fillRect(Math.round((sp.x - cx) * 2), Math.round((sp.y - cy) * 2), 3, 3);
   }
+  renderParticles16Bit(ctx, state.particles, cx, cy, 2);
 
   renderForeground16Bit(ctx, vs, vp, cx);
 
@@ -1971,6 +2210,16 @@ export function renderPlatformerFrame(
     ctx,
     {
       ...state,
+      boss: state.boss
+        ? {
+            alive: state.boss.alive,
+            hp: state.boss.hp,
+            maxHp: state.boss.maxHp,
+            ghostHp: state.bossGhostHp,
+          }
+        : null,
+      coinBounceT: state.coinBounceT,
+      keyBounceT: state.keyBounceT,
       heroScreenX: clamp(state.px + 4 - cx, 8, VIEW_W - 8),
       heroScreenY: clamp(state.py + 4 - cy, 8, VIEW_H - 8),
     },

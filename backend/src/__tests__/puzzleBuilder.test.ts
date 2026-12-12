@@ -1,0 +1,317 @@
+import { describe, expect, it, vi } from "vitest";
+import {
+  PuzzleRoomDefSchema,
+  SAMPLE_GAMES,
+  solvePuzzleRoomBfs,
+  type PuzzleBlueprint,
+} from "@kids-game/shared";
+import {
+  buildPuzzleFromBlueprint,
+  sanitizeRussianLabel,
+  sanitizeRussianStoryLine,
+} from "../services/builders/index.js";
+import { generateGame } from "../services/gameGenerator.js";
+import { GENRE_REGISTRY } from "../services/genres/index.js";
+import { LlmClient } from "../services/llmClient.js";
+import { validateAndSanitizePuzzleGame } from "../services/puzzleValidator.js";
+import { validateAndSanitizePlatformerGame } from "../services/platformerValidator.js";
+import { validateAndSanitizeShooterGame } from "../services/shooterValidator.js";
+import { SAMPLE_GAMES } from "@kids-game/shared";
+
+const BASE_PUZZLE_BP: PuzzleBlueprint = {
+  mode: "puzzle",
+  title: "Тайна Архива",
+  summary: "Собери книги и кристаллы на светящиеся плиты.",
+  introLine: "Расставь все книги по местам в древнем замке!",
+  victoryLine: "Молодец! Тайный архив снова сияет!",
+  genre: "Головоломка",
+  themeId: "detectives",
+  accentColor: "#E5B24C",
+  controlsHint: "Крестовина — шаг, A — подсказка, B — отмена",
+  difficulty: "normal",
+  seed: 4242,
+  palette: {
+    sky: "#3B2E26",
+    ground: "#6B4E38",
+    platform: "#8C684C",
+    accent: "#E5B24C",
+    hazard: "#C9483B",
+  },
+  hero: {
+    name: "Лисёнок",
+    sprite: "fox",
+    hat: "none",
+    accessory: "glasses",
+    accessoryColor: "#E5B24C",
+    color: "#E07A38",
+    speed: 76,
+    jumpForce: 150,
+    gravity: 320,
+    maxJumps: 1,
+    dashEnabled: false,
+    action: "dash",
+  },
+  rooms: [
+    { name: "Зал 1", biome: "castle", weather: "none", gridSize: "10x7", crateCount: 2, mechanics: [] },
+    { name: "Ледяной зал", biome: "snow", weather: "snow", gridSize: "10x7", crateCount: 2, mechanics: ["ice"] },
+    { name: "Ключевой зал", biome: "castle", weather: "none", gridSize: "10x7", crateCount: 2, mechanics: ["key_door"] },
+    { name: "Финальный зал", biome: "castle", weather: "none", gridSize: "12x8", crateCount: 3, mechanics: ["cracked"] },
+  ],
+};
+
+describe("Puzzle builder, validator, genre registry & Russian-only text sanitizer", () => {
+  it("builds 100% BFS-solvable puzzle rooms across difficulties and seeds", () => {
+    for (const difficulty of ["easy", "normal", "hard"] as const) {
+      for (const seed of [101, 2026, 9999]) {
+        const built = buildPuzzleFromBlueprint({
+          ...BASE_PUZZLE_BP,
+          difficulty,
+          seed,
+        });
+        expect(built.mode).toBe("puzzle");
+        expect(built.level).toBeUndefined();
+        expect(built.puzzle?.rooms.length).toBe(4);
+        for (const room of built.puzzle!.rooms) {
+          const solved = solvePuzzleRoomBfs(room);
+          expect(solved.solvable).toBe(true);
+          expect(solved.parMoves).toBe(room.parMoves);
+        }
+      }
+    }
+  });
+
+  it("repairs unsolvable rooms and cleans English/emojis in puzzleValidator", () => {
+    const built = buildPuzzleFromBlueprint(BASE_PUZZLE_BP);
+    built.introLine = "Спаси crystal lab и найди key!";
+    built.victoryLine = "Victory! Наш quest завершён!";
+    built.puzzle!.rooms[0] = {
+      ...built.puzzle!.rooms[0],
+      name: "Room Start",
+      grid: [
+        "##########",
+        "#...##...#",
+        "#..#T.#..#",
+        "#...##...#",
+        "#........#",
+        "#........#",
+        "##########",
+      ],
+      spawn: { x: 1, y: 1 },
+      crates: [{ x: 1, y: 2 }],
+      parMoves: 5,
+    };
+
+    const clean = validateAndSanitizePuzzleGame(built);
+    expect(clean.introLine).not.toMatch(/[A-Za-z]/);
+    expect(clean.victoryLine).not.toMatch(/[A-Za-z]/);
+    expect(clean.puzzle!.rooms[0].name).not.toMatch(/[A-Za-z]/);
+    expect(solvePuzzleRoomBfs(clean.puzzle!.rooms[0]).solvable).toBe(true);
+    expect(clean.level).toBeUndefined();
+    expect(clean.shooter).toBeUndefined();
+  });
+
+  it("registers puzzle handler in GENRE_REGISTRY", () => {
+    expect(GENRE_REGISTRY.puzzle.mode).toBe("puzzle");
+    const prompts = GENRE_REGISTRY.puzzle.buildGeneratorPrompts({
+      mode: "puzzle",
+      freeIdea: "Лисёнок в библиотеке расставляет книги",
+    });
+    expect(prompts.systemPrompt).toContain("СТРОГО НА РУССКОМ ЯЗЫКЕ");
+    expect(prompts.systemPrompt).toContain("PuzzleBlueprint");
+  });
+
+  it("strips leaked English words in introLine across platformer and shooter validators", () => {
+    expect(sanitizeRussianStoryLine("Исследуй secret space lab!")).toBe(
+      "Исследуй космос лаборатория!"
+    );
+    expect(sanitizeRussianStoryLine("Only English words here")).toBeUndefined();
+    expect(sanitizeRussianLabel("Boss Room", "Комната 1")).toBe("босс комната");
+
+    const platSample = structuredClone(SAMPLE_GAMES[0]);
+    platSample.introLine = "Спаси forest и победи boss!";
+    platSample.level!.name = "Level One";
+    const cleanPlat = validateAndSanitizePlatformerGame(platSample);
+    expect(cleanPlat.introLine).toBe("Спаси лес и победи босс!");
+    expect(cleanPlat.introLine).not.toMatch(/[A-Za-z]/);
+
+    const shooterSample = structuredClone(SAMPLE_GAMES.find((g) => g.mode === "shooter")!);
+    shooterSample.introLine = "Защити space от врагов!";
+    const cleanShooter = validateAndSanitizeShooterGame(shooterSample);
+    expect(cleanShooter.introLine).toBe("Защити космос от врагов!");
+    expect(cleanShooter.introLine).not.toMatch(/[A-Za-z]/);
+  });
+
+  it("auto-selects puzzle genre via LLM classifier when mode is omitted", async () => {
+    const fetchMock = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body ?? "{}")) as {
+        messages?: Array<{ role: string; content: string }>;
+      };
+      const sys = body.messages?.[0]?.content ?? "";
+      const content = sys.includes("Выбери наиболее подходящий жанр")
+        ? JSON.stringify({ mode: "puzzle" })
+        : JSON.stringify(BASE_PUZZLE_BP);
+      return new Response(
+        JSON.stringify({
+          choices: [{ message: { content } }],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    });
+
+    const client = new LlmClient({
+      baseUrl: "http://localhost:11434/v1",
+      maxRetries: 1,
+      fetchImpl: fetchMock as typeof fetch,
+    });
+
+    const game = await generateGame(
+      { freeIdea: "Лисёнок двигает книги на полки в библиотеке" },
+      client
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(game.mode).toBe("puzzle");
+    expect(game.puzzle?.rooms.length).toBe(4);
+    for (const room of game.puzzle!.rooms) {
+      expect(solvePuzzleRoomBfs(room).solvable).toBe(true);
+    }
+  });
+
+  it("N6: does not treat locked door D as a permanent wall in corner deadlock detection", () => {
+    const room = PuzzleRoomDefSchema.parse({
+      name: "Дверь и ящик",
+      biome: "castle",
+      weather: "none",
+      width: 10,
+      height: 7,
+      grid: [
+        "##########",
+        "#..K.T...#",
+        "#...#D.#.#",
+        "#...#..#.#",
+        "#........#",
+        "#........#",
+        "##########",
+      ],
+      spawn: { x: 1, y: 1 },
+      // Crate at (5,3) sits right under locked door D(5,2) and next to wall #(4,3)
+      crates: [{ x: 5, y: 3 }],
+      parMoves: 10,
+    });
+
+    const solved = solvePuzzleRoomBfs(room);
+    expect(solved.solvable).toBe(true);
+    expect(solved.moves.length).toBeGreaterThan(0);
+  });
+
+  it("N5: PuzzleRoomDefSchema validates grid dimensions, charset, spawn, crates, and targets", () => {
+    const valid = {
+      name: "Тест",
+      biome: "castle",
+      weather: "none",
+      width: 10,
+      height: 7,
+      grid: [
+        "##########",
+        "#...T.T..#",
+        "#........#",
+        "#........#",
+        "#........#",
+        "#........#",
+        "##########",
+      ],
+      spawn: { x: 1, y: 1 },
+      crates: [{ x: 4, y: 3 }, { x: 6, y: 3 }],
+      parMoves: 10,
+    };
+    expect(PuzzleRoomDefSchema.safeParse(valid).success).toBe(true);
+
+    // Bad tile charset
+    expect(
+      PuzzleRoomDefSchema.safeParse({
+        ...valid,
+        grid: valid.grid.map((r, i) => (i === 2 ? "#...Z....#" : r)),
+      }).success
+    ).toBe(false);
+
+    // Mismatched row length
+    expect(
+      PuzzleRoomDefSchema.safeParse({
+        ...valid,
+        grid: valid.grid.map((r, i) => (i === 2 ? "#.........." : r)),
+      }).success
+    ).toBe(false);
+
+    // Crate on wall
+    expect(
+      PuzzleRoomDefSchema.safeParse({
+        ...valid,
+        crates: [{ x: 0, y: 0 }, { x: 6, y: 3 }],
+      }).success
+    ).toBe(false);
+
+    // Duplicate crates
+    expect(
+      PuzzleRoomDefSchema.safeParse({
+        ...valid,
+        crates: [{ x: 4, y: 3 }, { x: 4, y: 3 }],
+      }).success
+    ).toBe(false);
+
+    // Fewer T targets than crates
+    expect(
+      PuzzleRoomDefSchema.safeParse({
+        ...valid,
+        grid: valid.grid.map((r, i) => (i === 1 ? "#...T....#" : r)),
+      }).success
+    ).toBe(false);
+  });
+
+  it("N4: puzzleBuilder respects difficulty, crateCount, title seed hash, and revise refreshes seed on structural change", () => {
+    const hardBp: PuzzleBlueprint = {
+      ...BASE_PUZZLE_BP,
+      difficulty: "hard",
+      rooms: [
+        { name: "Зал 1", biome: "castle", weather: "none", gridSize: "10x7", crateCount: 3, mechanics: [] },
+        { name: "Зал 2", biome: "castle", weather: "none", gridSize: "10x7", crateCount: 2, mechanics: [] },
+        { name: "Зал 3", biome: "castle", weather: "none", gridSize: "10x7", crateCount: 2, mechanics: [] },
+        { name: "Зал 4", biome: "castle", weather: "none", gridSize: "10x7", crateCount: 3, mechanics: [] },
+      ],
+    };
+    const builtA = buildPuzzleFromBlueprint(hardBp);
+    expect(builtA.puzzle!.rooms[0].crates.length).toBe(3);
+    expect(builtA.puzzle!.rooms[2].width).toBe(12); // hard && index >= 2 -> 12x8
+
+    const builtB = buildPuzzleFromBlueprint({
+      ...hardBp,
+      title: "Совсем Другая Головоломка",
+    });
+    expect(JSON.stringify(builtA.puzzle!.rooms)).not.toBe(
+      JSON.stringify(builtB.puzzle!.rooms)
+    );
+
+    const sameSeedRes = GENRE_REGISTRY.puzzle.parseAndBuildReviseBlueprint(
+      { ...hardBp, seed: undefined, title: "Новое Название" },
+      builtA
+    );
+    expect(sameSeedRes.ok).toBe(true);
+    if (sameSeedRes.ok) {
+      expect(sameSeedRes.definition.puzzleBlueprint?.seed).toBe(hardBp.seed);
+    }
+
+    const diffChangedRes = GENRE_REGISTRY.puzzle.parseAndBuildReviseBlueprint(
+      { ...hardBp, seed: undefined, difficulty: "easy" },
+      builtA
+    );
+    expect(diffChangedRes.ok).toBe(true);
+    if (diffChangedRes.ok) {
+      expect(diffChangedRes.definition.puzzleBlueprint?.seed).not.toBe(hardBp.seed);
+    }
+  });
+
+  it("strips Latin+digit/underscore identifiers in sanitizeRussianStoryLine", () => {
+    const cleaned = sanitizeRussianStoryLine("Пройди level2 и Boss_1 в замке!");
+    expect(cleaned).not.toContain("level2");
+    expect(cleaned).not.toContain("Boss_1");
+    expect(cleaned).toContain("замке");
+  });
+});

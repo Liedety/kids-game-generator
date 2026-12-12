@@ -1,4 +1,8 @@
 import {
+  GameModeSchema,
+  stripEmojis,
+  type GameMode,
+  type ThemeConfig,
   type VoiceParseIdeaResponse,
   VoiceParseIdeaResponseSchema,
   type VoiceRefineTextRequest,
@@ -9,7 +13,6 @@ import type { SttConfig } from "../config.js";
 import { AppError } from "../errors.js";
 import { isLocalOllamaUrl, LlmClient } from "./llmClient.js";
 import type { ModerationService } from "./moderationService.js";
-import { stripEmojis } from "./platformerValidator.js";
 import type { ThemeLoader } from "./themeLoader.js";
 
 export const MAX_AUDIO_BYTES = 5 * 1024 * 1024;
@@ -58,6 +61,69 @@ function normalizeNullableString(value: unknown, maxLen: number): string | null 
   const cleaned = stripEmojis(value).trim();
   if (!cleaned) return null;
   return cleaned.slice(0, maxLen);
+}
+
+const FALLBACK_THEME_KEYWORDS: Record<string, RegExp> = {
+  space: /космос|космич|ракет|планет|звезд|звёзд|нло|метеор|астронавт|лун|орбит/i,
+  "magic-forest": /лес|волшеб|маг|лис|призрак|портал|чар|фея|дерев/i,
+  pirates: /пират|мор|корабл|остров|сокровищ|краб|сундук|бухт|капитан/i,
+  detectives: /сыщик|детектив|улик|лабиринт|тайн|замок|музе|пицц/i,
+};
+
+function hasSimulatedLlmErrorHeader(
+  headers: Record<string, string | string[] | undefined> | undefined
+): boolean {
+  if (!headers) return false;
+  for (const [key, value] of Object.entries(headers)) {
+    if (key.toLowerCase() !== "x-simulate-llm-error") continue;
+    const raw = Array.isArray(value) ? value[0] : value;
+    if (raw && raw !== "false" && raw !== "0") return true;
+  }
+  return false;
+}
+
+function detectModeFallback(lower: string): GameMode | null {
+  if (/шутер|стрелял|стрелять|бластер|волн\w*\s+враг|космическ\w*\s+бой|нло.*стрел/i.test(lower)) {
+    return "shooter";
+  }
+  if (/головоломк|сокобан|ящик|пазл|загадк/i.test(lower)) {
+    return "puzzle";
+  }
+  if (/платформер|обби|раннер|джампер|прыг/i.test(lower)) {
+    return "platformer";
+  }
+  return null;
+}
+
+function extractIdeaFallback(
+  transcript: string,
+  themes: readonly ThemeConfig[]
+): Record<string, unknown> {
+  const lower = transcript.toLowerCase();
+  let matchedThemeId: string | null = null;
+
+  for (const theme of themes) {
+    if (
+      lower.includes(theme.title.toLowerCase()) ||
+      lower.includes(theme.id.toLowerCase())
+    ) {
+      matchedThemeId = theme.id;
+      break;
+    }
+    const regex = FALLBACK_THEME_KEYWORDS[theme.id];
+    if (regex && regex.test(lower)) {
+      matchedThemeId = theme.id;
+      break;
+    }
+  }
+
+  return {
+    mode: detectModeFallback(lower),
+    themeId: matchedThemeId,
+    customTheme: matchedThemeId ? null : transcript.slice(0, 80) || null,
+    hero: null,
+    goal: transcript.slice(0, 180) || null,
+  };
 }
 
 export function createVoiceService(deps: CreateVoiceServiceDeps): VoiceService {
@@ -143,8 +209,17 @@ export function createVoiceService(deps: CreateVoiceServiceDeps): VoiceService {
     const contentType = response.headers.get("content-type") ?? "";
     let rawText = "";
     if (contentType.includes("application/json")) {
-      const data = (await response.json()) as { text?: unknown };
-      rawText = typeof data.text === "string" ? data.text : "";
+      try {
+        const data = (await response.json()) as { text?: unknown };
+        rawText = typeof data.text === "string" ? data.text : "";
+      } catch {
+        throw new AppError({
+          statusCode: 502,
+          code: "STT_UNAVAILABLE",
+          message: "Сервис распознавания речи вернул некорректный ответ.",
+          retryable: true,
+        });
+      }
     } else {
       const bodyText = await response.text();
       try {
@@ -192,33 +267,52 @@ export function createVoiceService(deps: CreateVoiceServiceDeps): VoiceService {
       .map((t) => `${t.id} (${t.title}: ${t.description})`)
       .join("; ");
 
-    const extracted = await deps.llmClient.chatJson<Record<string, unknown>>(
-      [
+    let extracted: Record<string, unknown>;
+    try {
+      extracted = await deps.llmClient.chatJson<Record<string, unknown>>(
+        [
+          {
+            role: "system",
+            content: [
+              "Ты помогаешь ребёнку 6–13 лет превратить голосовую фразу в параметры 2D-игры.",
+              "Извлеки из текста JSON-объект:",
+              '{ "mode": "platformer" | "shooter" | "puzzle" | null, "themeId": string | null, "customTheme": string | null, "hero": string | null, "goal": string | null }',
+              "",
+              `Доступные themeId: ${themesHint || "нет"}`,
+              "Правила:",
+              '1. Если ребёнок явно просит шутер/стрелялку/волны врагов, укажи mode = "shooter"; если головоломку/сокобан/ящики/пазл/загадки, укажи mode = "puzzle"; если платформер/обби/раннер/прыжки, укажи mode = "platformer"; иначе null.',
+              "2. Если идея подходит под одну из доступных тем, укажи её точный id в themeId и null в customTheme.",
+              "3. Если не подходит ни под одну, поставь themeId = null и кратко опиши тему в customTheme.",
+              "4. Язык русский, СТРОГО БЕЗ ЭМОДЗИ.",
+              "5. Верни только JSON.",
+            ].join("\n"),
+          },
+          {
+            role: "user",
+            content: `Расшифровка голоса: ${transcript}`,
+          },
+        ],
         {
-          role: "system",
-          content: [
-            "Ты помогаешь ребёнку 6–13 лет превратить голосовую фразу в параметры 2D-игры.",
-            "Извлеки из текста JSON-объект:",
-            '{ "themeId": string | null, "customTheme": string | null, "hero": string | null, "goal": string | null }',
-            "",
-            `Доступные themeId: ${themesHint || "нет"}`,
-            "Правила:",
-            "1. Если идея подходит под одну из доступных тем, укажи её точный id в themeId и null в customTheme.",
-            "2. Если не подходит ни под одну, поставь themeId = null и кратко опиши тему в customTheme.",
-            "3. Язык русский, СТРОГО БЕЗ ЭМОДЗИ.",
-            "4. Верни только JSON.",
-          ].join("\n"),
-        },
-        {
-          role: "user",
-          content: `Расшифровка голоса: ${transcript}`,
-        },
-      ],
-      {
-        expectJson: true,
-        headers: options?.headers,
+          expectJson: true,
+          headers: options?.headers,
+        }
+      );
+    } catch (err) {
+      if (
+        deps.llmClient.config.allowTestHeaders &&
+        hasSimulatedLlmErrorHeader(options?.headers)
+      ) {
+        throw err;
       }
-    );
+      extracted = extractIdeaFallback(transcript, themes);
+    }
+
+    const rawMode =
+      typeof extracted.mode === "string"
+        ? extracted.mode.trim().toLowerCase()
+        : extracted.mode;
+    const parsedMode = GameModeSchema.safeParse(rawMode);
+    const mode: GameMode | null = parsedMode.success ? parsedMode.data : null;
 
     const rawThemeId = normalizeNullableString(extracted.themeId, 40);
     let themeId: string | null = null;
@@ -251,6 +345,7 @@ export function createVoiceService(deps: CreateVoiceServiceDeps): VoiceService {
 
     return VoiceParseIdeaResponseSchema.parse({
       transcript,
+      ...(mode ? { mode } : {}),
       themeId,
       customTheme,
       hero,
