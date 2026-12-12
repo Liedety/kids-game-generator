@@ -132,6 +132,28 @@ describe("Phase 1: FREE_MODE_ENABLED config & genreRouter", () => {
     expect(toFree.meta.rawMode).toBe("platformer");
     expect(toFree.meta.confidence).toBeCloseTo(0.45, 2);
 
+    // String-encoded low confidence ("0.4") is parsed properly rather than defaulted to 1.0
+    const stringConfClient = new LlmClient({
+      baseUrl: "http://localhost:11434/v1",
+      fetchImpl: vi.fn(async () =>
+        makeOpenAiResponse(
+          JSON.stringify({
+            mode: "platformer",
+            confidence: "0.4",
+            reason: "Строковая уверенность",
+          })
+        )
+      ) as typeof fetch,
+    });
+    const toFreeFromStr = await routeGameMode(
+      { freeIdea: "Лисичка исследует сад среди теней" },
+      stringConfClient,
+      { freeModeEnabled: true }
+    );
+    expect(toFreeFromStr.mode).toBe("free");
+    expect(toFreeFromStr.meta.source).toBe("llm_low_confidence");
+    expect(toFreeFromStr.meta.confidence).toBeCloseTo(0.4, 2);
+
     // Explicit classic genre keyword overrides low confidence fallback to free
     const keepShooter = await routeGameMode(
       { freeIdea: "Космический шутер с бластером" },

@@ -720,8 +720,12 @@ export function selectAndThemeFreeArchetype(
     bp.themeId = themeConfig.id;
     bp.accentColor = themeConfig.accentColor;
     bp.palette = { ...themeConfig.palette };
-  } else if (input.themeId && input.themeId !== "custom") {
-    bp.themeId = input.themeId;
+  } else if (
+    input.themeId &&
+    input.themeId !== "custom" &&
+    input.themeId.trim().length >= 2
+  ) {
+    bp.themeId = input.themeId.trim().slice(0, 40);
   }
 
   if (input.coverArt) {

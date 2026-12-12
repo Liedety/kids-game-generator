@@ -112,6 +112,7 @@ export interface FreeStageState {
   firedTriggers: boolean[];
   passiveThreats: boolean;
   timeLimitSec?: number;
+  timePenaltySec: number;
   hasHpZeroLose: boolean;
   hasCaughtLose: boolean;
 }
@@ -173,7 +174,7 @@ export function hasFreeLineOfSight(
   y1: number
 ): boolean {
   const dist = Math.hypot(x1 - x0, y1 - y0);
-  const steps = Math.max(1, Math.ceil(dist / 6));
+  const steps = Math.max(1, Math.ceil(dist / 2));
   for (let i = 1; i < steps; i += 1) {
     const t = i / steps;
     const px = x0 + (x1 - x0) * t;
@@ -378,7 +379,11 @@ export function createFreeStageState(
   const maxHp = options?.heroMaxHp ?? 3;
   const pad = (FREE_TILE_SIZE - FREE_HERO_SIZE) / 2;
 
-  const timerRule = stage.lose.find((l) => l.type === "timer_out");
+  const timerLimits = stage.lose
+    .filter((l) => l.type === "timer_out" && typeof l.seconds === "number")
+    .map((l) => l.seconds as number);
+  const timeLimitSec =
+    timerLimits.length > 0 ? Math.min(...timerLimits) : undefined;
   const hasHpZeroLose = stage.lose.some((l) => l.type === "hp_zero");
   const hasCaughtLose = stage.lose.some((l) => l.type === "caught");
 
@@ -399,7 +404,12 @@ export function createFreeStageState(
       hp: maxHp,
       maxHp,
       baseSpeed: scaledHeroSpeed,
-      action: options?.heroAction ?? (stage.win.type === "defeat_n" ? "shoot" : "pulse"),
+      action:
+        options?.heroAction ??
+        (stage.win.type === "defeat_n" ||
+        stage.triggers.some((t) => t.when === "defeated_n" && t.then === "open_exit")
+          ? "shoot"
+          : "pulse"),
       actionCooldown: 0,
       dashTimer: 0,
       dashCooldown: 0,
@@ -422,7 +432,8 @@ export function createFreeStageState(
     defeatedByEntityId: {},
     firedTriggers: stage.triggers.map(() => false),
     passiveThreats: Boolean(options?.passiveThreats),
-    ...(timerRule?.seconds ? { timeLimitSec: timerRule.seconds } : {}),
+    ...(timeLimitSec !== undefined ? { timeLimitSec } : {}),
+    timePenaltySec: 0,
     hasHpZeroLose,
     hasCaughtLose,
   };
@@ -496,8 +507,9 @@ function applyHeroThreatHit(
   }
 
   // Only timer_out lose rule: apply brief invuln + small time penalty
+  // without advancing state.elapsed (so survive_seconds is not sped up by taking hits)
   state.hero.invulnTimer = 1.05;
-  state.elapsed += 2.0;
+  state.timePenaltySec += 2.0;
 }
 
 function fireHeroShoot(state: FreeStageState, events: FreeStepEvents): void {
@@ -585,19 +597,23 @@ function spawnEntityForTrigger(
   const heroTx = Math.floor(hc.cx / FREE_TILE_SIZE);
   const heroTy = Math.floor(hc.cy / FREE_TILE_SIZE);
 
-  // Pick a walkable tile at least 5 tiles from hero
+  // Pick a walkable tile at least 5 tiles from hero (falling back to >= 2 on tiny maps)
   const candidates: Array<{ x: number; y: number }> = [];
+  const nearCandidates: Array<{ x: number; y: number }> = [];
   for (let y = 1; y < state.stage.height - 1; y += 1) {
     for (let x = 1; x < state.stage.width - 1; x += 1) {
       if (!isFreeTileWalkable(state.stage, x, y)) continue;
       const md = Math.abs(x - heroTx) + Math.abs(y - heroTy);
       if (md >= 5) {
         candidates.push({ x, y });
+      } else if (md >= 2) {
+        nearCandidates.push({ x, y });
       }
     }
   }
-  if (candidates.length === 0) return;
-  const pick = candidates[Math.floor(nextRand(state) * candidates.length)];
+  const pool = candidates.length > 0 ? candidates : nearCandidates;
+  if (pool.length === 0) return;
+  const pick = pool[Math.floor(nextRand(state) * pool.length)];
   const pad = (FREE_TILE_SIZE - FREE_ENTITY_SIZE) / 2;
   const dir = CARDINAL_DIRS[Math.floor(nextRand(state) * CARDINAL_DIRS.length)];
   state.entities.push({
@@ -633,23 +649,43 @@ function evaluateTriggers(state: FreeStageState, events: FreeStepEvents): void {
     let shouldFire = false;
 
     if (trig.when === "collected_all") {
+      // Only filter collectibles by trig.entityId if it actually refers to a collectible
+      // (otherwise trig.entityId targets the `then` action such as spawn/speed_up)
+      const filterCollectible =
+        trig.entityId !== undefined &&
+        state.entities.some(
+          (e) => e.behavior === "collectible" && e.entityId === trig.entityId
+        );
       const relevant = state.entities.filter(
         (e) =>
           e.behavior === "collectible" &&
-          (trig.entityId === undefined || e.entityId === trig.entityId)
+          (!filterCollectible || e.entityId === trig.entityId)
       );
       shouldFire = relevant.length > 0 && relevant.every((e) => e.collected);
     } else if (trig.when === "collected_n") {
+      const filterCollectible =
+        trig.entityId !== undefined &&
+        state.entities.some(
+          (e) => e.behavior === "collectible" && e.entityId === trig.entityId
+        );
       const count =
-        trig.entityId !== undefined
+        filterCollectible && trig.entityId !== undefined
           ? (state.collectedByEntityId[trig.entityId] ?? 0)
           : state.collectedCount;
       shouldFire = count >= (trig.value ?? 1);
     } else if (trig.when === "timer") {
-      shouldFire = state.elapsed >= (trig.value ?? 10);
+      shouldFire = state.elapsed + 1e-6 >= (trig.value ?? 10);
     } else if (trig.when === "defeated_n") {
+      const filterEnemy =
+        trig.entityId !== undefined &&
+        state.entities.some(
+          (e) =>
+            e.role === "enemy" &&
+            e.behavior !== "collectible" &&
+            e.entityId === trig.entityId
+        );
       const count =
-        trig.entityId !== undefined
+        filterEnemy && trig.entityId !== undefined
           ? (state.defeatedByEntityId[trig.entityId] ?? 0)
           : state.defeatedCount;
       shouldFire = count >= (trig.value ?? 1);
@@ -663,7 +699,7 @@ function evaluateTriggers(state: FreeStageState, events: FreeStepEvents): void {
     if (trig.then === "open_exit") {
       state.exitLocked = false;
     } else if (trig.then === "enemies_flee") {
-      state.enemiesFleeTimer = Math.max(state.enemiesFleeTimer, trig.value ?? 8);
+      state.enemiesFleeTimer = Math.max(state.enemiesFleeTimer, 8);
     } else if (trig.then === "speed_up") {
       if (
         trig.entityId &&
@@ -696,7 +732,7 @@ function checkWinCondition(state: FreeStageState): boolean {
     return count >= (win.n ?? 1);
   }
   if (win.type === "survive_seconds") {
-    return state.elapsed >= (win.seconds ?? 20);
+    return state.elapsed + 1e-6 >= (win.seconds ?? 20);
   }
   if (win.type === "reach_exit") {
     if (!state.stage.exit || state.exitLocked) return false;
@@ -755,13 +791,13 @@ export function stepFreeStage(
     hero.facingY /= fLen;
   }
 
-  // Action B: Dash
+  // Action B: Dash (always uses unit-normalized hero facing direction)
   if (input.actionB && hero.dashCooldown <= 0 && hero.dashTimer <= 0) {
     hero.dashTimer = FREE_DASH_DURATION;
     hero.dashCooldown = FREE_DASH_COOLDOWN;
     hero.invulnTimer = Math.max(hero.invulnTimer, FREE_DASH_DURATION + 0.06);
-    hero.dashDirX = inMag > 0.01 ? inX / inMag : hero.facingX;
-    hero.dashDirY = inMag > 0.01 ? inY / inMag : hero.facingY;
+    hero.dashDirX = hero.facingX;
+    hero.dashDirY = hero.facingY;
     events.dashStarted = true;
   }
 
@@ -892,29 +928,47 @@ export function stepFreeStage(
     const distToHero = Math.hypot(dxToHero, dyToHero);
 
     if (ent.behavior === "patrol") {
-      ent.aiTimer -= dt;
-      const moved = moveBodyWithCollision(
-        state.stage,
-        ent,
-        ent.dirX * entPxSpeed * dt,
-        ent.dirY * entPxSpeed * dt,
-        false
-      );
-      if (moved.blockedX || moved.blockedY || ent.aiTimer <= 0) {
-        ent.aiTimer = 0.8 + nextRand(state) * 1.4;
-        const pickIdx = Math.floor(nextRand(state) * CARDINAL_DIRS.length);
-        // Prefer reversing or turning
-        const rev = [-ent.dirX, -ent.dirY] as const;
-        if (moved.blockedX || moved.blockedY) {
-          const candidates = CARDINAL_DIRS.filter(
-            ([cx, cy]) => cx !== ent.dirX || cy !== ent.dirY
-          );
-          const chosen = candidates[pickIdx % candidates.length] ?? rev;
-          ent.dirX = chosen[0];
-          ent.dirY = chosen[1];
-        } else {
-          ent.dirX = CARDINAL_DIRS[pickIdx][0];
-          ent.dirY = CARDINAL_DIRS[pickIdx][1];
+      if (
+        state.enemiesFleeTimer > 0 &&
+        !state.passiveThreats &&
+        ent.role === "enemy" &&
+        distToHero > 1 &&
+        distToHero <= 144
+      ) {
+        const nx = -dxToHero / distToHero;
+        const ny = -dyToHero / distToHero;
+        moveBodyWithCollision(
+          state.stage,
+          ent,
+          nx * entPxSpeed * dt,
+          ny * entPxSpeed * dt,
+          true
+        );
+      } else {
+        ent.aiTimer -= dt;
+        const moved = moveBodyWithCollision(
+          state.stage,
+          ent,
+          ent.dirX * entPxSpeed * dt,
+          ent.dirY * entPxSpeed * dt,
+          false
+        );
+        if (moved.blockedX || moved.blockedY || ent.aiTimer <= 0) {
+          ent.aiTimer = 0.8 + nextRand(state) * 1.4;
+          const pickIdx = Math.floor(nextRand(state) * CARDINAL_DIRS.length);
+          // Prefer reversing or turning
+          const rev = [-ent.dirX, -ent.dirY] as const;
+          if (moved.blockedX || moved.blockedY) {
+            const candidates = CARDINAL_DIRS.filter(
+              ([cx, cy]) => cx !== ent.dirX || cy !== ent.dirY
+            );
+            const chosen = candidates[pickIdx % candidates.length] ?? rev;
+            ent.dirX = chosen[0];
+            ent.dirY = chosen[1];
+          } else {
+            ent.dirX = CARDINAL_DIRS[pickIdx][0];
+            ent.dirY = CARDINAL_DIRS[pickIdx][1];
+          }
         }
       }
     } else if (ent.behavior === "chase") {
@@ -1017,11 +1071,13 @@ export function stepFreeStage(
       }
     }
 
-    // Contact check with hero
-    const ecAfter = entityCenter(ent);
-    if (Math.hypot(hcNow.cx - ecAfter.cx, hcNow.cy - ecAfter.cy) <= 10) {
-      applyHeroThreatHit(state, true, events);
-      if (state.status !== "playing") break;
+    // Contact check with hero (only enemies and hazards hurt the hero)
+    if (ent.role === "enemy" || ent.role === "hazard") {
+      const ecAfter = entityCenter(ent);
+      if (Math.hypot(hcNow.cx - ecAfter.cx, hcNow.cy - ecAfter.cy) <= 10) {
+        applyHeroThreatHit(state, ent.role === "enemy", events);
+        if (state.status !== "playing") break;
+      }
     }
   }
 
@@ -1036,11 +1092,11 @@ export function stepFreeStage(
     return events;
   }
 
-  // Check timer_out lose condition
+  // Check timer_out lose condition (includes time penalties from hits)
   if (
     state.status === "playing" &&
     state.timeLimitSec !== undefined &&
-    state.elapsed >= state.timeLimitSec
+    state.elapsed + state.timePenaltySec + 1e-6 >= state.timeLimitSec
   ) {
     state.status = "lost";
     state.loseReason = "timer_out";

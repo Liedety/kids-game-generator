@@ -222,10 +222,15 @@ export function checkFreeStageBfs(stage: FreeStageDef): FreeBfsCheckResult {
         if (!openTrig) {
           reasons.push("Выход заперт (locked=true), но нет триггера open_exit");
         } else if (openTrig.when === "collected_all" || openTrig.when === "collected_n") {
+          const filterItem =
+            openTrig.entityId !== undefined &&
+            stage.instances.some(
+              (i) => i.behavior === "collectible" && i.entityId === openTrig.entityId
+            );
           const items = stage.instances.filter(
             (i) =>
               i.behavior === "collectible" &&
-              (openTrig.entityId === undefined || i.entityId === openTrig.entityId)
+              (!filterItem || i.entityId === openTrig.entityId)
           );
           const reachableItems = items.filter((i) => tileDist(i.x, i.y) >= 0);
           const reqCount =
@@ -248,11 +253,19 @@ export function checkFreeStageBfs(stage: FreeStageDef): FreeBfsCheckResult {
             );
           }
         } else if (openTrig.when === "defeated_n") {
+          const filterFoe =
+            openTrig.entityId !== undefined &&
+            stage.instances.some(
+              (i) =>
+                i.role === "enemy" &&
+                i.behavior !== "collectible" &&
+                i.entityId === openTrig.entityId
+            );
           const foes = stage.instances.filter(
             (i) =>
               i.role === "enemy" &&
               i.behavior !== "collectible" &&
-              (openTrig.entityId === undefined || i.entityId === openTrig.entityId)
+              (!filterFoe || i.entityId === openTrig.entityId)
           );
           const reachableFoes = foes.filter((i) => tileDist(i.x, i.y) >= 0);
           const reqCount = Math.max(1, openTrig.value ?? 1);
@@ -263,11 +276,13 @@ export function checkFreeStageBfs(stage: FreeStageDef): FreeBfsCheckResult {
           }
         } else if (openTrig.when === "timer") {
           const tVal = openTrig.value ?? 10;
-          const timerLose = stage.lose.find((l) => l.type === "timer_out");
-          if (timerLose?.seconds !== undefined && tVal >= timerLose.seconds) {
-            reasons.push(
-              `Триггер open_exit по таймеру (${tVal} с) не успеет до timer_out (${timerLose.seconds} с)`
-            );
+          for (const loseRule of stage.lose) {
+            if (loseRule.type === "timer_out" && loseRule.seconds !== undefined && tVal >= loseRule.seconds) {
+              reasons.push(
+                `Триггер open_exit по таймеру (${tVal} с) не успеет до timer_out (${loseRule.seconds} с)`
+              );
+              break;
+            }
           }
           estimatedMinSeconds = Math.max(
             estimatedMinSeconds,
@@ -292,39 +307,120 @@ export function checkFreeStageBfs(stage: FreeStageDef): FreeBfsCheckResult {
 // --- Fast Flat-Buffer A* Pathfinder for Headless Bot ---
 
 class AStarBuffers {
+  readonly width: number;
+  readonly height: number;
   readonly size: number;
+  readonly walkable: Uint8Array;
+  readonly walkableIndices: Int32Array;
+  readonly walkableCount: number;
   readonly gScore: Float32Array;
   readonly fScore: Float32Array;
   readonly cameFrom: Int32Array;
-  readonly closed: Uint8Array;
-  readonly inOpen: Uint8Array;
+  readonly seenEpoch: Uint32Array;
+  readonly closedEpoch: Uint32Array;
   readonly heap: Int32Array;
   readonly danger: Float32Array;
   readonly walkNeighbors: Uint8Array;
+  readonly bfsDist: Int16Array;
+  readonly bfsQueue: Int32Array;
+  private epoch = 0;
 
-  constructor(stage: FreeStageDef) {
+  constructor(stage: FreeStageDef, bfs: FreeBfsGridResult) {
+    this.width = stage.width;
+    this.height = stage.height;
     this.size = stage.width * stage.height;
+    this.walkable = new Uint8Array(this.size);
     this.gScore = new Float32Array(this.size);
     this.fScore = new Float32Array(this.size);
     this.cameFrom = new Int32Array(this.size);
-    this.closed = new Uint8Array(this.size);
-    this.inOpen = new Uint8Array(this.size);
-    this.heap = new Int32Array(this.size + 4);
+    this.seenEpoch = new Uint32Array(this.size);
+    this.closedEpoch = new Uint32Array(this.size);
+    this.heap = new Int32Array(this.size * 2 + 8);
     this.danger = new Float32Array(this.size);
     this.walkNeighbors = new Uint8Array(this.size);
+    this.bfsDist = new Int16Array(this.size);
+    this.bfsQueue = new Int32Array(this.size);
 
-    for (let y = 0; y < stage.height; y += 1) {
-      for (let x = 0; x < stage.width; x += 1) {
+    const w = stage.width;
+    const h = stage.height;
+    const walkList: number[] = [];
+
+    for (let y = 0; y < h; y += 1) {
+      for (let x = 0; x < w; x += 1) {
         if (!isFreeTileWalkable(stage, x, y)) continue;
+        const idx = y * w + x;
+        this.walkable[idx] = 1;
         let cnt = 0;
         for (let i = 0; i < 4; i += 1) {
           if (isFreeTileWalkable(stage, x + DIRS_4[i][0], y + DIRS_4[i][1])) {
             cnt += 1;
           }
         }
-        this.walkNeighbors[y * stage.width + x] = cnt;
+        this.walkNeighbors[idx] = cnt;
+        if (x > 0 && x < w - 1 && y > 0 && y < h - 1 && bfs.dist[idx] >= 0) {
+          walkList.push(idx);
+        }
       }
     }
+    this.walkableIndices = Int32Array.from(walkList);
+    this.walkableCount = walkList.length;
+  }
+
+  computeBfsDistancesInPlace(startX: number, startY: number): Int16Array {
+    const w = this.width;
+    const h = this.height;
+    const dist = this.bfsDist;
+    const queue = this.bfsQueue;
+    const walkable = this.walkable;
+    dist.fill(-1);
+
+    const startIdx = startY * w + startX;
+    if (startX < 0 || startY < 0 || startX >= w || startY >= h || !walkable[startIdx]) {
+      return dist;
+    }
+
+    let head = 0;
+    let tail = 0;
+    dist[startIdx] = 0;
+    queue[tail++] = startIdx;
+
+    while (head < tail) {
+      const cur = queue[head++];
+      const cx = cur % w;
+      const cy = (cur - cx) / w;
+      const nextDist = dist[cur] + 1;
+
+      if (cx + 1 < w) {
+        const nIdx = cur + 1;
+        if (dist[nIdx] === -1 && walkable[nIdx]) {
+          dist[nIdx] = nextDist;
+          queue[tail++] = nIdx;
+        }
+      }
+      if (cx - 1 >= 0) {
+        const nIdx = cur - 1;
+        if (dist[nIdx] === -1 && walkable[nIdx]) {
+          dist[nIdx] = nextDist;
+          queue[tail++] = nIdx;
+        }
+      }
+      if (cy + 1 < h) {
+        const nIdx = cur + w;
+        if (dist[nIdx] === -1 && walkable[nIdx]) {
+          dist[nIdx] = nextDist;
+          queue[tail++] = nIdx;
+        }
+      }
+      if (cy - 1 >= 0) {
+        const nIdx = cur - w;
+        if (dist[nIdx] === -1 && walkable[nIdx]) {
+          dist[nIdx] = nextDist;
+          queue[tail++] = nIdx;
+        }
+      }
+    }
+
+    return dist;
   }
 
   computeDangerMap(state: FreeStageState): void {
@@ -332,20 +428,17 @@ class AStarBuffers {
     danger.fill(0);
     if (state.passiveThreats) return;
 
-    const w = state.stage.width;
-    const h = state.stage.height;
+    const w = this.width;
+    const h = this.height;
 
     const addSplash = (tx: number, ty: number, centerCost: number, adjCost: number) => {
       if (tx >= 0 && ty >= 0 && tx < w && ty < h) {
         danger[ty * w + tx] += centerCost;
       }
-      for (let i = 0; i < 4; i += 1) {
-        const nx = tx + DIRS_4[i][0];
-        const ny = ty + DIRS_4[i][1];
-        if (nx >= 0 && ny >= 0 && nx < w && ny < h) {
-          danger[ny * w + nx] += adjCost;
-        }
-      }
+      if (tx + 1 < w && ty >= 0 && ty < h) danger[ty * w + tx + 1] += adjCost;
+      if (tx - 1 >= 0 && ty >= 0 && ty < h) danger[ty * w + tx - 1] += adjCost;
+      if (ty + 1 < h && tx >= 0 && tx < w) danger[(ty + 1) * w + tx] += adjCost;
+      if (ty - 1 >= 0 && tx >= 0 && tx < w) danger[(ty - 1) * w + tx] += adjCost;
     };
 
     for (const ent of state.entities) {
@@ -377,14 +470,13 @@ class AStarBuffers {
   }
 
   findPath(
-    stage: FreeStageDef,
     startX: number,
     startY: number,
     goalX: number,
     goalY: number
   ): number[] {
-    const w = stage.width;
-    const h = stage.height;
+    const w = this.width;
+    const h = this.height;
     if (
       startX < 0 ||
       startY < 0 ||
@@ -401,22 +493,26 @@ class AStarBuffers {
     const goalIdx = goalY * w + goalX;
     if (startIdx === goalIdx) return [goalIdx];
 
+    this.epoch += 1;
+    if (this.epoch >= 0x7fffffff) {
+      this.seenEpoch.fill(0);
+      this.closedEpoch.fill(0);
+      this.epoch = 1;
+    }
+    const epoch = this.epoch;
+
     const gScore = this.gScore;
     const fScore = this.fScore;
     const cameFrom = this.cameFrom;
-    const closed = this.closed;
-    const inOpen = this.inOpen;
+    const seenEpoch = this.seenEpoch;
+    const closedEpoch = this.closedEpoch;
     const heap = this.heap;
     const danger = this.danger;
-
-    gScore.fill(1e9);
-    fScore.fill(1e9);
-    cameFrom.fill(-1);
-    closed.fill(0);
-    inOpen.fill(0);
+    const walkable = this.walkable;
 
     let heapLen = 0;
     const pushHeap = (node: number) => {
+      if (heapLen >= heap.length) return;
       let i = heapLen++;
       heap[i] = node;
       while (i > 0) {
@@ -455,14 +551,15 @@ class AStarBuffers {
       return top;
     };
 
+    seenEpoch[startIdx] = epoch;
+    cameFrom[startIdx] = -1;
     gScore[startIdx] = 0;
     fScore[startIdx] = Math.abs(goalX - startX) + Math.abs(goalY - startY);
     pushHeap(startIdx);
-    inOpen[startIdx] = 1;
 
     while (heapLen > 0) {
       const cur = popHeap();
-      if (closed[cur]) continue;
+      if (closedEpoch[cur] === epoch) continue;
       if (cur === goalIdx) {
         const rev: number[] = [];
         let node = goalIdx;
@@ -473,7 +570,7 @@ class AStarBuffers {
         rev.reverse();
         return rev;
       }
-      closed[cur] = 1;
+      closedEpoch[cur] = epoch;
       const cx = cur % w;
       const cy = (cur - cx) / w;
       const curG = gScore[cur];
@@ -482,18 +579,17 @@ class AStarBuffers {
         const nx = cx + DIRS_4[i][0];
         const ny = cy + DIRS_4[i][1];
         if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
-        if (!isFreeTileWalkable(stage, nx, ny)) continue;
         const nIdx = ny * w + nx;
-        if (closed[nIdx]) continue;
+        if (!walkable[nIdx] || closedEpoch[nIdx] === epoch) continue;
 
         const stepCost = 1 + (nIdx === goalIdx ? 0 : danger[nIdx]);
         const tentativeG = curG + stepCost;
-        if (tentativeG < gScore[nIdx]) {
+        if (seenEpoch[nIdx] !== epoch || tentativeG < gScore[nIdx]) {
+          seenEpoch[nIdx] = epoch;
           cameFrom[nIdx] = cur;
           gScore[nIdx] = tentativeG;
           fScore[nIdx] = tentativeG + Math.abs(goalX - nx) + Math.abs(goalY - ny);
           pushHeap(nIdx);
-          inOpen[nIdx] = 1;
         }
       }
     }
@@ -504,51 +600,57 @@ class AStarBuffers {
 
 function pickSafestKiteTile(
   state: FreeStageState,
-  bfs: FreeBfsGridResult,
   buffers: AStarBuffers,
   heroTx: number,
   heroTy: number
 ): { x: number; y: number } {
-  const w = state.stage.width;
-  const h = state.stage.height;
-  const threats: Array<{ x: number; y: number }> = [];
+  const w = buffers.width;
+  const threatX: number[] = [];
+  const threatY: number[] = [];
   for (const ent of state.entities) {
     if (!ent.alive || ent.collected || ent.behavior === "collectible") continue;
     if (ent.behavior === "timed_hazard" && ent.hazardPhase === "inactive") continue;
-    threats.push({
-      x: (ent.x + ent.w / 2) / FREE_TILE_SIZE,
-      y: (ent.y + ent.h / 2) / FREE_TILE_SIZE,
-    });
+    threatX.push((ent.x + ent.w / 2) / FREE_TILE_SIZE);
+    threatY.push((ent.y + ent.h / 2) / FREE_TILE_SIZE);
   }
+  const tCount = threatX.length;
 
   let bestX = heroTx;
   let bestY = heroTy;
   let bestScore = -1e9;
+  const walkIndices = buffers.walkableIndices;
+  const walkCount = buffers.walkableCount;
+  const walkNeighbors = buffers.walkNeighbors;
+  const danger = buffers.danger;
 
-  for (let y = 1; y < h - 1; y += 1) {
-    for (let x = 1; x < w - 1; x += 1) {
-      const idx = y * w + x;
-      if (bfs.dist[idx] < 0) continue;
-      let minThreatDist = 20;
-      for (let t = 0; t < threats.length; t += 1) {
-        const d = Math.hypot(x - threats[t].x, y - threats[t].y);
-        if (d < minThreatDist) minThreatDist = d;
-      }
-      const distFromHero = Math.hypot(x - heroTx, y - heroTy);
-      // Prefer open tiles (more neighbors = not a dead end!) and strong distance from threats
-      const mobilityBonus = buffers.walkNeighbors[idx] >= 3 ? 2.2 : buffers.walkNeighbors[idx] === 2 ? 0.8 : -2.5;
-      const moveBonus = distFromHero >= 3 && distFromHero <= 11 ? 1.2 : 0;
-      const score =
-        minThreatDist * 2.5 +
-        mobilityBonus +
-        moveBonus -
-        buffers.danger[idx] * 0.6 -
-        distFromHero * 0.12;
-      if (score > bestScore) {
-        bestScore = score;
-        bestX = x;
-        bestY = y;
-      }
+  for (let k = 0; k < walkCount; k += 1) {
+    const idx = walkIndices[k];
+    const x = idx % w;
+    const y = (idx - x) / w;
+    let minThreatDistSq = 400;
+    for (let t = 0; t < tCount; t += 1) {
+      const dx = x - threatX[t];
+      const dy = y - threatY[t];
+      const dSq = dx * dx + dy * dy;
+      if (dSq < minThreatDistSq) minThreatDistSq = dSq;
+    }
+    const hdx = x - heroTx;
+    const hdy = y - heroTy;
+    const distFromHeroSq = hdx * hdx + hdy * hdy;
+    const nb = walkNeighbors[idx];
+    // Prefer open tiles (more neighbors = not a dead end!) and strong distance from threats
+    const mobilityBonus = nb >= 3 ? 2.2 : nb === 2 ? 0.8 : -2.5;
+    const moveBonus = distFromHeroSq >= 9 && distFromHeroSq <= 121 ? 1.2 : 0;
+    const score =
+      Math.sqrt(minThreatDistSq) * 2.5 +
+      mobilityBonus +
+      moveBonus -
+      danger[idx] * 0.6 -
+      Math.sqrt(distFromHeroSq) * 0.12;
+    if (score > bestScore) {
+      bestScore = score;
+      bestX = x;
+      bestY = y;
     }
   }
 
@@ -560,23 +662,25 @@ function findNearestEntity(
   hx: number,
   hy: number,
   predicate: (e: FreeEntityRuntime) => boolean,
-  bfsFromHero?: FreeBfsGridResult
+  bfsDist?: Int16Array,
+  gridW?: number,
+  gridH?: number
 ): FreeEntityRuntime | null {
   let best: FreeEntityRuntime | null = null;
   let bestScore = Infinity;
   for (const e of entities) {
     if (!predicate(e)) continue;
     let score = Math.hypot(e.x + e.w / 2 - hx, e.y + e.h / 2 - hy);
-    if (bfsFromHero) {
+    if (bfsDist && gridW && gridH) {
       const tx = Math.max(
         0,
-        Math.min(bfsFromHero.width - 1, Math.floor((e.x + e.w / 2) / FREE_TILE_SIZE))
+        Math.min(gridW - 1, Math.floor((e.x + e.w / 2) / FREE_TILE_SIZE))
       );
       const ty = Math.max(
         0,
-        Math.min(bfsFromHero.height - 1, Math.floor((e.y + e.h / 2) / FREE_TILE_SIZE))
+        Math.min(gridH - 1, Math.floor((e.y + e.h / 2) / FREE_TILE_SIZE))
       );
-      const d = bfsFromHero.dist[ty * bfsFromHero.width + tx];
+      const d = bfsDist[ty * gridW + tx];
       if (d >= 0) {
         score = d;
       } else {
@@ -591,6 +695,25 @@ function findNearestEntity(
   return best;
 }
 
+function computeTargetEnemyHpSum(
+  entities: readonly FreeEntityRuntime[],
+  targetEntityId: string | undefined
+): number {
+  let total = 0;
+  for (const e of entities) {
+    if (
+      e.alive &&
+      !e.collected &&
+      e.role === "enemy" &&
+      e.behavior !== "collectible" &&
+      (targetEntityId === undefined || e.entityId === targetEntityId)
+    ) {
+      total += e.hp;
+    }
+  }
+  return total;
+}
+
 export function runFreeBotSimulation(
   stage: FreeStageDef,
   seed: number,
@@ -600,7 +723,7 @@ export function runFreeBotSimulation(
   const maxGameSeconds = options?.maxGameSeconds ?? 90;
   const cpuBudgetMs = options?.cpuBudgetMs ?? 150;
   const deadlineMs = startMs + cpuBudgetMs;
-  const maxSteps = Math.ceil(maxGameSeconds / FREE_FIXED_DT);
+  const maxSteps = Math.ceil(maxGameSeconds / FREE_FIXED_DT) + 1;
 
   const state = createFreeStageState(stage, seed, {
     heroAction: options?.heroAction,
@@ -609,19 +732,24 @@ export function runFreeBotSimulation(
   });
 
   const bfs = computeFreeBfsDistances(stage);
-  const buffers = new AStarBuffers(stage);
+  const buffers = new AStarBuffers(stage, bfs);
   const w = stage.width;
+  const h = stage.height;
 
   let path: number[] = [];
   let pathCursor = 0;
   let replanCountdown = 0;
+  let lastObjective: "collect" | "exit" | "defeat" | "survive" | "" = "";
   let lastHeroX = state.hero.x;
   let lastHeroY = state.hero.y;
   let stuckTicks = 0;
   let survivedFirst3Sec = true;
+  let engagedNoProgressTicks = 0;
+  let lastTrackedEnemyHp = -1;
+  let shootSuppressTicks = 0;
 
   for (let step = 0; step < maxSteps; step += 1) {
-    if ((step & 63) === 0 && performance.now() > deadlineMs) {
+    if ((step & 127) === 0 && performance.now() > deadlineMs) {
       return {
         status: "budget_exceeded",
         elapsedSec: state.elapsed,
@@ -636,7 +764,7 @@ export function runFreeBotSimulation(
     const heroTx = Math.max(0, Math.min(w - 1, Math.floor(hx / FREE_TILE_SIZE)));
     const heroTy = Math.max(
       0,
-      Math.min(stage.height - 1, Math.floor(hy / FREE_TILE_SIZE))
+      Math.min(h - 1, Math.floor(hy / FREE_TILE_SIZE))
     );
 
     if (Math.hypot(state.hero.x - lastHeroX, state.hero.y - lastHeroY) < 0.25) {
@@ -645,6 +773,10 @@ export function runFreeBotSimulation(
       stuckTicks = 0;
       lastHeroX = state.hero.x;
       lastHeroY = state.hero.y;
+    }
+
+    if (shootSuppressTicks > 0) {
+      shootSuppressTicks -= 1;
     }
 
     const input: FreeInputState = {
@@ -670,16 +802,55 @@ export function runFreeBotSimulation(
         const openTrig = stage.triggers.find((t) => t.then === "open_exit");
         if (openTrig?.when === "collected_all" || openTrig?.when === "collected_n") {
           activeObjective = "collect";
-          targetEntityId = openTrig.entityId;
+          const hasMatchingItem =
+            openTrig.entityId !== undefined &&
+            state.entities.some(
+              (e) => e.behavior === "collectible" && e.entityId === openTrig.entityId
+            );
+          targetEntityId = hasMatchingItem ? openTrig.entityId : undefined;
         } else if (openTrig?.when === "defeated_n") {
           activeObjective = "defeat";
-          targetEntityId = openTrig.entityId;
+          const hasMatchingFoe =
+            openTrig.entityId !== undefined &&
+            state.entities.some(
+              (e) =>
+                e.role === "enemy" &&
+                e.behavior !== "collectible" &&
+                e.entityId === openTrig.entityId
+            );
+          targetEntityId = hasMatchingFoe ? openTrig.entityId : undefined;
         } else {
           activeObjective = "survive";
         }
       } else {
         activeObjective = "exit";
       }
+    }
+
+    // Fast path: in passiveThreats mode, surviving needs zero kiting or pathfinding
+    if (state.passiveThreats && activeObjective === "survive") {
+      stepFreeStage(state, input, FREE_FIXED_DT);
+      if (state.status === "won") {
+        return {
+          status: "won",
+          elapsedSec: state.elapsed,
+          steps: step + 1,
+          durationMs: performance.now() - startMs,
+          survivedFirst3Sec,
+        };
+      }
+      if (state.status === "lost") {
+        if (state.elapsed < 3.0) survivedFirst3Sec = false;
+        return {
+          status: "lost",
+          elapsedSec: state.elapsed,
+          loseReason: state.loseReason,
+          steps: step + 1,
+          durationMs: performance.now() - startMs,
+          survivedFirst3Sec,
+        };
+      }
+      continue;
     }
 
     // Check immediate threats for pulse/dash defense
@@ -715,7 +886,7 @@ export function runFreeBotSimulation(
 
     // Special engagement logic for defeat_n when in shooting range with LOS
     let engagedShooterTarget: FreeEntityRuntime | null = null;
-    if (activeObjective === "defeat") {
+    if (activeObjective === "defeat" && shootSuppressTicks <= 0) {
       const targetEnemy = findNearestEntity(
         state.entities,
         hx,
@@ -732,69 +903,100 @@ export function runFreeBotSimulation(
         const ey = targetEnemy.y + targetEnemy.h / 2;
         const dist = Math.hypot(ex - hx, ey - hy);
         if (dist <= 132 && hasFreeLineOfSight(stage, hx, hy, ex, ey)) {
-          engagedShooterTarget = targetEnemy;
-          const nx = (ex - hx) / (dist || 1);
-          const ny = (ey - hy) / (dist || 1);
-
-          // Check incoming enemy projectile for perpendicular dodge
-          let dodgeX = 0;
-          let dodgeY = 0;
-          let urgentBullet = false;
-          for (const proj of state.projectiles) {
-            if (proj.fromHero) continue;
-            const pd = Math.hypot(proj.x - hx, proj.y - hy);
-            if (pd < 34) {
-              const pLen = Math.hypot(proj.vx, proj.vy) || 1;
-              // Choose perpendicular side moving away from projectile line
-              const perpX = -proj.vy / pLen;
-              const perpY = proj.vx / pLen;
-              const side = (hx - proj.x) * perpX + (hy - proj.y) * perpY >= 0 ? 1 : -1;
-              dodgeX = perpX * side;
-              dodgeY = perpY * side;
-              urgentBullet = pd < 24;
-              break;
-            }
-          }
-
-          if (state.hero.actionCooldown <= 0 && !urgentBullet) {
-            // Aim via pure input toward enemy on the fire tick
-            input.dx = nx;
-            input.dy = ny;
-            input.actionA = true;
-          } else if (dodgeX !== 0 || dodgeY !== 0) {
-            input.dx = dodgeX;
-            input.dy = dodgeY;
-            if (urgentBullet && state.hero.dashCooldown <= 0) {
-              input.actionB = true;
-            }
-          } else if (dist < 38) {
-            input.dx = -nx;
-            input.dy = -ny;
-            if (dist < 22 && state.hero.dashCooldown <= 0) {
-              input.actionB = true;
-            }
-          } else if (dist > 84) {
-            input.dx = nx;
-            input.dy = ny;
+          const curHpSum = computeTargetEnemyHpSum(state.entities, targetEntityId);
+          if (lastTrackedEnemyHp === -1 || curHpSum < lastTrackedEnemyHp) {
+            lastTrackedEnemyHp = curHpSum;
+            engagedNoProgressTicks = 0;
           } else {
-            const strafeSign = Math.floor(step / 24) % 2 === 0 ? 1 : -1;
-            input.dx = -ny * strafeSign;
-            input.dy = nx * strafeSign;
+            engagedNoProgressTicks += 1;
           }
+
+          if (engagedNoProgressTicks >= 45) {
+            // Shots are clipping a corner or blocked — yield to A* to close in cleanly
+            shootSuppressTicks = 30;
+            engagedNoProgressTicks = 0;
+            replanCountdown = 0;
+          } else {
+            engagedShooterTarget = targetEnemy;
+            const nx = (ex - hx) / (dist || 1);
+            const ny = (ey - hy) / (dist || 1);
+
+            // Check incoming enemy projectile for perpendicular dodge
+            let dodgeX = 0;
+            let dodgeY = 0;
+            let urgentBullet = false;
+            for (const proj of state.projectiles) {
+              if (proj.fromHero) continue;
+              const pd = Math.hypot(proj.x - hx, proj.y - hy);
+              if (pd < 34) {
+                const pLen = Math.hypot(proj.vx, proj.vy) || 1;
+                const perpX = -proj.vy / pLen;
+                const perpY = proj.vx / pLen;
+                const side = (hx - proj.x) * perpX + (hy - proj.y) * perpY >= 0 ? 1 : -1;
+                dodgeX = perpX * side;
+                dodgeY = perpY * side;
+                urgentBullet = pd < 24;
+                break;
+              }
+            }
+
+            const shouldKeepDistance =
+              !state.passiveThreats &&
+              targetEnemy.behavior !== "turret" &&
+              targetEnemy.behavior !== "flee";
+
+            if (state.hero.actionCooldown <= 0 && !urgentBullet) {
+              input.dx = nx;
+              input.dy = ny;
+              input.actionA = true;
+            } else if (dodgeX !== 0 || dodgeY !== 0) {
+              input.dx = dodgeX;
+              input.dy = dodgeY;
+              if (urgentBullet && state.hero.dashCooldown <= 0) {
+                input.actionB = true;
+              }
+            } else if (shouldKeepDistance && dist < 38) {
+              input.dx = -nx;
+              input.dy = -ny;
+              if (dist < 22 && state.hero.dashCooldown <= 0) {
+                input.actionB = true;
+              }
+            } else if (dist > 84 || (state.passiveThreats && dist > 28)) {
+              input.dx = nx;
+              input.dy = ny;
+            } else if (!state.passiveThreats) {
+              const strafeSign = Math.floor(step / 24) % 2 === 0 ? 1 : -1;
+              input.dx = -ny * strafeSign;
+              input.dy = nx * strafeSign;
+            }
+          }
+        } else {
+          engagedNoProgressTicks = 0;
         }
       }
     }
 
     if (!engagedShooterTarget) {
-      // Replan A* periodically or when path exhausted / stuck
+      // Replan A* periodically or when path exhausted / stuck / objective changed / threat close
       replanCountdown -= 1;
-      if (replanCountdown <= 0 || pathCursor >= path.length || stuckTicks >= 12) {
+      const urgentThreatReplan =
+        activeObjective === "survive" &&
+        nearestThreatDist < 36 &&
+        replanCountdown <= 16;
+      if (
+        replanCountdown <= 0 ||
+        pathCursor >= path.length ||
+        stuckTicks >= 12 ||
+        activeObjective !== lastObjective ||
+        urgentThreatReplan
+      ) {
+        lastObjective = activeObjective;
         buffers.computeDangerMap(state);
         let goalTx = heroTx;
         let goalTy = heroTy;
 
         if (activeObjective === "collect") {
-          const heroBfs = computeFreeBfsDistances(stage, heroTx, heroTy);
+          const heroBfsDist = buffers.computeBfsDistancesInPlace(heroTx, heroTy);
           const item = findNearestEntity(
             state.entities,
             hx,
@@ -803,7 +1005,9 @@ export function runFreeBotSimulation(
               !e.collected &&
               e.behavior === "collectible" &&
               (targetEntityId === undefined || e.entityId === targetEntityId),
-            heroBfs
+            heroBfsDist,
+            w,
+            h
           );
           if (item) {
             goalTx = Math.floor((item.x + item.w / 2) / FREE_TILE_SIZE);
@@ -813,7 +1017,7 @@ export function runFreeBotSimulation(
           goalTx = stage.exit.x;
           goalTy = stage.exit.y;
         } else if (activeObjective === "defeat") {
-          const heroBfs = computeFreeBfsDistances(stage, heroTx, heroTy);
+          const heroBfsDist = buffers.computeBfsDistancesInPlace(heroTx, heroTy);
           const foe = findNearestEntity(
             state.entities,
             hx,
@@ -824,21 +1028,23 @@ export function runFreeBotSimulation(
               e.role === "enemy" &&
               e.behavior !== "collectible" &&
               (targetEntityId === undefined || e.entityId === targetEntityId),
-            heroBfs
+            heroBfsDist,
+            w,
+            h
           );
           if (foe) {
             goalTx = Math.floor((foe.x + foe.w / 2) / FREE_TILE_SIZE);
             goalTy = Math.floor((foe.y + foe.h / 2) / FREE_TILE_SIZE);
           }
         } else {
-          const safe = pickSafestKiteTile(state, bfs, buffers, heroTx, heroTy);
+          const safe = pickSafestKiteTile(state, buffers, heroTx, heroTy);
           goalTx = safe.x;
           goalTy = safe.y;
         }
 
-        path = buffers.findPath(stage, heroTx, heroTy, goalTx, goalTy);
+        path = buffers.findPath(heroTx, heroTy, goalTx, goalTy);
         pathCursor = 0;
-        replanCountdown = activeObjective === "survive" ? 10 : 8;
+        replanCountdown = activeObjective === "survive" ? 24 : 15;
       }
 
       // Advance waypoint cursor only when well-centered on waypoint tile (prevents catching 1-tile maze corners)

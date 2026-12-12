@@ -16,6 +16,7 @@ import {
   FREE_TRIGGER_WHENS,
   FREE_WIN_TYPES,
   FreeBlueprintSchema,
+  GameDefinitionSchema,
   HAZARD_STYLE_TYPES,
   HERO_ACCESSORY_TYPES,
   HERO_HAT_TYPES,
@@ -198,6 +199,22 @@ function stripUntrustedServerFields(raw: unknown, coverArt?: GenerateGameRequest
   const obj = raw as Record<string, unknown>;
   obj.mode = "free";
   delete obj.seed;
+  if (typeof obj.genre === "string") {
+    const trimmed = obj.genre.trim().slice(0, 32);
+    obj.genre = trimmed.length >= 2 ? trimmed : "Приключение";
+  }
+  if (typeof obj.themeId === "string") {
+    const trimmed = obj.themeId.trim().slice(0, 40);
+    obj.themeId = trimmed.length >= 2 ? trimmed : "custom";
+  }
+  if (typeof obj.controlsHint === "string") {
+    const trimmed = obj.controlsHint.trim().slice(0, 160);
+    if (trimmed.length < 3) {
+      delete obj.controlsHint;
+    } else {
+      obj.controlsHint = trimmed;
+    }
+  }
   if (Array.isArray(obj.stages)) {
     for (const st of obj.stages) {
       if (st && typeof st === "object" && !Array.isArray(st)) {
@@ -369,7 +386,7 @@ export async function generateFreeGameWithPipeline(
     const validation = validateFreeGame(built, bp);
     if (validation.ok) {
       const finalDef = rebuildWinningStages(built, bp, validation);
-      return {
+      const checked = GameDefinitionSchema.safeParse({
         ...finalDef,
         generationMeta: {
           status: attempt > 0 ? "repaired" : "llm",
@@ -377,7 +394,10 @@ export async function generateFreeGameWithPipeline(
           ...(lastLintCodes.length > 0 ? { lintCodes: lastLintCodes } : {}),
           validationMs: validation.totalDurationMs,
         },
-      };
+      });
+      if (checked.success) {
+        return checked.data;
+      }
     }
 
     // Check if timer conflict after BFS can be deterministically fixed immediately
@@ -390,7 +410,7 @@ export async function generateFreeGameWithPipeline(
         const reval = validateFreeGame(rebuilt, timerFixed.blueprint);
         if (reval.ok) {
           const finalDef = rebuildWinningStages(rebuilt, timerFixed.blueprint, reval);
-          return {
+          const checked = GameDefinitionSchema.safeParse({
             ...finalDef,
             generationMeta: {
               status: "autofixed",
@@ -399,7 +419,10 @@ export async function generateFreeGameWithPipeline(
               autofixApplied: true,
               validationMs: reval.totalDurationMs,
             },
-          };
+          });
+          if (checked.success) {
+            return checked.data;
+          }
         }
       }
     }
@@ -443,7 +466,7 @@ export async function generateFreeGameWithPipeline(
 
       if (validation.ok) {
         const finalDef = rebuildWinningStages(candidateDef, candidateBp, validation);
-        return {
+        const checked = GameDefinitionSchema.safeParse({
           ...finalDef,
           generationMeta: {
             status: "autofixed",
@@ -452,7 +475,10 @@ export async function generateFreeGameWithPipeline(
             autofixApplied: true,
             validationMs: validation.totalDurationMs,
           },
-        };
+        });
+        if (checked.success) {
+          return checked.data;
+        }
       }
     }
   }
@@ -468,7 +494,7 @@ export async function generateFreeGameWithPipeline(
     ? rebuildWinningStages(archBuilt, blueprint, archValidation)
     : archBuilt;
 
-  return {
+  return GameDefinitionSchema.parse({
     ...finalArchDef,
     generationMeta: {
       status: "archetype_fallback",
@@ -477,7 +503,7 @@ export async function generateFreeGameWithPipeline(
       archetypeId,
       validationMs: archValidation.totalDurationMs,
     },
-  };
+  });
 }
 
 const FreeReviseEnvelopeSchema = z.object({
@@ -647,6 +673,33 @@ export async function reviseFreeGameWithDiff(
       }
 
       const finalDef = rebuildWinningStages(built, candidateBp, validation);
+      const checkedDef = GameDefinitionSchema.safeParse({
+        ...finalDef,
+        generationMeta: {
+          ...snapshot.generationMeta,
+          status: lintIssues.length > 0 ? "autofixed" : "llm",
+          retries: attempt,
+          validationMs: validation.totalDurationMs,
+        },
+      });
+      if (!checkedDef.success) {
+        const errSummary = formatZodIssues(checkedDef.error.issues);
+        lastError = new LlmError(
+          "LLM_SCHEMA_VALIDATION",
+          `Обновлённая свободная игра не прошла проверку GameDefinition: ${errSummary}`,
+          true,
+          502
+        );
+        if (attempt < maxRetries) {
+          messages.push({
+            role: "user",
+            content: `Исправь ошибки схемы обновлённой игры (${errSummary}) и верни JSON.`,
+          });
+          continue;
+        }
+        throw lastError;
+      }
+
       const cleanSummary =
         (diff.hasStructuralChange ? diff.summary : undefined) ||
         (rawSummary ? stripEmojis(rawSummary).trim() : "") ||
@@ -654,15 +707,7 @@ export async function reviseFreeGameWithDiff(
         "Свободная игра обновлена";
 
       return {
-        definition: {
-          ...finalDef,
-          generationMeta: {
-            ...snapshot.generationMeta,
-            status: lintIssues.length > 0 ? "autofixed" : "llm",
-            retries: attempt,
-            validationMs: validation.totalDurationMs,
-          },
-        },
+        definition: checkedDef.data,
         changeSummary: cleanSummary.slice(0, 220),
       };
     } catch (err) {

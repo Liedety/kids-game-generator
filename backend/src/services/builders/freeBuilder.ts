@@ -2,6 +2,7 @@ import {
   computeFreeBfsDistances,
   ENEMY_SPRITES,
   FREE_MAP_DIMENSIONS,
+  FREE_MAX_INSTANCES,
   ITEM_SPRITES,
   normalizeCustomSpriteHalf,
   normalizeFreeCustomSpriteHalf,
@@ -553,9 +554,29 @@ export function buildFreeStageFromBlueprint(
   const instances: FreeEntityInstance[] = [];
   const diffScale = 0.88 + 0.12 * stageBp.difficulty;
 
-  for (let eIdx = 0; eIdx < bp.entities.length; eIdx += 1) {
-    const ent = bp.entities[eIdx];
-    const sprite = resolveEntitySprite(ent, spriteMap, eIdx);
+  // Prioritize entities referenced by win/triggers first, then chase (strictest distance), then rest
+  const referencedIds = new Set<string>();
+  if (stageBp.win.target) referencedIds.add(stageBp.win.target);
+  for (const trig of stageBp.triggers) {
+    if (trig.entityId) referencedIds.add(trig.entityId);
+  }
+  const orderedEntities = bp.entities
+    .map((ent, origIdx) => ({
+      ent,
+      origIdx,
+      priority: referencedIds.has(ent.id) ? 0 : ent.behavior === "chase" ? 1 : 2,
+    }))
+    .sort((a, b) => a.priority - b.priority || a.origIdx - b.origIdx);
+
+  for (let orderPos = 0; orderPos < orderedEntities.length; orderPos += 1) {
+    const { ent, origIdx } = orderedEntities[orderPos];
+    const remainingSlots = FREE_MAX_INSTANCES - instances.length;
+    if (remainingSlots <= 0) break;
+    const laterEntitiesCount = orderedEntities.length - 1 - orderPos;
+    const maxForThisEntity = Math.max(1, remainingSlots - laterEntitiesCount);
+    const wantCount = Math.min(ent.count, maxForThisEntity, remainingSlots);
+
+    const sprite = resolveEntitySprite(ent, spriteMap, origIdx);
     const cleanName = sanitizeRussianLabel(ent.name, "Объект", 24);
     const maxAllowedSpeed = ent.behavior === "chase" ? 0.78 : 0.85;
     const scaledSpeed =
@@ -563,38 +584,56 @@ export function buildFreeStageFromBlueprint(
       100;
     const hp = ent.hp ?? (ent.role === "enemy" ? 2 : 1);
 
-    let eligible: Array<{ x: number; y: number; dist: number }> = [];
+    const unusedReachable = reachableTiles.filter(
+      (t) => !usedTiles.has(`${t.x},${t.y}`)
+    );
+
+    let placedCoords: Array<{ x: number; y: number }> = [];
+    const spacing = ent.behavior === "collectible" ? 3 : 2;
+
     if (ent.behavior === "collectible") {
-      eligible = reachableTiles.filter((t) => t.dist >= 2 && !t.isBridge);
-      if (eligible.length < ent.count) {
-        eligible = reachableTiles.filter((t) => t.dist >= 1);
+      let eligible = unusedReachable.filter((t) => t.dist >= 2 && !t.isBridge);
+      if (eligible.length < wantCount) {
+        eligible = unusedReachable.filter((t) => t.dist >= 1);
       }
+      placedCoords = pickSpreadTiles(eligible, wantCount, spacing, usedTiles, rng);
     } else if (ent.behavior === "chase") {
       // Strictly >= 8 tiles away from spawn (both Manhattan and BFS)
-      eligible = reachableTiles.filter(
+      let eligible = unusedReachable.filter(
         (t) =>
           t.dist >= 8 &&
           Math.abs(t.x - spawn.x) + Math.abs(t.y - spawn.y) >= 8 &&
           !t.isBridge
       );
-      if (eligible.length < ent.count) {
-        eligible = reachableTiles.filter(
+      if (eligible.length < wantCount) {
+        eligible = unusedReachable.filter(
           (t) => Math.abs(t.x - spawn.x) + Math.abs(t.y - spawn.y) >= 8
         );
       }
-      if (eligible.length < ent.count) {
-        eligible = [...reachableTiles].sort((a, b) => b.dist - a.dist);
+      if (eligible.length >= wantCount) {
+        placedCoords = pickSpreadTiles(eligible, wantCount, spacing, usedTiles, rng);
+      } else {
+        // Pick from farthest unused tiles without shuffling chasers next to spawn
+        const farthestFirst = [...unusedReachable].sort((a, b) => b.dist - a.dist);
+        for (const cand of farthestFirst) {
+          if (placedCoords.length >= wantCount) break;
+          const key = `${cand.x},${cand.y}`;
+          if (usedTiles.has(key)) continue;
+          usedTiles.add(key);
+          placedCoords.push({ x: cand.x, y: cand.y });
+        }
       }
     } else {
       // Other enemies & timed_hazard: >= 5 tiles from spawn, avoid blocking narrow bridges
-      eligible = reachableTiles.filter((t) => t.dist >= 5 && !t.isBridge);
-      if (eligible.length < ent.count) {
-        eligible = reachableTiles.filter((t) => t.dist >= 4);
+      let eligible = unusedReachable.filter((t) => t.dist >= 5 && !t.isBridge);
+      if (eligible.length < wantCount) {
+        eligible = unusedReachable.filter((t) => t.dist >= 4);
       }
+      if (eligible.length < wantCount) {
+        eligible = unusedReachable.filter((t) => t.dist >= 2);
+      }
+      placedCoords = pickSpreadTiles(eligible, wantCount, spacing, usedTiles, rng);
     }
-
-    const spacing = ent.behavior === "collectible" ? 3 : 2;
-    const placedCoords = pickSpreadTiles(eligible, ent.count, spacing, usedTiles, rng);
 
     for (let i = 0; i < placedCoords.length; i += 1) {
       const pos = placedCoords[i];
@@ -636,7 +675,7 @@ export function buildFreeStageFromBlueprint(
 
 /**
  * Deterministically builds a complete GameDefinition (mode="free") from a FreeBlueprint.
- * Server always controls seed and stage seeds.
+ * Server always controls seed and stage seeds (never trusts LLM blueprint seeds).
  */
 export function buildFreeFromBlueprint(
   bp: FreeBlueprint,
@@ -647,9 +686,9 @@ export function buildFreeFromBlueprint(
   const { validSprites, spriteMap } = sanitizeCustomSprites(bp);
 
   const resolvedStageSeeds: [number, number, number] = [
-    stageSeeds?.[0] ?? bp.stages[0].seed ?? ((masterSeed + 101) % 999999 || 101),
-    stageSeeds?.[1] ?? bp.stages[1].seed ?? ((masterSeed + 202) % 999999 || 202),
-    stageSeeds?.[2] ?? bp.stages[2].seed ?? ((masterSeed + 303) % 999999 || 303),
+    stageSeeds?.[0] ?? ((masterSeed + 101) % 999999 || 101),
+    stageSeeds?.[1] ?? ((masterSeed + 202) % 999999 || 202),
+    stageSeeds?.[2] ?? ((masterSeed + 303) % 999999 || 303),
   ];
 
   const stages = [
@@ -659,8 +698,9 @@ export function buildFreeFromBlueprint(
   ];
 
   const validHeroCustom = normalizeCustomSpriteHalf(bp.hero.customSpriteHalf);
+  const { freeAction: heroFreeAction, ...heroBase } = bp.hero;
   const cleanHero: HeroDef = {
-    ...bp.hero,
+    ...heroBase,
     name: sanitizeRussianLabel(bp.hero.name, "Герой", 32),
   };
   if (validHeroCustom) {
@@ -669,7 +709,26 @@ export function buildFreeFromBlueprint(
     delete cleanHero.customSpriteHalf;
   }
 
-  const actionLabel = bp.hero.freeAction === "shoot" ? "огонь" : "импульс";
+  const actionLabel = heroFreeAction === "shoot" ? "огонь" : "импульс";
+  const cleanTitle =
+    stripEmojis(bp.title).trim().slice(0, 80) || "Свободное приключение";
+  const safeTitle = cleanTitle.length >= 2 ? cleanTitle : "Свободное приключение";
+  const cleanSummary =
+    stripEmojis(bp.summary).trim().slice(0, 220) ||
+    "Увлекательное приключение с видом сверху";
+  const safeSummary =
+    cleanSummary.length >= 4
+      ? cleanSummary
+      : "Увлекательное приключение с видом сверху";
+  const cleanGenre = stripEmojis(bp.genre).trim().slice(0, 32);
+  const safeGenre = cleanGenre.length >= 2 ? cleanGenre : "Приключение";
+  const cleanThemeId = bp.themeId.trim().slice(0, 40);
+  const safeThemeId = cleanThemeId.length >= 2 ? cleanThemeId : "custom";
+  const cleanControls = stripEmojis(bp.controlsHint).trim().slice(0, 160);
+  const safeControls =
+    cleanControls.length >= 3
+      ? cleanControls
+      : `Крестовина — движение, A — ${actionLabel}, B — рывок`;
   const cleanIntro = sanitizeRussianStoryLine(bp.introLine);
   const cleanVictory = sanitizeRussianStoryLine(bp.victoryLine);
 
@@ -681,7 +740,18 @@ export function buildFreeFromBlueprint(
 
   const normalizedBlueprint: FreeBlueprint = {
     ...bp,
+    title: safeTitle,
+    summary: safeSummary,
+    ...(cleanIntro ? { introLine: cleanIntro } : { introLine: undefined }),
+    ...(cleanVictory ? { victoryLine: cleanVictory } : { victoryLine: undefined }),
+    genre: safeGenre,
+    themeId: safeThemeId,
+    controlsHint: safeControls,
     seed: masterSeed,
+    hero: {
+      ...cleanHero,
+      freeAction: heroFreeAction,
+    },
     customSprites: validSprites,
     entities: normalizedEntities,
     stages: bp.stages.map((s, idx) => ({
@@ -694,22 +764,20 @@ export function buildFreeFromBlueprint(
   return {
     mode: "free",
     subgenre: "classic",
-    title: stripEmojis(bp.title).trim() || "Свободное приключение",
-    summary: stripEmojis(bp.summary).trim() || "Увлекательное приключение с видом сверху",
+    title: safeTitle,
+    summary: safeSummary,
     ...(cleanIntro ? { introLine: cleanIntro } : {}),
     ...(cleanVictory ? { victoryLine: cleanVictory } : {}),
-    genre: stripEmojis(bp.genre).trim() || "Приключение",
-    themeId: bp.themeId.trim() || "custom",
+    genre: safeGenre,
+    themeId: safeThemeId,
     accentColor: bp.accentColor,
     coverArt: bp.coverArt ?? null,
-    controlsHint:
-      stripEmojis(bp.controlsHint).trim() ||
-      `Крестовина — движение, A — ${actionLabel}, B — рывок`,
+    controlsHint: safeControls,
     difficulty: bp.difficulty,
     palette: bp.palette,
     hero: cleanHero,
     free: {
-      heroAction: bp.hero.freeAction,
+      heroAction: heroFreeAction,
       customSprites: validSprites,
       stages,
     },

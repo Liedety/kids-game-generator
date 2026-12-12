@@ -8,6 +8,7 @@ import {
   type ReviseGameRequest,
 } from "@kids-game/shared";
 import { z } from "zod";
+import { AppError } from "../errors.js";
 import { classifyGameModeWithLlm, generateGame } from "./gameGenerator.js";
 import {
   applySharedRevisionFields,
@@ -168,6 +169,13 @@ export async function reviseGame(
   }
 
   if (snapshot.mode === "free") {
+    if (!freeModeEnabled) {
+      throw new AppError({
+        statusCode: 403,
+        code: "FREE_MODE_DISABLED",
+        message: "Свободный режим сейчас отключён.",
+      });
+    }
     return reviseFreeGameWithDiff(snapshot, input, llmClient, {
       maxRetries,
       simulateError: options?.simulateError,

@@ -897,5 +897,135 @@ describe("Phase 2: Free mode schemas, linter, core, diff, BFS, and headless bot"
       expect(bfs.ok).toBe(false);
       expect(bfs.reasons.length).toBeGreaterThan(0);
     });
+
+    it("handles trigger entityId disambiguation, fixed enemies_flee duration + patrol flee, diagonal dash speed, non-accelerating timer penalty, safe item contact, 90s float boundary, and safe 6-entity autofix", () => {
+      const openTiles = [
+        "##########",
+        "#S.......#",
+        "#........#",
+        "#........#",
+        "#........#",
+        "#........#",
+        "#........#",
+        "##########",
+      ];
+
+      // 1. collected_all -> spawn with enemy entityId actually fires
+      const spawnStage = makeStage({
+        tiles: openTiles,
+        spawn: { x: 1, y: 1 },
+        instances: [
+          { id: "gem_0", entityId: "gem", name: "Звезда", x: 1, y: 1, role: "item", behavior: "collectible", sprite: "star", speed: 0.2, hp: 1 },
+          { id: "foe_0", entityId: "foe", name: "Слизень", x: 7, y: 5, role: "enemy", behavior: "patrol", sprite: "slime", speed: 0.4, hp: 2 },
+        ],
+        win: { type: "survive_seconds", seconds: 10 },
+        lose: [{ type: "hp_zero" }],
+        triggers: [{ when: "collected_all", then: "spawn", entityId: "foe" }],
+      });
+      const spawnState = createFreeStageState(spawnStage, 10, { passiveThreats: true });
+      const spawnEv = stepFreeStage(spawnState, { dx: 0, dy: 0, actionA: false, actionB: false });
+      expect(spawnEv.triggersFired).toEqual([0]);
+      expect(spawnState.entities.length).toBe(3);
+
+      // 2. collected_n -> enemies_flee uses fixed 8s duration (not value=1) and makes patrol enemies flee
+      const fleeStage = makeStage({
+        tiles: openTiles,
+        spawn: { x: 1, y: 1 },
+        instances: [
+          { id: "gem_0", entityId: "gem", name: "Звезда", x: 1, y: 1, role: "item", behavior: "collectible", sprite: "star", speed: 0.2, hp: 1 },
+          { id: "foe_0", entityId: "foe", name: "Слизень", x: 3, y: 1, role: "enemy", behavior: "patrol", sprite: "slime", speed: 0.5, hp: 2 },
+        ],
+        win: { type: "survive_seconds", seconds: 10 },
+        lose: [{ type: "hp_zero" }],
+        triggers: [{ when: "collected_n", then: "enemies_flee", entityId: "gem", value: 1 }],
+      });
+      const fleeState = createFreeStageState(fleeStage, 11);
+      stepFreeStage(fleeState, { dx: 0, dy: 0, actionA: false, actionB: false });
+      expect(fleeState.enemiesFleeTimer).toBe(8);
+      const foeStartX = fleeState.entities[1].x;
+      for (let i = 0; i < 15; i += 1) {
+        stepFreeStage(fleeState, { dx: 0, dy: 0, actionA: false, actionB: false });
+      }
+      expect(fleeState.entities[1].x).toBeGreaterThan(foeStartX);
+
+      // 3. timer_out-only hit applies timePenaltySec without speeding up survive_seconds elapsed
+      const timerStage = makeStage({
+        tiles: openTiles,
+        spawn: { x: 1, y: 1 },
+        instances: [
+          { id: "foe_0", entityId: "foe", name: "Слизень", x: 1, y: 1, role: "enemy", behavior: "patrol", sprite: "slime", speed: 0.4, hp: 2 },
+        ],
+        win: { type: "survive_seconds", seconds: 10 },
+        lose: [{ type: "timer_out", seconds: 60 }],
+      });
+      const timerState = createFreeStageState(timerStage, 12);
+      const timerEv = stepFreeStage(timerState, { dx: 0, dy: 0, actionA: false, actionB: false });
+      expect(timerEv.heroDamaged).toBe(true);
+      expect(timerState.elapsed).toBeLessThan(0.1);
+      expect(timerState.timePenaltySec).toBe(2);
+
+      // 4. role="item" with non-collectible behavior does not hurt hero
+      const itemStage = makeStage({
+        tiles: openTiles,
+        spawn: { x: 1, y: 1 },
+        instances: [
+          { id: "shy_0", entityId: "shy", name: "Зайка", x: 1, y: 1, role: "item", behavior: "flee", sprite: "gem", speed: 0.3, hp: 1 },
+        ],
+        win: { type: "survive_seconds", seconds: 10 },
+        lose: [{ type: "hp_zero" }],
+      });
+      const itemState = createFreeStageState(itemStage, 13);
+      const itemEv = stepFreeStage(itemState, { dx: 0, dy: 0, actionA: false, actionB: false });
+      expect(itemEv.heroDamaged).toBe(false);
+      expect(itemState.hero.hp).toBe(3);
+
+      // 5. Diagonal dash uses exact unit length (1.0), not 1/sqrt(2)
+      const dashStage = makeStage({
+        tiles: openTiles,
+        spawn: { x: 1, y: 1 },
+        win: { type: "survive_seconds", seconds: 10 },
+        lose: [{ type: "hp_zero" }],
+      });
+      const dashState = createFreeStageState(dashStage, 14, { passiveThreats: true });
+      stepFreeStage(dashState, { dx: 1, dy: 1, actionA: false, actionB: true });
+      expect(Math.hypot(dashState.hero.dashDirX, dashState.hero.dashDirY)).toBeCloseTo(1, 5);
+
+      // 6. Exact survive_seconds=90 wins within maxGameSeconds=90 (no IEEE-754 drift timeout)
+      const s90Stage = makeStage({
+        tiles: openTiles,
+        spawn: { x: 1, y: 1 },
+        win: { type: "survive_seconds", seconds: 90 },
+        lose: [{ type: "hp_zero" }],
+      });
+      const s90Res = runFreeBotSimulation(s90Stage, 15, {
+        maxGameSeconds: 90,
+        cpuBudgetMs: 150,
+        passiveThreats: true,
+      });
+      expect(s90Res.status).toBe("won");
+
+      // 7. autofix with 6 entities never clobbers another stage's win.target, and enforces WIN_NEEDS_SHOOT on defeated_n->open_exit
+      const bp6 = makeValidBlueprint();
+      bp6.entities = [
+        { id: "e1", name: "Враг1", role: "enemy", behavior: "patrol", sprite: "slime", speed: 0.4, count: 2, hp: 2 },
+        { id: "e2", name: "Враг2", role: "enemy", behavior: "patrol", sprite: "ghost", speed: 0.4, count: 2, hp: 2 },
+        { id: "e3", name: "Враг3", role: "enemy", behavior: "patrol", sprite: "bat", speed: 0.4, count: 2, hp: 2 },
+        { id: "e4", name: "Враг4", role: "enemy", behavior: "patrol", sprite: "crab", speed: 0.4, count: 2, hp: 2 },
+        { id: "e5", name: "Враг5", role: "enemy", behavior: "patrol", sprite: "bee", speed: 0.4, count: 2, hp: 2 },
+        { id: "e6", name: "Босс", role: "enemy", behavior: "patrol", sprite: "dragon", speed: 0.4, count: 2, hp: 2 },
+      ];
+      bp6.hero.freeAction = "pulse";
+      bp6.stages[0].win = { type: "defeat_n", target: "e6", n: 2 };
+      bp6.stages[1].win = { type: "collect_n", target: "e1", n: 2 };
+      bp6.stages[1].triggers = [];
+      bp6.stages[2].win = { type: "reach_exit" };
+      bp6.stages[2].triggers = [{ when: "defeated_n", then: "open_exit", entityId: "e6", value: 4 }];
+      const fixed6 = autofixFreeBlueprint(bp6);
+      expect(fixed6.remainingIssues).toEqual([]);
+      expect(FreeBlueprintSchema.safeParse(fixed6.blueprint).success).toBe(true);
+      expect(fixed6.blueprint.entities.some((e) => e.id === "e6")).toBe(true);
+      expect(fixed6.blueprint.hero.freeAction).toBe("shoot");
+      expect(fixed6.blueprint.stages[2].triggers[0].value).toBe(2);
+    });
   });
 });

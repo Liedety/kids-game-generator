@@ -69,14 +69,16 @@ export function validateFreeStage(
     };
   }
 
-  const timerLose = stage.lose.find((l) => l.type === "timer_out");
-  if (
-    timerLose?.seconds !== undefined &&
-    timerLose.seconds < Math.ceil(baseBfs.estimatedMinSeconds * 1.5)
-  ) {
-    reasons.push(
-      `TIMER_CONFLICT: timer_out=${timerLose.seconds}s < BFS*1.5 (${Math.ceil(baseBfs.estimatedMinSeconds * 1.5)}s)`
-    );
+  const minTimerSec = Math.ceil(baseBfs.estimatedMinSeconds * 1.5);
+  for (const loseRule of stage.lose) {
+    if (loseRule.type !== "timer_out") continue;
+    const sec = loseRule.seconds ?? 0;
+    if (sec < minTimerSec) {
+      reasons.push(
+        `TIMER_CONFLICT: timer_out=${sec}s < BFS*1.5 (${minTimerSec}s)`
+      );
+      break;
+    }
   }
 
   const testSeeds = [

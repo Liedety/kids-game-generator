@@ -52,6 +52,7 @@ export const FREE_MAP_DIMENSIONS: Record<
 
 export const FREE_MAX_GRID_WIDTH = 48;
 export const FREE_MAX_GRID_HEIGHT = 32;
+export const FREE_MAX_INSTANCES = 60;
 
 export const FREE_WIN_TYPES = [
   "collect_n",
@@ -204,14 +205,14 @@ export const FreeBlueprintBaseSchema = z.object({
   summary: z.string().trim().min(4).max(220),
   introLine: z.string().trim().min(4).max(110).optional(),
   victoryLine: z.string().trim().min(4).max(110).optional(),
-  genre: z.string().trim().min(2).max(60).default("Приключение"),
-  themeId: z.string().trim().min(1).max(40).default("custom"),
+  genre: z.string().trim().min(2).max(32).default("Приключение"),
+  themeId: z.string().trim().min(2).max(40).default("custom"),
   accentColor: HexColorSchema.default("#E5B24C"),
   coverArt: CoverArtIdSchema.nullable().optional(),
   controlsHint: z
     .string()
     .trim()
-    .min(2)
+    .min(3)
     .max(160)
     .default("Крестовина — движение, A — действие, B — рывок"),
   difficulty: DifficultySchema.default("normal"),
@@ -344,7 +345,7 @@ export const FreeStageDefSchema = z
     tiles: z.array(z.string().min(8).max(FREE_MAX_GRID_WIDTH)).min(8).max(FREE_MAX_GRID_HEIGHT),
     spawn: FreeTileCoordSchema,
     exit: FreeExitDefSchema.optional(),
-    instances: z.array(FreeEntityInstanceSchema).max(60),
+    instances: z.array(FreeEntityInstanceSchema).max(FREE_MAX_INSTANCES),
     win: FreeWinRuleSchema,
     lose: z.array(FreeLoseRuleSchema).min(1).max(2),
     triggers: z.array(FreeTriggerSchema).max(3).default([]),

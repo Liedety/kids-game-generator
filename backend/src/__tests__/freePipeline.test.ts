@@ -596,4 +596,114 @@ describe("Phase 3: Free mode backend pipeline (builder, validator, archetypes, g
       "MODERATION_REJECTED"
     );
   });
+
+  it("handles L-map survive 60s/90s within 150ms budget, M/L maze defeat_n passive runs, 60-instance cap, server-only stage seeds, and 403 FREE_MODE_DISABLED on revise", async () => {
+    // 1. L-map (28x20) high-density survive_seconds=60 and 90 stay well within 150ms CPU budget
+    for (const seconds of [60, 90] as const) {
+      const lBp = makeSampleFreeBlueprint();
+      lBp.stages[0].layout = "maze";
+      lBp.stages[0].layoutParams = { size: "L", density: "high" };
+      lBp.stages[0].win = { type: "survive_seconds", seconds };
+      lBp.stages[0].lose = [{ type: "hp_zero" }];
+      lBp.stages[0].triggers = [];
+      const lBuilt = buildFreeFromBlueprint(lBp, 42424);
+      const lRep = validateFreeGame(lBuilt, lBp);
+      expect(lRep.stages[0].budgetExceeded, `L-map survive ${seconds}s hit budget`).toBe(false);
+      expect(lRep.stages[0].ok, `L-map survive ${seconds}s failed: ${lRep.stages[0].reasons.join("; ")}`).toBe(true);
+      expect(lRep.stages[0].durationMs).toBeLessThanOrEqual(150);
+    }
+
+    // 2. M-map maze defeat_n against turret and chase passes both normal and passive simulations (no corner oscillation)
+    for (const behavior of ["turret", "chase"] as const) {
+      const mBp = structuredClone(FREE_ARCHETYPES[2].blueprint);
+      mBp.entities[1].behavior = behavior;
+      mBp.entities[1].count = 4;
+      mBp.entities[1].speed = behavior === "chase" ? 0.55 : 0.45;
+      mBp.stages[0].layout = "maze";
+      mBp.stages[0].layoutParams = { size: "M", density: "mid" };
+      mBp.stages[0].win = { type: "defeat_n", target: "rogue_drone", n: 4 };
+      const mBuilt = buildFreeFromBlueprint(mBp, 12345);
+      const mRep = validateFreeGame(mBuilt, mBp);
+      expect(mRep.stages[0].ok, `M maze ${behavior}: ${mRep.stages[0].reasons.join("; ")}`).toBe(true);
+      expect(mRep.stages[0].passiveAllWon).toBe(true);
+    }
+
+    // 3. Server never trusts bp.stages[].seed, caps instances <= 60, and guarantees GameDefinitionSchema validity
+    const crowdedBp = makeSampleFreeBlueprint();
+    crowdedBp.stages[0].seed = 777777;
+    crowdedBp.stages[0].layoutParams = { size: "L", density: "low" };
+    crowdedBp.entities = [
+      { id: "e1", name: "Враг1", role: "enemy", behavior: "patrol", sprite: "slime", speed: 0.4, count: 12, hp: 2 },
+      { id: "e2", name: "Враг2", role: "enemy", behavior: "patrol", sprite: "ghost", speed: 0.4, count: 12, hp: 2 },
+      { id: "e3", name: "Враг3", role: "enemy", behavior: "patrol", sprite: "bat", speed: 0.4, count: 12, hp: 2 },
+      { id: "e4", name: "Враг4", role: "enemy", behavior: "patrol", sprite: "crab", speed: 0.4, count: 12, hp: 2 },
+      { id: "star_gem", name: "Звезда", role: "item", behavior: "collectible", sprite: "star", speed: 0.2, count: 12 },
+      { id: "e6", name: "Тень", role: "enemy", behavior: "chase", sprite: "dragon", speed: 0.5, count: 12, hp: 2 },
+    ];
+    const builtCrowded = buildFreeFromBlueprint(crowdedBp, 12345);
+    expect(builtCrowded.free!.stages[0].seed).not.toBe(777777);
+    expect(builtCrowded.free!.stages[0].instances.length).toBeLessThanOrEqual(60);
+    expect("freeAction" in builtCrowded.hero).toBe(false);
+    expect(GameDefinitionSchema.safeParse(builtCrowded).success).toBe(true);
+
+    // 4. Archetype theming with 1-char themeId still yields valid GameDefinition
+    const edgeArch = selectAndThemeFreeArchetype({ themeId: "a", freeIdea: "Лабиринт" });
+    expect(GameDefinitionSchema.safeParse(buildFreeFromBlueprint(edgeArch.blueprint, 1001)).success).toBe(true);
+
+    // 5. Direct reviseGame + HTTP POST /api/games/:id/revise block saved free games when FREE_MODE_ENABLED=false
+    const dummyClient = new LlmClient({
+      baseUrl: "http://localhost:11434/v1",
+      fetchImpl: vi.fn(async () => makeOpenAiResponse("{}")) as typeof fetch,
+    });
+    await expect(
+      reviseGame(builtCrowded, { instruction: "Добавь врага" }, dummyClient, { freeModeEnabled: false })
+    ).rejects.toMatchObject({ statusCode: 403, code: "FREE_MODE_DISABLED" });
+
+    const app = await buildApp({
+      config: {
+        databasePath: ":memory:",
+        freeModeEnabled: false,
+      },
+      llmFetch: vi.fn(async () => makeOpenAiResponse("{}")) as typeof fetch,
+    });
+    appsToClose.push(app);
+
+    const reg = await app.inject({
+      method: "POST",
+      url: "/api/auth/register-nickname",
+      payload: { nickname: "ФлагРев01" },
+    });
+    const session = AuthSessionResponseSchema.parse(reg.json());
+    const savedFreeDef = buildFreeFromBlueprint(makeSampleFreeBlueprint(), 22222);
+    const nowIso = new Date().toISOString();
+    app.ctx.db
+      .prepare(
+        `INSERT INTO games (
+          id, author_id, status, version, theme_id, mode,
+          title, summary, definition_json, last_change_summary,
+          plays_count, likes_count, created_at, updated_at, published_at
+        ) VALUES (?, ?, 'draft', 1, ?, 'free', ?, ?, ?, NULL, 0, 0, ?, ?, NULL)`
+      )
+      .run(
+        "saved-free-game-1",
+        session.user.id,
+        savedFreeDef.themeId,
+        savedFreeDef.title,
+        savedFreeDef.summary,
+        JSON.stringify(savedFreeDef),
+        nowIso,
+        nowIso
+      );
+
+    const revBlocked = await app.inject({
+      method: "POST",
+      url: "/api/games/saved-free-game-1/revise",
+      headers: { Authorization: `Bearer ${session.token}` },
+      payload: { instruction: "Добавь ещё звёзд" },
+    });
+    expect(revBlocked.statusCode).toBe(403);
+    expect((revBlocked.json() as { error: { code: string } }).error.code).toBe(
+      "FREE_MODE_DISABLED"
+    );
+  });
 });

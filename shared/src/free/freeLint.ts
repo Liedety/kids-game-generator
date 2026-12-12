@@ -107,14 +107,79 @@ export function lintFreeBlueprint(
     const stage = bp.stages[sIdx];
     const win = stage.win;
 
-    if (win.type === "defeat_n" && bp.hero.freeAction !== "shoot" && !needsShootFlagged) {
+    const openExitDefeatTrig =
+      win.type === "reach_exit"
+        ? stage.triggers.find(
+            (t) => t.then === "open_exit" && t.when === "defeated_n"
+          )
+        : undefined;
+
+    if (
+      (win.type === "defeat_n" || Boolean(openExitDefeatTrig)) &&
+      bp.hero.freeAction !== "shoot" &&
+      !needsShootFlagged
+    ) {
       needsShootFlagged = true;
       issues.push({
         code: "WIN_NEEDS_SHOOT",
         stageIndex: sIdx,
-        message: `Этап ${sIdx + 1} требует победу defeat_n, но hero.freeAction="${bp.hero.freeAction}" вместо "shoot".`,
+        message: `Этап ${sIdx + 1} требует победу над врагами, но hero.freeAction="${bp.hero.freeAction}" вместо "shoot".`,
         canAutofix: true,
       });
+    }
+
+    if (win.type === "reach_exit") {
+      for (const trig of stage.triggers) {
+        if (trig.then !== "open_exit") continue;
+        if (trig.when === "collected_all" || trig.when === "collected_n") {
+          const matching = bp.entities.filter(
+            (e) =>
+              e.behavior === "collectible" &&
+              (trig.entityId === undefined || e.id === trig.entityId)
+          );
+          const totalItems = matching.reduce((sum, e) => sum + e.count, 0);
+          if (totalItems === 0) {
+            issues.push({
+              code: "MISSING_TARGET_ENTITY",
+              stageIndex: sIdx,
+              message: `Этап ${sIdx + 1}: триггер open_exit (${trig.when}) требует предмет с behavior="collectible".`,
+              canAutofix: true,
+            });
+          } else if (trig.when === "collected_n" && (trig.value ?? 1) > totalItems) {
+            issues.push({
+              code: "COLLECT_NOT_ENOUGH",
+              stageIndex: sIdx,
+              entityId: trig.entityId,
+              message: `Этап ${sIdx + 1}: триггер open_exit требует собрать ${trig.value}, но предметов только ${totalItems}.`,
+              canAutofix: true,
+            });
+          }
+        } else if (trig.when === "defeated_n") {
+          const matching = bp.entities.filter(
+            (e) =>
+              e.role === "enemy" &&
+              e.behavior !== "collectible" &&
+              (trig.entityId === undefined || e.id === trig.entityId)
+          );
+          const totalFoes = matching.reduce((sum, e) => sum + e.count, 0);
+          if (totalFoes === 0) {
+            issues.push({
+              code: "MISSING_TARGET_ENTITY",
+              stageIndex: sIdx,
+              message: `Этап ${sIdx + 1}: триггер open_exit (defeated_n) требует врага (role="enemy").`,
+              canAutofix: true,
+            });
+          } else if ((trig.value ?? 1) > totalFoes) {
+            issues.push({
+              code: "DEFEAT_NOT_ENOUGH",
+              stageIndex: sIdx,
+              entityId: trig.entityId,
+              message: `Этап ${sIdx + 1}: триггер open_exit требует победить ${trig.value}, но врагов только ${totalFoes}.`,
+              canAutofix: true,
+            });
+          }
+        }
+      }
     }
 
     if (win.type === "collect_n") {
@@ -176,16 +241,17 @@ export function lintFreeBlueprint(
       });
     }
 
-    const timerLose = stage.lose.find((l) => l.type === "timer_out");
-    if (timerLose) {
+    for (const loseRule of stage.lose) {
+      if (loseRule.type !== "timer_out") continue;
       const reqSec = requiredTimerSeconds(stage, options?.stageMinTimesSec?.[sIdx]);
-      if ((timerLose.seconds ?? 0) < reqSec) {
+      if ((loseRule.seconds ?? 0) < reqSec) {
         issues.push({
           code: "TIMER_CONFLICT",
           stageIndex: sIdx,
-          message: `Этап ${sIdx + 1}: timer_out (${timerLose.seconds ?? 0} с) меньше минимального запаса ${reqSec} с.`,
+          message: `Этап ${sIdx + 1}: timer_out (${loseRule.seconds ?? 0} с) меньше минимального запаса ${reqSec} с.`,
           canAutofix: true,
         });
+        break;
       }
     }
 
@@ -225,6 +291,33 @@ function makeUniqueEntityId(
     if (!taken.has(cand)) return cand;
   }
   return `ent_${existing.length + 1}`;
+}
+
+function insertEntityWithoutClobberingTargets(
+  bp: FreeBlueprint,
+  newEnt: FreeEntityBlueprint
+): void {
+  if (bp.entities.length < 6) {
+    bp.entities.push(newEnt);
+    return;
+  }
+  const protectedIds = new Set<string>();
+  for (const s of bp.stages) {
+    if (s.win.target) protectedIds.add(s.win.target);
+    for (const t of s.triggers) {
+      if (t.then === "open_exit" && t.entityId) {
+        protectedIds.add(t.entityId);
+      }
+    }
+  }
+  let replaceIdx = -1;
+  for (let i = bp.entities.length - 1; i >= 0; i -= 1) {
+    if (!protectedIds.has(bp.entities[i].id)) {
+      replaceIdx = i;
+      break;
+    }
+  }
+  bp.entities[replaceIdx >= 0 ? replaceIdx : bp.entities.length - 1] = newEnt;
 }
 
 export function autofixFreeBlueprint(
@@ -287,11 +380,7 @@ export function autofixFreeBlueprint(
             speed: 0.2,
             count: Math.max(3, Math.min(6, win.n ?? 4)),
           };
-          if (fixed.entities.length >= 6) {
-            fixed.entities[fixed.entities.length - 1] = newItem;
-          } else {
-            fixed.entities.push(newItem);
-          }
+          insertEntityWithoutClobberingTargets(fixed, newItem);
           target = newItem;
         }
         win.target = target.id;
@@ -325,11 +414,7 @@ export function autofixFreeBlueprint(
             count: Math.max(3, Math.min(5, win.n ?? 3)),
             hp: 2,
           };
-          if (fixed.entities.length >= 6) {
-            fixed.entities[fixed.entities.length - 1] = newEnemy;
-          } else {
-            fixed.entities.push(newEnemy);
-          }
+          insertEntityWithoutClobberingTargets(fixed, newEnemy);
           target = newEnemy;
         }
         win.target = target.id;
@@ -352,6 +437,73 @@ export function autofixFreeBlueprint(
       stage.triggers = stage.triggers.filter((t) => t.then !== "open_exit");
       if (stage.triggers.length !== before) {
         applied.add("TRIGGER_DEAD");
+      }
+    } else {
+      for (const trig of stage.triggers) {
+        if (trig.then !== "open_exit") continue;
+        if (trig.when === "collected_all" || trig.when === "collected_n") {
+          let matching = fixed.entities.filter(
+            (e) =>
+              e.behavior === "collectible" &&
+              (trig.entityId === undefined || e.id === trig.entityId)
+          );
+          if (matching.length === 0) {
+            let fallbackItem = fixed.entities.find((e) => e.behavior === "collectible");
+            if (!fallbackItem) {
+              fallbackItem = {
+                id: makeUniqueEntityId("star_item", fixed.entities),
+                name: "Звезда",
+                role: "item",
+                behavior: "collectible",
+                sprite: "star",
+                speed: 0.2,
+                count: Math.max(3, Math.min(6, trig.value ?? 4)),
+              };
+              insertEntityWithoutClobberingTargets(fixed, fallbackItem);
+            }
+            trig.entityId = fallbackItem.id;
+            matching = [fallbackItem];
+            applied.add("MISSING_TARGET_ENTITY");
+          }
+          const totalItems = matching.reduce((sum, e) => sum + e.count, 0);
+          if (trig.when === "collected_n" && (trig.value ?? 1) > totalItems) {
+            trig.value = Math.max(1, totalItems);
+            applied.add("COLLECT_NOT_ENOUGH");
+          }
+        } else if (trig.when === "defeated_n") {
+          let matching = fixed.entities.filter(
+            (e) =>
+              e.role === "enemy" &&
+              e.behavior !== "collectible" &&
+              (trig.entityId === undefined || e.id === trig.entityId)
+          );
+          if (matching.length === 0) {
+            let fallbackEnemy = fixed.entities.find(
+              (e) => e.role === "enemy" && e.behavior !== "collectible"
+            );
+            if (!fallbackEnemy) {
+              fallbackEnemy = {
+                id: makeUniqueEntityId("slime_foe", fixed.entities),
+                name: "Слизень",
+                role: "enemy",
+                behavior: "patrol",
+                sprite: "slime",
+                speed: 0.45,
+                count: Math.max(2, Math.min(5, trig.value ?? 2)),
+                hp: 2,
+              };
+              insertEntityWithoutClobberingTargets(fixed, fallbackEnemy);
+            }
+            trig.entityId = fallbackEnemy.id;
+            matching = [fallbackEnemy];
+            applied.add("MISSING_TARGET_ENTITY");
+          }
+          const totalFoes = matching.reduce((sum, e) => sum + e.count, 0);
+          if ((trig.value ?? 1) > totalFoes) {
+            trig.value = Math.max(1, totalFoes);
+            applied.add("DEFEAT_NOT_ENOUGH");
+          }
+        }
       }
     }
   }
@@ -388,22 +540,25 @@ export function autofixFreeBlueprint(
   }
 
   // 5. WIN_NEEDS_SHOOT (check after SAME_WIN_ALL in case win changed)
-  if (
-    fixed.stages.some((s) => s.win.type === "defeat_n") &&
-    fixed.hero.freeAction !== "shoot"
-  ) {
+  const needsShoot = fixed.stages.some(
+    (s) =>
+      s.win.type === "defeat_n" ||
+      (s.win.type === "reach_exit" &&
+        s.triggers.some((t) => t.then === "open_exit" && t.when === "defeated_n"))
+  );
+  if (needsShoot && fixed.hero.freeAction !== "shoot") {
     fixed.hero.freeAction = "shoot";
     applied.add("WIN_NEEDS_SHOOT");
   }
 
-  // 6. TIMER_CONFLICT (check after win seconds/types finalized)
+  // 6. TIMER_CONFLICT (check ALL timer_out rules after win seconds/types finalized)
   for (let sIdx = 0; sIdx < fixed.stages.length; sIdx += 1) {
     const stage = fixed.stages[sIdx];
-    const timerLose = stage.lose.find((l) => l.type === "timer_out");
-    if (timerLose) {
-      const reqSec = requiredTimerSeconds(stage, options?.stageMinTimesSec?.[sIdx]);
-      if ((timerLose.seconds ?? 0) < reqSec) {
-        timerLose.seconds = Math.min(300, reqSec);
+    const reqSec = requiredTimerSeconds(stage, options?.stageMinTimesSec?.[sIdx]);
+    for (const loseRule of stage.lose) {
+      if (loseRule.type !== "timer_out") continue;
+      if ((loseRule.seconds ?? 0) < reqSec) {
+        loseRule.seconds = Math.min(300, reqSec);
         applied.add("TIMER_CONFLICT");
       }
     }
