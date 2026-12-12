@@ -1028,5 +1028,59 @@ describe("Modular 2D Pixel-Art Platformer Engine", () => {
     expect(restoreCount).toBe(1);
     expect(textCalls.some((t) => t.includes("ПОБЕДА"))).toBe(true);
     expect(textCalls.some((t) => t.includes("ОЧКИ: 640"))).toBe(true);
+    expect(textCalls.some((t) => t.includes("дракон") || t.includes("Дракон"))).toBe(true);
+  });
+
+  it("shows pre-level story intro card when enabled, pauses gameplay, dismisses on input, and keeps exact ctx.save count", () => {
+    const game = structuredClone(SAMPLE_GAMES[0]);
+    const st = createPlatformerState(game, 0, { showIntroCard: true });
+    expect(st.introCardActive).toBe(true);
+    const startX = st.px;
+    const startElapsed = st.elapsed;
+
+    // Idle step keeps card active and gameplay paused
+    stepPlatformer(st, game, IDLE_INPUT, 0.05);
+    expect(st.introCardActive).toBe(true);
+    expect(st.introCardElapsed).toBeCloseTo(0.05, 5);
+    expect(st.px).toBe(startX);
+    expect(st.elapsed).toBe(startElapsed);
+
+    // Render intro card frame and assert save/restore discipline
+    let saveCount = 0;
+    let restoreCount = 0;
+    const textCalls: string[] = [];
+    const mockCtx = {
+      canvas: { width: 640, height: 480 },
+      fillStyle: "",
+      strokeStyle: "",
+      lineWidth: 1,
+      font: "",
+      textAlign: "left",
+      textBaseline: "alphabetic",
+      save() {
+        saveCount += 1;
+      },
+      restore() {
+        restoreCount += 1;
+      },
+      scale() {},
+      translate() {},
+      fillRect() {},
+      strokeRect() {},
+      fillText(t: string) {
+        textCalls.push(t);
+      },
+    } as unknown as CanvasRenderingContext2D;
+
+    renderPlatformerFrame(mockCtx, st, game, 1200);
+    expect(saveCount).toBe(1);
+    expect(restoreCount).toBe(1);
+    expect(textCalls.some((t) => t.includes("СТАРТ"))).toBe(true);
+    expect(textCalls.some((t) => t.includes("Дракон") || t.includes("ключи"))).toBe(true);
+
+    // Dismiss on jumpPressed
+    stepPlatformer(st, game, { ...IDLE_INPUT, jumpPressed: true }, 0.016);
+    expect(st.introCardActive).toBe(false);
+    expect(st.elapsed).toBeGreaterThan(startElapsed);
   });
 });

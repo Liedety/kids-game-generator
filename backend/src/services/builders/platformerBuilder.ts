@@ -1197,6 +1197,8 @@ export function buildPlatformerFromBlueprint(
     subgenre: blueprint.subgenre,
     title: blueprint.title,
     summary: blueprint.summary,
+    ...(blueprint.introLine ? { introLine: blueprint.introLine } : {}),
+    ...(blueprint.victoryLine ? { victoryLine: blueprint.victoryLine } : {}),
     genre: blueprint.genre,
     themeId: blueprint.themeId,
     accentColor: blueprint.accentColor,

@@ -44,6 +44,8 @@ describe("@kids-game/shared schemas & fixtures", () => {
       subgenres.add(parsed.subgenre);
       if (parsed.coverArt) coverArts.add(parsed.coverArt);
       expect(parsed.level.platforms.length).toBeGreaterThanOrEqual(5);
+      expect(parsed.introLine).toBeTruthy();
+      expect(parsed.victoryLine).toBeTruthy();
       expect(EMOJI_REGEX.test(JSON.stringify(parsed))).toBe(false);
     }
 

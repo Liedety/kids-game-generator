@@ -12,6 +12,7 @@ import {
   HERO_MATRICES,
   renderHeroWithGear16Bit,
 } from "./pixelSprites.ts";
+import { wrapRetroText } from "./storyIntroCard.ts";
 
 export interface VictoryHeroInfo {
   sprite: HeroSpriteId;
@@ -34,6 +35,7 @@ export interface VictoryScreenOptions {
   scaleY: number;
   nowMs: number;
   fontStack: string;
+  victoryLine?: string;
 }
 
 const PIXEL_STAR_MATRIX = [
@@ -115,10 +117,12 @@ export function renderVictoryScreen16Bit(
   ctx: CanvasRenderingContext2D,
   opts: VictoryScreenOptions
 ): void {
-  const { vp, score, coinsCollected, totalCoins, elapsedSec, winTimeSec, hero, scaleX, scaleY, nowMs, fontStack } = opts;
+  const { vp, score, coinsCollected, totalCoins, elapsedSec, winTimeSec, hero, scaleX, scaleY, nowMs, fontStack, victoryLine } = opts;
   const s = Math.min(scaleX, scaleY);
   const fullW = 160 * scaleX;
   const fullH = 120 * scaleY;
+  const storyLines = victoryLine ? wrapRetroText(victoryLine, 34, 2) : [];
+  const hasStory = storyLines.length > 0;
 
   // 1. Subtle backdrop scrim so the world remains visible behind fireworks
   ctx.fillStyle = "rgba(8, 14, 22, 0.56)";
@@ -174,8 +178,8 @@ export function renderVictoryScreen16Bit(
   // Title
   ctx.textAlign = "center";
   ctx.fillStyle = vp.accentLight;
-  ctx.font = `700 ${Math.round(9.5 * s)}px ${fontStack}`;
-  ctx.fillText("ПОБЕДА!", 80 * scaleX, 26 * scaleY);
+  ctx.font = `700 ${Math.round((hasStory ? 8.6 : 9.5) * s)}px ${fontStack}`;
+  ctx.fillText("ПОБЕДА!", 80 * scaleX, (hasStory ? 22 : 26) * scaleY);
 
   // 4. 3 animated stars
   const earnedStars = computeVictoryStars(score, coinsCollected, totalCoins);
@@ -188,7 +192,7 @@ export function renderVictoryScreen16Bit(
     renderPixelStar16Bit(
       ctx,
       starXs[i] * scaleX,
-      36 * scaleY,
+      (hasStory ? 31 : 36) * scaleY,
       pix,
       lit,
       pulse && i === earnedStars - 1,
@@ -196,11 +200,20 @@ export function renderVictoryScreen16Bit(
     );
   }
 
+  // Optional story victory subtitle
+  if (hasStory) {
+    ctx.fillStyle = "#DCE7F2";
+    ctx.font = `700 ${Math.round(4.6 * s)}px ${fontStack}`;
+    for (let i = 0; i < storyLines.length; i += 1) {
+      ctx.fillText(storyLines[i], 80 * scaleX, (40.5 + i * 5.6) * scaleY);
+    }
+  }
+
   // 5. Center victory podium + dancing hero with gear
   const podW = 34 * scaleX;
   const podH = 12 * scaleY;
   const podX = 80 * scaleX - podW / 2;
-  const podY = 72 * scaleY;
+  const podY = (hasStory ? 74 : 72) * scaleY;
 
   ctx.fillStyle = "#5B6A78";
   ctx.fillRect(podX, podY, podW, podH);
@@ -220,7 +233,7 @@ export function renderVictoryScreen16Bit(
     ? detectMatrixHeadRow(heroMatrix)
     : HERO_HEAD_Y_OFFSET[hero.sprite] ?? 0;
 
-  const heroScale = Math.max(1, Math.round(1.8 * s));
+  const heroScale = Math.max(1, Math.round((hasStory ? 1.6 : 1.8) * s));
   const hopPhase = (winTimeSec * 3.2) % (Math.PI * 2);
   const hopLift = Math.max(0, Math.sin(hopPhase)) * 5 * scaleY;
   const heroDrawX = 80 * scaleX - (12 * heroScale) / 2;
@@ -250,7 +263,7 @@ export function renderVictoryScreen16Bit(
   ctx.fillText(
     `ОЧКИ: ${score}   МОНЕТЫ: ${coinsLabel}   ${formatElapsedTime(elapsedSec)}`,
     80 * scaleX,
-    92 * scaleY
+    (hasStory ? 93 : 92) * scaleY
   );
 
   // 7. Pulsing replay hint

@@ -32,7 +32,9 @@ const INITIAL_PRESSED: Record<ButtonKey, boolean> = {
 /** Teal Pebble Game Boy Color handheld console (Play Variant 1: full-width bezel + lit pressed controls). */
 export function PlatformerStage({ game, bootKey }: PlatformerStageProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const simRef = useRef<PlatformerSimState>(createPlatformerState(game));
+  const simRef = useRef<PlatformerSimState>(
+    createPlatformerState(game, 0, { showIntroCard: Boolean(game.introLine) })
+  );
   const inputRef = useRef<PlatformerInput>({
     left: false,
     right: false,
@@ -58,17 +60,22 @@ export function PlatformerStage({ game, bootKey }: PlatformerStageProps) {
     setPressed((prev) => (prev[key] === isDown ? prev : { ...prev, [key]: isDown }));
   }, []);
 
-  const restartGame = useCallback(() => {
-    simRef.current = createPlatformerState(game);
-    inputRef.current.jumpPressed = false;
-    inputRef.current.dashPressed = false;
-    levelIdxRef.current = 0;
-    setCurrentLevelIdx(0);
-  }, [game]);
+  const restartGame = useCallback(
+    (showIntro = false) => {
+      simRef.current = createPlatformerState(game, 0, {
+        showIntroCard: showIntro && Boolean(game.introLine),
+      });
+      inputRef.current.jumpPressed = false;
+      inputRef.current.dashPressed = false;
+      levelIdxRef.current = 0;
+      setCurrentLevelIdx(0);
+    },
+    [game]
+  );
 
   // Reset simulation and play LCD shutter boot wipe whenever game or bootKey changes
   useEffect(() => {
-    restartGame();
+    restartGame(true);
     setBooting(true);
     const timer = window.setTimeout(() => setBooting(false), 290);
     return () => window.clearTimeout(timer);
@@ -117,46 +124,56 @@ export function PlatformerStage({ game, bootKey }: PlatformerStageProps) {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
-      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) {
+      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) {
         return;
       }
 
-      if (e.key === "ArrowLeft" || e.key === "a" || e.key === "A") {
+      if (e.code === "ArrowLeft" || e.code === "KeyA") {
         inputRef.current.left = true;
         setBtnPressed("left", true);
-      } else if (e.key === "ArrowRight" || e.key === "d" || e.key === "D") {
+      } else if (e.code === "ArrowRight" || e.code === "KeyD") {
         inputRef.current.right = true;
         setBtnPressed("right", true);
-      } else if (e.key === " " || e.key === "ArrowUp" || e.key === "w" || e.key === "W") {
+      } else if (e.code === "Space" || e.code === "ArrowUp" || e.code === "KeyW") {
         e.preventDefault();
         if (!e.repeat) {
           inputRef.current.jumpPressed = true;
         }
         inputRef.current.jumpHeld = true;
-        setBtnPressed(e.key === "ArrowUp" || e.key === "w" || e.key === "W" ? "up" : "a", true);
-      } else if (e.key === "Shift" || e.key === "z" || e.key === "Z" || e.key === "x" || e.key === "X") {
+        setBtnPressed(e.code === "ArrowUp" || e.code === "KeyW" ? "up" : "a", true);
+      } else if (
+        e.code === "ShiftLeft" ||
+        e.code === "ShiftRight" ||
+        e.code === "KeyZ" ||
+        e.code === "KeyX"
+      ) {
         if (!e.repeat) {
           inputRef.current.dashPressed = true;
         }
         setBtnPressed("b", true);
-      } else if (e.key === "r" || e.key === "R") {
-        restartGame();
-      } else if (e.key === "m" || e.key === "M") {
+      } else if (!e.ctrlKey && !e.metaKey && !e.altKey && e.code === "KeyR") {
+        restartGame(false);
+      } else if (!e.ctrlKey && !e.metaKey && !e.altKey && e.code === "KeyM") {
         setMuted((prev) => !prev);
       }
     };
 
     const onKeyUp = (e: KeyboardEvent) => {
-      if (e.key === "ArrowLeft" || e.key === "a" || e.key === "A") {
+      if (e.code === "ArrowLeft" || e.code === "KeyA") {
         inputRef.current.left = false;
         setBtnPressed("left", false);
-      } else if (e.key === "ArrowRight" || e.key === "d" || e.key === "D") {
+      } else if (e.code === "ArrowRight" || e.code === "KeyD") {
         inputRef.current.right = false;
         setBtnPressed("right", false);
-      } else if (e.key === " " || e.key === "ArrowUp" || e.key === "w" || e.key === "W") {
+      } else if (e.code === "Space" || e.code === "ArrowUp" || e.code === "KeyW") {
         inputRef.current.jumpHeld = false;
-        setBtnPressed(e.key === "ArrowUp" || e.key === "w" || e.key === "W" ? "up" : "a", false);
-      } else if (e.key === "Shift" || e.key === "z" || e.key === "Z" || e.key === "x" || e.key === "X") {
+        setBtnPressed(e.code === "ArrowUp" || e.code === "KeyW" ? "up" : "a", false);
+      } else if (
+        e.code === "ShiftLeft" ||
+        e.code === "ShiftRight" ||
+        e.code === "KeyZ" ||
+        e.code === "KeyX"
+      ) {
         setBtnPressed("b", false);
       }
     };
@@ -187,7 +204,11 @@ export function PlatformerStage({ game, bootKey }: PlatformerStageProps) {
         <div
           className="gbc-lcd-frame"
           onClick={() => {
-            if (simRef.current.won) restartGame();
+            if (simRef.current.introCardActive) {
+              simRef.current.introCardActive = false;
+            } else if (simRef.current.won) {
+              restartGame(false);
+            }
           }}
         >
           <canvas
@@ -400,7 +421,7 @@ export function PlatformerStage({ game, bootKey }: PlatformerStageProps) {
                 type="button"
                 aria-label="Начать заново"
                 className="gbc-pill-btn"
-                onClick={restartGame}
+                onClick={() => restartGame(false)}
               />
               <span className="gbc-pill-label">ЗАНОВО</span>
             </div>

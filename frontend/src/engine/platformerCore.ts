@@ -33,6 +33,7 @@ import {
   startLevelTransition,
   stepLevelTransition,
 } from "./levelTransition.ts";
+import { stepStoryIntroCard } from "./storyIntroCard.ts";
 import {
   renderAnimatedFlag16Bit,
   renderContactShadow16Bit,
@@ -194,6 +195,8 @@ export interface PlatformerSimState {
   elapsed: number;
   winElapsed: number;
   won: boolean;
+  introCardActive: boolean;
+  introCardElapsed: number;
   toastText: string;
   toastT: number;
   platforms: RuntimePlatform[];
@@ -383,6 +386,8 @@ function buildLevelFields(
     elapsed: carry?.elapsed ?? 0,
     winElapsed: 0,
     won: false,
+    introCardActive: false,
+    introCardElapsed: 0,
     toastText: "",
     toastT: 0,
     platforms: level.platforms.map((p, index) => ({
@@ -454,9 +459,15 @@ function buildLevelFields(
 
 export function createPlatformerState(
   def: GameDefinition,
-  levelIndex = 0
+  levelIndex = 0,
+  options?: { showIntroCard?: boolean }
 ): PlatformerSimState {
-  return buildLevelFields(def, levelIndex);
+  const st = buildLevelFields(def, levelIndex);
+  if (options?.showIntroCard && levelIndex === 0 && def.introLine) {
+    st.introCardActive = true;
+    st.introCardElapsed = 0;
+  }
+  return st;
 }
 
 function loadNextLevelInPlace(
@@ -526,6 +537,19 @@ export function stepPlatformer(
 
   if (state.won) {
     state.winElapsed += dt;
+    state.animTime += dt;
+    updateSparks(state, dt);
+    return sfxOut;
+  }
+
+  // Pre-level story intro card (pauses gameplay until first action/move press)
+  if (
+    stepStoryIntroCard(
+      state,
+      dt,
+      input.jumpPressed || input.dashPressed || input.left || input.right
+    )
+  ) {
     state.animTime += dt;
     updateSparks(state, dt);
     return sfxOut;

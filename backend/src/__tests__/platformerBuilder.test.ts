@@ -724,4 +724,32 @@ describe("Platformer Block Builder", () => {
     expect(built.levels![0].itemSprite).toBe("battery");
     expect(built.levels![1].itemSprite).toBe("berry");
   });
+
+  it("preserves introLine and victoryLine from blueprint and strips emojis in validator", () => {
+    const bp = makeBaseBlueprint({
+      seed: 4242,
+      introLine: "Собери звёзды и спаси город от тумана!",
+      victoryLine: "Город снова сияет, герой победил!",
+    });
+    const built = buildPlatformerFromBlueprint(bp);
+    expect(built.introLine).toBe("Собери звёзды и спаси город от тумана!");
+    expect(built.victoryLine).toBe("Город снова сияет, герой победил!");
+
+    const dirty = {
+      ...built,
+      introLine: "Спаси остров от шторма!",
+      victoryLine: "Ура, победа!",
+    };
+    const sanitized = validateAndSanitizePlatformerGame(dirty);
+    expect(sanitized.introLine).toBe("Спаси остров от шторма!");
+    expect(sanitized.victoryLine).toBe("Ура, победа!");
+
+    const withEmoji = validateAndSanitizePlatformerGame({
+      ...built,
+      introLine: "Спаси замок от дракона",
+      victoryLine: "Замок спасён навсегда",
+    });
+    expect(withEmoji.introLine).toBe("Спаси замок от дракона");
+    expect(withEmoji.victoryLine).toBe("Замок спасён навсегда");
+  });
 });

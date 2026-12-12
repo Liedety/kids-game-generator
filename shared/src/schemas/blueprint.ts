@@ -108,6 +108,8 @@ export const PlatformerBlueprintSchema = z.object({
   subgenre: PlatformerSubgenreSchema.default("classic"),
   title: z.string().trim().min(2).max(80),
   summary: z.string().trim().min(4).max(220),
+  introLine: z.string().trim().min(4).max(110).optional(),
+  victoryLine: z.string().trim().min(4).max(110).optional(),
   genre: z.string().trim().min(2).max(60).default("Платформер"),
   themeId: z.string().trim().min(1).max(40).default("custom"),
   accentColor: HexColorSchema.default("#E3B341"),

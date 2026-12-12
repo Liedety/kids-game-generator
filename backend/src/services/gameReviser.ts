@@ -81,6 +81,7 @@ export function buildBlueprintReviserSystemPrompt(): string {
     "ПРАВИЛА:",
     "1. Возраст 6–13 лет: никакой жестокости, контактов или ссылок.",
     "2. СТРОГИЙ ЗАПРЕТ ЭМОДЗИ (ZERO EMOJIS): никаких эмодзи ни в тексте, ни в полях.",
+    "3. Поля introLine и victoryLine (до 70 символов каждое): обновляй их, если меняется герой, цель или сюжет.",
   ].join("\n");
 }
 
@@ -113,6 +114,7 @@ export function buildReviserSystemPrompt(): string {
     "1. Возраст 6–13 лет: никакой жестокости, контактов или ссылок.",
     "2. СТРОГИЙ ЗАПРЕТ ЭМОДЗИ (ZERO EMOJIS): никаких эмодзи ни в тексте, ни в полях.",
     "3. Сохраняй mode: 'platformer' и используй только валидные спрайты, биомы, погоду, пауэр-апы и виды платформ из каталога выше.",
+    "4. Поля introLine и victoryLine (до 70 символов каждое): обновляй их, если меняется герой, цель или сюжет.",
   ].join("\n");
 }
 
@@ -209,6 +211,12 @@ export async function reviseGame(
           if (obj.coverArt === undefined && snapshot.coverArt !== undefined) {
             obj.coverArt = snapshot.coverArt;
           }
+          if (obj.introLine === undefined && snapshot.introLine) {
+            obj.introLine = snapshot.introLine;
+          }
+          if (obj.victoryLine === undefined && snapshot.victoryLine) {
+            obj.victoryLine = snapshot.victoryLine;
+          }
         }
         const parsedBp = PlatformerBlueprintSchema.safeParse(sanitizedBp);
         if (parsedBp.success) {
@@ -250,6 +258,12 @@ export async function reviseGame(
           !VALID_COVER_ARTS.has(String(obj.coverArt))
         ) {
           obj.coverArt = snapshot.coverArt ?? null;
+        }
+        if (obj.introLine === undefined && snapshot.introLine) {
+          obj.introLine = snapshot.introLine;
+        }
+        if (obj.victoryLine === undefined && snapshot.victoryLine) {
+          obj.victoryLine = snapshot.victoryLine;
         }
       }
 

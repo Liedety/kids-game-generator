@@ -970,6 +970,14 @@ export function validateAndSanitizePlatformerGame(
       ? "Крестовина — бег, A — прыжок, B — выстрел"
       : "Крестовина — бег, A — прыжок, B — рывок";
 
+  const sanitizeStoryLine = (raw?: string): string | undefined => {
+    if (!raw) return undefined;
+    const cleaned = stripEmojis(raw).trim().slice(0, 110).trim();
+    return cleaned.length >= 4 ? cleaned : undefined;
+  };
+  const cleanIntroLine = sanitizeStoryLine(definition.introLine);
+  const cleanVictoryLine = sanitizeStoryLine(definition.victoryLine);
+
   const out: GameDefinition = {
     ...definition,
     mode: "platformer",
@@ -981,6 +989,17 @@ export function validateAndSanitizePlatformerGame(
     hero: cleanHero,
     level: sanitizedLevels[0],
   };
+
+  if (cleanIntroLine) {
+    out.introLine = cleanIntroLine;
+  } else {
+    delete out.introLine;
+  }
+  if (cleanVictoryLine) {
+    out.victoryLine = cleanVictoryLine;
+  } else {
+    delete out.victoryLine;
+  }
 
   if (definition.levels && definition.levels.length > 0) {
     out.levels = sanitizedLevels;

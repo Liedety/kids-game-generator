@@ -13,6 +13,7 @@ import type {
 } from "@kids-game/shared";
 import type { VisualPalette } from "./paletteShade.ts";
 import { renderLevelTransition16Bit } from "./levelTransition.ts";
+import { renderStoryIntroCard16Bit } from "./storyIntroCard.ts";
 import { renderVictoryScreen16Bit } from "./victoryScreen.ts";
 import {
   drawPixelSprite,
@@ -75,6 +76,8 @@ export interface HudRenderState {
   toastText: string;
   toastT: number;
   won: boolean;
+  introCardActive?: boolean;
+  introCardElapsed?: number;
   levelTransitionT: number;
   levelRevealT?: number;
   levelBannerT?: number;
@@ -1816,6 +1819,21 @@ export function renderHudAndOverlays16Bit(
     fontStack,
   });
 
+  // 5b. Story intro card before Level 1
+  if (state.introCardActive && !state.won && def.introLine) {
+    renderStoryIntroCard16Bit(ctx, {
+      vp,
+      title: def.title,
+      introLine: def.introLine,
+      hero: def.hero,
+      elapsedSec: state.introCardElapsed ?? 0,
+      scaleX,
+      scaleY,
+      nowMs,
+      fontStack,
+    });
+  }
+
   // 6. Win overlay
   if (state.won) {
     renderVictoryScreen16Bit(ctx, {
@@ -1826,6 +1844,7 @@ export function renderHudAndOverlays16Bit(
       elapsedSec: state.elapsed,
       winTimeSec: state.winElapsed ?? 1,
       hero: def.hero,
+      victoryLine: def.victoryLine,
       scaleX,
       scaleY,
       nowMs,
