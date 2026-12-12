@@ -496,14 +496,14 @@ export function PlatformerStage({ game, bootKey, compact = false }: PlatformerSt
                 aria-label="Влево"
                 className={`dpad-hit dpad-hit-left ${pressed.left ? "is-pressed" : ""}`}
               >
-                <ArrowLeft size={22} strokeWidth={2.8} />
+                <ArrowLeft size={28} strokeWidth={2.8} />
               </div>
               <span className="dpad-spacer" />
               <div
                 aria-label="Вправо"
                 className={`dpad-hit dpad-hit-right ${pressed.right ? "is-pressed" : ""}`}
               >
-                <ArrowRight size={22} strokeWidth={2.8} />
+                <ArrowRight size={28} strokeWidth={2.8} />
               </div>
             </div>
 
@@ -512,14 +512,14 @@ export function PlatformerStage({ game, bootKey, compact = false }: PlatformerSt
                 aria-label="Прыжок вверх"
                 className={`dpad-hit dpad-hit-up ${pressed.up ? "is-pressed" : ""}`}
               >
-                <ArrowUp size={20} strokeWidth={2.8} />
+                <ArrowUp size={26} strokeWidth={2.8} />
               </div>
               <span className="dpad-spacer-v" />
               <div
                 aria-label="Рывок вниз"
                 className={`dpad-hit dpad-hit-down ${pressed.down ? "is-pressed" : ""}`}
               >
-                <ArrowDown size={20} strokeWidth={2.8} />
+                <ArrowDown size={26} strokeWidth={2.8} />
               </div>
             </div>
 

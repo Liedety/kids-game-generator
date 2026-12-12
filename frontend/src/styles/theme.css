@@ -394,20 +394,21 @@ textarea {
 }
 
 .gbc-deck {
-  --dpad-size: clamp(132px, min(41vw, 20.5dvh), 172px);
-  --dpad-arm: calc(var(--dpad-size) * 0.35);
-  --dpad-hit: calc(var(--dpad-size) * 0.36);
+  --dpad-size: clamp(160px, min(47vw, 25.5dvh), 204px);
+  --dpad-arm: calc(var(--dpad-size) * 0.38);
+  --dpad-hit: calc(var(--dpad-size) * 0.39);
   --dpad-spacer: calc(var(--dpad-size) - var(--dpad-hit) * 2);
   --dpad-offset: calc((var(--dpad-size) - var(--dpad-arm)) / 2);
-  --ab-btn: clamp(56px, min(17.5vw, 8.6dvh), 74px);
-  --ab-well-w: calc(var(--ab-btn) * 2.38);
-  --ab-well-h: calc(var(--ab-btn) * 1.98);
+  --ab-btn: clamp(74px, min(21.5vw, 11.4dvh), 94px);
+  --ab-well-w: calc(var(--ab-btn) * 2.02);
+  --ab-well-h: calc(var(--ab-btn) * 2.15);
   flex: 1;
   display: flex;
   flex-direction: column;
   justify-content: space-evenly;
   gap: clamp(10px, 1.8dvh, 20px);
-  padding: 4px 4px 2px;
+  margin: 0 -6px;
+  padding: 4px 2px 2px;
   min-height: 0;
   user-select: none;
   -webkit-user-select: none;
@@ -415,8 +416,8 @@ textarea {
 }
 
 .gbc-play-unit--compact .gbc-deck {
-  --dpad-size: clamp(114px, min(35vw, 17.5dvh), 150px);
-  --ab-btn: clamp(48px, min(15vw, 7.2dvh), 64px);
+  --dpad-size: clamp(148px, min(44vw, 22.5dvh), 186px);
+  --ab-btn: clamp(68px, min(20vw, 10.2dvh), 86px);
   gap: clamp(6px, 1.2dvh, 14px);
 }
 
@@ -424,7 +425,7 @@ textarea {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 6px;
 }
 
 /* Molded Cross D-Pad */
@@ -576,13 +577,13 @@ textarea {
 }
 
 .ab-slot-b {
-  left: 4px;
-  bottom: 4px;
+  left: 0;
+  bottom: 0;
 }
 
 .ab-slot-a {
-  right: 4px;
-  top: 4px;
+  right: 0;
+  top: 0;
 }
 
 .gbc-round-btn {
@@ -592,7 +593,7 @@ textarea {
   border-radius: 9999px;
   background: radial-gradient(circle at 32% 28%, rgba(255, 255, 255, 0.28), transparent 46%), var(--gbc-ab-bg);
   color: var(--gbc-ab-fg);
-  font-size: clamp(19px, 5vw, 24px);
+  font-size: clamp(24px, 6.5vw, 32px);
   font-weight: 900;
   cursor: pointer;
   touch-action: none;
@@ -614,10 +615,11 @@ textarea {
 }
 
 .ab-sublabel {
-  font-size: clamp(9.5px, 2.4vw, 11px);
+  font-size: clamp(10px, 2.6vw, 12px);
   font-weight: 800;
   margin-top: 6px;
   opacity: 0.85;
+  white-space: nowrap;
 }
 
 .gbc-bottom-hardware {
@@ -630,9 +632,9 @@ textarea {
 .gbc-start-select {
   display: flex;
   align-items: center;
-  gap: 20px;
+  gap: 24px;
   margin: 0 auto;
-  padding-left: 36px;
+  padding-left: 16px;
 }
 
 .gbc-pill-wrap {
@@ -642,8 +644,8 @@ textarea {
 }
 
 .gbc-pill-btn {
-  width: clamp(54px, 14vw, 68px);
-  height: clamp(17px, 4.4vw, 21px);
+  width: clamp(64px, 17vw, 82px);
+  height: clamp(21px, 5.2vw, 26px);
   border: none;
   border-radius: 9999px;
   transform: rotate(-22deg);
@@ -659,7 +661,7 @@ textarea {
 }
 
 .gbc-pill-label {
-  font-size: clamp(8.5px, 2.1vw, 10px);
+  font-size: clamp(9.5px, 2.4vw, 11px);
   font-weight: 800;
   letter-spacing: 0.04em;
   margin-top: 7px;

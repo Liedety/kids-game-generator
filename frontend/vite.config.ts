@@ -13,11 +13,18 @@ const httpsConfig =
       }
     : undefined;
 
+const disablePwaForNative = process.env.VITE_DISABLE_PWA === "1";
+
 export default defineConfig({
   plugins: [
     react(),
-    VitePWA({
-      registerType: "autoUpdate",
+    disablePwaForNative
+      ? VitePWA({
+          selfDestroying: true,
+          injectRegister: false,
+        })
+      : VitePWA({
+          registerType: "autoUpdate",
       includeAssets: [
         "icons/icon.svg",
         "icons/icon-192.png",
@@ -58,12 +65,14 @@ export default defineConfig({
           },
         ],
       },
-      workbox: {
-        globPatterns: ["**/*.{js,css,html,svg,png,webp,ico,woff2}"],
-        navigateFallback: "/index.html",
-        navigateFallbackDenylist: [/^\/api\//],
-      },
-    }),
+          workbox: {
+            skipWaiting: true,
+            clientsClaim: true,
+            globPatterns: ["**/*.{js,css,html,svg,png,webp,ico,woff2}"],
+            navigateFallback: "/index.html",
+            navigateFallbackDenylist: [/^\/api\//],
+          },
+        }),
   ],
   server: {
     host: true,
