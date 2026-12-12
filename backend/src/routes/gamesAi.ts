@@ -332,7 +332,15 @@ export const gamesAiRoutes: FastifyPluginAsync = async (app) => {
            JOIN users u ON u.id = g.author_id
            WHERE g.id = ?`
         )
-        .get(row.id) as GameRowBase;
+        .get(row.id) as GameRowBase | undefined;
+
+      if (!updatedRow) {
+        throw new AppError({
+          statusCode: 404,
+          code: "GAME_NOT_FOUND",
+          message: "Игра не найдена.",
+        });
+      }
 
       const likedRow = app.ctx.db
         .prepare(

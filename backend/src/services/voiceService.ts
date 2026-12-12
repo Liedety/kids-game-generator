@@ -202,8 +202,17 @@ export function createVoiceService(deps: CreateVoiceServiceDeps): VoiceService {
     const contentType = response.headers.get("content-type") ?? "";
     let rawText = "";
     if (contentType.includes("application/json")) {
-      const data = (await response.json()) as { text?: unknown };
-      rawText = typeof data.text === "string" ? data.text : "";
+      try {
+        const data = (await response.json()) as { text?: unknown };
+        rawText = typeof data.text === "string" ? data.text : "";
+      } catch {
+        throw new AppError({
+          statusCode: 502,
+          code: "STT_UNAVAILABLE",
+          message: "Сервис распознавания речи вернул некорректный ответ.",
+          retryable: true,
+        });
+      }
     } else {
       const bodyText = await response.text();
       try {

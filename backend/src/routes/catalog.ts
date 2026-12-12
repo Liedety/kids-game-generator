@@ -7,7 +7,7 @@ import {
   type PlayCounterResponse,
 } from "@kids-game/shared";
 import { AppError } from "../errors.js";
-import { mapGameRowToCatalogItem, type GameJoinRow } from "./gamesCatalog.js";
+import { safeMapGameRowToCatalogItem, type GameJoinRow } from "../db/gameMapper.js";
 
 function escapeSqlLikePattern(value: string): string {
   return value.replace(/[\\%_]/g, "\\$&");
@@ -138,8 +138,17 @@ export const catalogRoutes: FastifyPluginAsync = async (app) => {
         )
         .all(viewerId, ...filterParams, query.limit, query.offset);
 
+      const items = rows.flatMap((row) => {
+        const mapped = safeMapGameRowToCatalogItem(row);
+        if (!mapped) {
+          request.log.warn({ gameId: row.id }, "Skipping corrupted game in catalog");
+          return [];
+        }
+        return [mapped];
+      });
+
       return {
-        items: rows.map(mapGameRowToCatalogItem),
+        items,
         total: countRow?.total ?? 0,
       };
     }

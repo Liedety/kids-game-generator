@@ -457,6 +457,15 @@ export const platformerGenreHandler: GenreHandler = {
           const withoutEnd = finalLvl.blocks.filter((b) => b !== "goal" && b !== "boss_goal");
           finalLvl.blocks = [...withoutEnd, "boss_goal"];
         }
+      } else if (explicitBoss === false && bp.levels.length > 0) {
+        const finalLvl = bp.levels[bp.levels.length - 1];
+        delete finalLvl.bossSprite;
+        delete finalLvl.bossPattern;
+        delete finalLvl.bossHp;
+        if (bp.subgenre !== "jumper") {
+          const withoutEnd = finalLvl.blocks.filter((b) => b !== "goal" && b !== "boss_goal");
+          finalLvl.blocks = [...withoutEnd, "goal"];
+        }
       }
       const built = buildPlatformerFromBlueprint({
         ...bp,

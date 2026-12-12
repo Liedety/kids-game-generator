@@ -1,10 +1,12 @@
 import {
+  type GameDefinition,
   GameDefinitionSchema,
   type CatalogItem,
   type GameMode,
   type GameRecord,
   type GameStatus,
 } from "@kids-game/shared";
+import { AppError } from "../errors.js";
 
 export interface GameRowBase {
   id: string;
@@ -30,13 +32,21 @@ export interface GameJoinRow extends GameRowBase {
   liked_by_me: number;
 }
 
-export function mapGameRowToRecord(
+function parseDefinitionSafe(rawJson: string): GameDefinition | null {
+  try {
+    const raw = JSON.parse(rawJson) as unknown;
+    const parsed = GameDefinitionSchema.safeParse(raw);
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
+  }
+}
+
+function buildGameRecordFromDefinition(
   row: GameRowBase,
+  parsed: GameDefinition,
   likedByMeOverride?: boolean
 ): GameRecord {
-  const parsed = GameDefinitionSchema.parse(
-    JSON.parse(row.definition_json) as unknown
-  );
   return {
     id: row.id,
     authorId: row.author_id,
@@ -58,10 +68,10 @@ export function mapGameRowToRecord(
   };
 }
 
-export function mapGameRowToCatalogItem(row: GameJoinRow): CatalogItem {
-  const parsed = GameDefinitionSchema.parse(
-    JSON.parse(row.definition_json) as unknown
-  );
+function buildCatalogItemFromDefinition(
+  row: GameJoinRow,
+  parsed: GameDefinition
+): CatalogItem {
   return {
     id: row.id,
     authorNickname: row.author_nickname,
@@ -81,4 +91,48 @@ export function mapGameRowToCatalogItem(row: GameJoinRow): CatalogItem {
     likedByMe: Boolean(row.liked_by_me),
     publishedAt: row.published_at ?? row.created_at,
   };
+}
+
+export function safeMapGameRowToRecord(
+  row: GameRowBase,
+  likedByMeOverride?: boolean
+): GameRecord | null {
+  const parsed = parseDefinitionSafe(row.definition_json);
+  if (!parsed) return null;
+  return buildGameRecordFromDefinition(row, parsed, likedByMeOverride);
+}
+
+export function safeMapGameRowToCatalogItem(
+  row: GameJoinRow
+): CatalogItem | null {
+  const parsed = parseDefinitionSafe(row.definition_json);
+  if (!parsed) return null;
+  return buildCatalogItemFromDefinition(row, parsed);
+}
+
+export function mapGameRowToRecord(
+  row: GameRowBase,
+  likedByMeOverride?: boolean
+): GameRecord {
+  const parsed = parseDefinitionSafe(row.definition_json);
+  if (!parsed) {
+    throw new AppError({
+      statusCode: 422,
+      code: "INVALID_GAME_DEFINITION",
+      message: "Описание игры повреждено или устарело.",
+    });
+  }
+  return buildGameRecordFromDefinition(row, parsed, likedByMeOverride);
+}
+
+export function mapGameRowToCatalogItem(row: GameJoinRow): CatalogItem {
+  const parsed = parseDefinitionSafe(row.definition_json);
+  if (!parsed) {
+    throw new AppError({
+      statusCode: 422,
+      code: "INVALID_GAME_DEFINITION",
+      message: "Описание игры повреждено или устарело.",
+    });
+  }
+  return buildCatalogItemFromDefinition(row, parsed);
 }

@@ -36,7 +36,7 @@ export interface GenerateGameOptions {
 
 function fallbackDetectMode(input: GenerateGameRequest): GameMode {
   const text = `${input.freeIdea ?? ""} ${input.goal ?? ""} ${input.customTheme ?? ""}`.toLowerCase();
-  if (/шутер|стрел|бластер|волн|космобо|лазер.*враг|нло.*атак/.test(text)) {
+  if (/шутер|стрел|бластер|волн\w*\s+враг|космобо|лазер.*враг|нло.*атак/.test(text)) {
     return "shooter";
   }
   if (/головоломк|сокобан|ящик|пазл|загадк|двиг.*книг|кристалл.*плит/.test(text)) {
@@ -122,7 +122,14 @@ export async function classifyGameModeWithLlm(
       }
     }
   } catch (err) {
-    if (err instanceof LlmError && FATAL_CLASSIFIER_ERRORS.has(err.code)) {
+    if (
+      err instanceof LlmError &&
+      (FATAL_CLASSIFIER_ERRORS.has(err.code) ||
+        (err.code === "LLM_HTTP_ERROR" &&
+          (err.statusCode === 401 ||
+            err.statusCode === 402 ||
+            err.statusCode === 429)))
+    ) {
       throw err;
     }
   }

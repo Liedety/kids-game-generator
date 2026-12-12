@@ -10,6 +10,7 @@ import {
 import {
   mapGameRowToCatalogItem,
   mapGameRowToRecord,
+  safeMapGameRowToRecord,
   type GameJoinRow,
 } from "../db/gameMapper.js";
 import { AppError } from "../errors.js";
@@ -83,8 +84,16 @@ export const gamesCatalogRoutes: FastifyPluginAsync = async (app) => {
       }
 
       const rows = findMineStmt.all(request.user.id, request.user.id);
+      const games = rows.flatMap((row) => {
+        const mapped = safeMapGameRowToRecord(row);
+        if (!mapped) {
+          request.log.warn({ gameId: row.id }, "Skipping corrupted game in my games");
+          return [];
+        }
+        return [mapped];
+      });
       return {
-        games: rows.map((row) => mapGameRowToRecord(row)),
+        games,
       };
     }
   );

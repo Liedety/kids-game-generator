@@ -116,6 +116,8 @@ export function validateAndSanitizeShooterGame(
   delete out.level;
   delete out.levels;
   delete out.blueprint;
+  delete out.puzzle;
+  delete out.puzzleBlueprint;
 
   if (cleanIntroLine) out.introLine = cleanIntroLine;
   else delete out.introLine;

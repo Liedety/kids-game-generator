@@ -461,10 +461,17 @@ function buildHorizontalLevel(
     });
   };
 
+  const finalBlock = blocks[blocks.length - 1];
+  const hasBossGoal = finalBlock === "boss_goal" && isFinal;
+  const maxMiddleCursorX = hasBossGoal ? 990 : 1140;
+
   for (let i = 0; i < blocks.length; i += 1) {
     const block = blocks[i];
     const isMiddle = i > 0 && i < blocks.length - 1;
     const middleIdx = i - 1;
+    if (isMiddle && middleIdx >= 2 && cursorX >= maxMiddleCursorX) {
+      continue;
+    }
     const progress01 = isMiddle ? middleIdx / Math.max(1, middleCount - 1) : i / Math.max(1, blocks.length - 1);
     const isCompact = cursorX > 900 || blocks.length >= 7;
     const cursorY = ELEVATION_BANDS[bandIdx];
@@ -1488,7 +1495,8 @@ function buildHorizontalLevel(
     if (block === "boss_goal" && isFinal) {
       // Smooth step down if arriving from higher bands so boss arena has headroom
       const arenaY = ELEVATION_BANDS[0];
-      while (bandIdx >= 2) {
+      const arenaW = 158;
+      while (bandIdx >= 2 && cursorX + 50 + arenaW + 12 <= 1380) {
         const stepBand = Math.max(1, bandIdx - 2);
         platforms.push({
           x: cursorX,
@@ -1501,7 +1509,6 @@ function buildHorizontalLevel(
         bandIdx = stepBand;
         if (stepBand === 1) break;
       }
-      const arenaW = 158;
       const sidePlatY = arenaY - 28;
       platforms.push({ x: cursorX, y: arenaY, w: arenaW, h: GROUND_H, kind: "solid" });
       platforms.push({ x: cursorX + 18, y: sidePlatY, w: 38, h: PLAT_H, kind: "solid" });

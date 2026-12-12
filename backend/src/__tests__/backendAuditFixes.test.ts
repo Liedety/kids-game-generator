@@ -4,6 +4,8 @@ import path from "node:path";
 import Database from "better-sqlite3";
 import {
   AuthSessionResponseSchema,
+  PlatformerBlueprintSchema,
+  PuzzleBlueprintSchema,
   SAMPLE_GAME_ENTRIES,
   ShooterBlueprintSchema,
   VoiceParseIdeaResponseSchema,
@@ -13,9 +15,14 @@ import { buildApp } from "../app.js";
 import { loadConfig } from "../config.js";
 import { createDbClient, CURRENT_SCHEMA_VERSION } from "../db/client.js";
 import { seedSampleGames, SYSTEM_AUTHOR_ID } from "../db/seed.js";
+import { buildPlatformerFromBlueprint } from "../services/builders/platformerBuilder.js";
+import { buildPuzzleFromBlueprint } from "../services/builders/puzzleBuilder.js";
 import { buildShooterFromBlueprint } from "../services/builders/shooterBuilder.js";
+import { generateGame } from "../services/gameGenerator.js";
 import { reviseGame } from "../services/gameReviser.js";
 import { LlmClient, LlmError } from "../services/llmClient.js";
+import { createModerationService } from "../services/moderationService.js";
+import { createVoiceService } from "../services/voiceService.js";
 
 function makeMockLlmFetch(
   responder: (body: { messages: Array<{ role: string; content: string }> }, callIdx: number) => string
@@ -920,5 +927,305 @@ describe("Backend Audit P0/P1/P2 Fixes", () => {
       code: "LLM_CONFIG_ERROR",
       retryable: false,
     });
+  });
+
+  it("P0-1 & P1-1: moderation allows puzzle grid row '#..DICK..#', blocks 'DICK' in text and blocks emojis in definition", () => {
+    const moderation = createModerationService();
+    const puzzleEntry = SAMPLE_GAME_ENTRIES.find((g) => g.definition.mode === "puzzle");
+    expect(puzzleEntry).toBeTruthy();
+
+    const cleanDef = structuredClone(puzzleEntry!.definition);
+    cleanDef.puzzle!.rooms[0].grid[1] = "#..DICK..#";
+    expect(moderation.moderateGameDefinition(cleanDef).ok).toBe(true);
+
+    const badTextDef = structuredClone(puzzleEntry!.definition);
+    badTextDef.title = "Тайна DICK";
+    expect(moderation.moderateGameDefinition(badTextDef).ok).toBe(false);
+
+    const emojiDef = structuredClone(puzzleEntry!.definition);
+    emojiDef.summary = "Супер головоломка 🚀";
+    const emojiRes = moderation.moderateGameDefinition(emojiDef);
+    expect(emojiRes.ok).toBe(false);
+    expect(emojiRes.violations.some((v) => v.type === "invalid_schema")).toBe(true);
+  });
+
+  it("P0-2: corrupted DB definition_json skips in catalog/mine lists and returns 422 on GET /api/games/:id", async () => {
+    const app = await buildApp({
+      config: { databasePath: ":memory:" },
+    });
+    try {
+      const reg = await app.inject({
+        method: "POST",
+        url: "/api/auth/register-nickname",
+        payload: { nickname: "TesterCorrupt" },
+      });
+      const session = AuthSessionResponseSchema.parse(reg.json());
+      const now = new Date().toISOString();
+      app.ctx.db
+        .prepare(
+          `INSERT INTO games (
+            id, author_id, status, version, theme_id, mode, title, summary,
+            definition_json, last_change_summary, plays_count, likes_count, created_at, updated_at, published_at
+          ) VALUES (?, ?, 'published', 1, 'space', 'platformer', 'Broken', 'Broken', '{not-json', NULL, 0, 0, ?, ?, ?)`
+        )
+        .run("corrupt-game-1", session.user.id, now, now, now);
+
+      const catRes = await app.inject({ method: "GET", url: "/api/catalog" });
+      expect(catRes.statusCode).toBe(200);
+      expect(catRes.json().items.some((i: { id: string }) => i.id === "corrupt-game-1")).toBe(false);
+
+      const mineRes = await app.inject({
+        method: "GET",
+        url: "/api/games/mine",
+        headers: { authorization: `Bearer ${session.token}` },
+      });
+      expect(mineRes.statusCode).toBe(200);
+      expect(mineRes.json().games).toHaveLength(0);
+
+      const singleRes = await app.inject({
+        method: "GET",
+        url: "/api/games/corrupt-game-1",
+      });
+      expect(singleRes.statusCode).toBe(422);
+      expect(singleRes.json().error.code).toBe("INVALID_GAME_DEFINITION");
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("P0-3: platformerBuilder keeps long final level with 6 middle blocks + boss_goal within 1380px without squishing boss/goal", () => {
+    const basePalette = SAMPLE_GAME_ENTRIES[0].definition.palette;
+    const bp = PlatformerBlueprintSchema.parse({
+      mode: "platformer",
+      subgenre: "classic",
+      title: "Длинный Замок",
+      summary: "Рыцарь проходит длинный путь к боссу.",
+      genre: "Платформер",
+      themeId: "castle",
+      difficulty: "easy",
+      accentColor: "#f59e0b",
+      palette: basePalette,
+      hero: { name: "Рыцарь", sprite: "knight", power: "dash" },
+      levels: [
+        {
+          name: "Финал",
+          biome: "castle",
+          weather: "none",
+          enemySprite: "slime",
+          goalSprite: "flag",
+          itemSprite: "coin",
+          bossSprite: "dragon",
+          bossPattern: "hop",
+          bossHp: 4,
+          blocks: [
+            "start",
+            "bridge_chasm",
+            "split_path",
+            "key_high",
+            "mystery_boxes",
+            "stairs",
+            "bridge_chasm",
+            "boss_goal",
+          ],
+        },
+      ],
+    });
+    const game = buildPlatformerFromBlueprint(bp);
+    const lvl = game.levels![0];
+    expect(lvl.width).toBeLessThanOrEqual(1380);
+    expect(lvl.boss).toBeDefined();
+    expect(lvl.goal.x).toBeGreaterThan(lvl.boss!.x + 40);
+    expect(lvl.goal.x).toBeLessThanOrEqual(lvl.width - 10);
+  });
+
+  it("P1-2: puzzle revise regenerates seed on structural change even when LLM echoes old seed", async () => {
+    const basePalette = SAMPLE_GAME_ENTRIES[0].definition.palette;
+    const initialBp = PuzzleBlueprintSchema.parse({
+      mode: "puzzle",
+      title: "Библиотека",
+      summary: "Двигай книги на места.",
+      genre: "Головоломка",
+      themeId: "castle",
+      difficulty: "easy",
+      accentColor: "#f59e0b",
+      palette: basePalette,
+      hero: { name: "Маг", sprite: "wizard" },
+      seed: 123456,
+      rooms: [
+        {
+          name: "Зал 1",
+          crateCount: 2,
+          iceRatio: 0,
+          fragileCount: 0,
+          hasKeyDoor: false,
+        },
+        {
+          name: "Зал 2",
+          crateCount: 2,
+          iceRatio: 0,
+          fragileCount: 0,
+          hasKeyDoor: false,
+        },
+        {
+          name: "Зал 3",
+          crateCount: 2,
+          iceRatio: 0,
+          fragileCount: 0,
+          hasKeyDoor: false,
+        },
+        {
+          name: "Зал 4",
+          crateCount: 2,
+          iceRatio: 0,
+          fragileCount: 0,
+          hasKeyDoor: false,
+        },
+      ],
+    });
+    const current = buildPuzzleFromBlueprint(initialBp);
+    const client = new LlmClient({
+      baseUrl: "http://mock-llm.local/v1",
+      apiKey: "test",
+      model: "mock",
+      timeoutMs: 5000,
+      maxRetries: 0,
+      fetchImpl: makeMockLlmFetch(() =>
+        JSON.stringify({
+          blueprint: {
+            ...initialBp,
+            seed: 123456,
+            rooms: [
+              { name: "Зал 1", crateCount: 3, iceRatio: 0.2, fragileCount: 1, hasKeyDoor: false },
+              ...initialBp.rooms.slice(1),
+            ],
+          },
+          changeSummary: "Добавил ящик и лёд.",
+        })
+      ),
+    });
+
+    const revised = await reviseGame(current, { instruction: "Добавь ящик и лёд" }, client);
+    expect(revised.definition.puzzleBlueprint?.seed).not.toBe(123456);
+  });
+
+  it("P1-3: platformer generate removes boss when user explicitly asks 'без босса'", async () => {
+    const basePalette = SAMPLE_GAME_ENTRIES[0].definition.palette;
+    const bp = {
+      mode: "platformer",
+      subgenre: "classic",
+      title: "Мирный Лес",
+      summary: "Прогулка по лесу.",
+      genre: "Платформер",
+      themeId: "forest",
+      difficulty: "easy",
+      accentColor: "#22c55e",
+      palette: basePalette,
+      hero: { name: "Лис", sprite: "fox", power: "double_jump" },
+      levels: [
+        {
+          name: "Тропа",
+          biome: "forest",
+          weather: "none",
+          enemySprite: "slime",
+          goalSprite: "flag",
+          itemSprite: "coin",
+          bossSprite: "dragon",
+          bossPattern: "hop",
+          bossHp: 4,
+          blocks: ["start", "gap", "stairs", "boss_goal"],
+        },
+      ],
+    };
+    const client = new LlmClient({
+      baseUrl: "http://mock-llm.local/v1",
+      apiKey: "test",
+      model: "mock",
+      timeoutMs: 5000,
+      maxRetries: 0,
+      fetchImpl: makeMockLlmFetch(() => JSON.stringify(bp)),
+    });
+
+    const generated = await generateGame(
+      { mode: "platformer", freeIdea: "Прогулка по лесу без босса" },
+      client
+    );
+    expect(generated.levels?.[0].boss).toBeUndefined();
+  });
+
+  it("P1-4: voiceService returns 502 STT_UNAVAILABLE retryable on malformed JSON from STT", async () => {
+    const client = new LlmClient({
+      baseUrl: "http://mock-llm.local/v1",
+      apiKey: "test",
+      model: "mock",
+      timeoutMs: 5000,
+      maxRetries: 0,
+      fetchImpl: makeMockLlmFetch(() => "{}"),
+    });
+    const voice = createVoiceService({
+      sttConfig: {
+        baseUrl: "http://mock-stt.local/v1",
+        apiKey: "test-key",
+        model: "whisper-1",
+        language: "ru",
+      },
+      llmClient: client,
+      fetchImpl: (async () =>
+        new Response("{broken-json", {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        })) as typeof fetch,
+    });
+
+    await expect(
+      voice.transcribeAudio({
+        buffer: Buffer.from("audio"),
+        filename: "voice.webm",
+        mimeType: "audio/webm",
+      })
+    ).rejects.toMatchObject({
+      statusCode: 502,
+      code: "STT_UNAVAILABLE",
+      retryable: true,
+    });
+  });
+
+  it("P2-4: 'пираты на волнах' falls back to platformer instead of shooter", async () => {
+    const basePalette = SAMPLE_GAME_ENTRIES[0].definition.palette;
+    const client = new LlmClient({
+      baseUrl: "http://mock-llm.local/v1",
+      apiKey: "test",
+      model: "mock",
+      timeoutMs: 5000,
+      maxRetries: 0,
+      fetchImpl: makeMockLlmFetch((_body, callIdx) => {
+        if (callIdx === 1) return "not-json";
+        return JSON.stringify({
+          mode: "platformer",
+          subgenre: "classic",
+          title: "Пираты на волнах",
+          summary: "Пират прыгает по кораблям.",
+          genre: "Платформер",
+          themeId: "underwater",
+          difficulty: "easy",
+          accentColor: "#38bdf8",
+          palette: basePalette,
+          hero: { name: "Пират", sprite: "pirate", power: "dash" },
+          levels: [
+            {
+              name: "Палуба",
+              biome: "underwater",
+              weather: "none",
+              enemySprite: "crab",
+              goalSprite: "flag",
+              itemSprite: "coin",
+              blocks: ["start", "gap", "goal"],
+            },
+          ],
+        });
+      }),
+    });
+
+    const game = await generateGame({ freeIdea: "пираты на волнах" }, client);
+    expect(game.mode).toBe("platformer");
   });
 });

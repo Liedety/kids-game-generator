@@ -220,10 +220,12 @@ export const puzzleGenreHandler: GenreHandler = {
       const obj = sanitized as Record<string, unknown>;
       obj.mode = "puzzle";
       applySharedRevisionFields(obj, snapshot);
-      if (obj.seed === undefined && snapshot.puzzleBlueprint?.seed !== undefined) {
-        obj.seed = didPuzzleStructureChange(obj, snapshot.puzzleBlueprint)
-          ? generateFreshSeed()
-          : snapshot.puzzleBlueprint.seed;
+      if (snapshot.puzzleBlueprint) {
+        if (didPuzzleStructureChange(obj, snapshot.puzzleBlueprint)) {
+          obj.seed = generateFreshSeed();
+        } else if (obj.seed === undefined && snapshot.puzzleBlueprint.seed !== undefined) {
+          obj.seed = snapshot.puzzleBlueprint.seed;
+        }
       }
     }
     const parsed = PuzzleBlueprintSchema.safeParse(sanitized);

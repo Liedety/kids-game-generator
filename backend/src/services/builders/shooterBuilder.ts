@@ -157,7 +157,7 @@ export function buildShooterFromBlueprint(bp: ShooterBlueprint): GameDefinition 
 
   const bossHp = Math.max(
     6,
-    Math.min(24, Math.round(bp.boss.hp * (bp.difficulty === "easy" ? 0.85 : bp.difficulty === "hard" ? 1.2 : 1)))
+    Math.min(20, Math.round(bp.boss.hp * (bp.difficulty === "easy" ? 0.85 : bp.difficulty === "hard" ? 1.2 : 1)))
   );
 
   return {

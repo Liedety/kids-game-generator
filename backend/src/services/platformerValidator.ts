@@ -1005,5 +1005,10 @@ export function validateAndSanitizePlatformerGame(
     out.levels = sanitizedLevels;
   }
 
+  delete out.shooter;
+  delete out.shooterBlueprint;
+  delete out.puzzle;
+  delete out.puzzleBlueprint;
+
   return out;
 }

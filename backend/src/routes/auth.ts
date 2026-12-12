@@ -8,6 +8,7 @@ import {
   type UserProfile,
 } from "@kids-game/shared";
 import { AppError } from "../errors.js";
+import { extractAiRateLimitKey } from "./gamesAi.js";
 
 export const authRoutes: FastifyPluginAsync = async (app) => {
   app.post(
@@ -62,7 +63,16 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
 
   app.post(
     "/api/auth/transfer-code",
-    { preHandler: [app.ctx.requireAuth] },
+    {
+      preHandler: [app.ctx.requireAuth],
+      config: {
+        rateLimit: {
+          max: 10,
+          timeWindow: "5 minutes",
+          keyGenerator: (request) => extractAiRateLimitKey(app, request),
+        },
+      },
+    },
     async (request, reply): Promise<TransferCodeResponse> => {
       if (!request.user) {
         throw new AppError({
