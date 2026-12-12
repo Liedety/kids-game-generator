@@ -16,6 +16,7 @@ import {
   buildShooterReviserSystemPrompt,
   formatZodIssues,
   getGenreHandler,
+  reviseFreeGameWithDiff,
 } from "./genres/index.js";
 import { LlmClient, LlmError, type LlmMessage } from "./llmClient.js";
 
@@ -59,7 +60,8 @@ const NEXT_MODE_CYCLE: Record<GameMode, GameMode> = {
 
 function detectRequestedGenreSwitch(
   instruction: string,
-  currentMode: GameMode
+  currentMode: GameMode,
+  freeModeEnabled: boolean
 ): GameMode | null {
   const text = instruction.toLowerCase();
   const matches: GameMode[] = [];
@@ -84,6 +86,14 @@ function detectRequestedGenreSwitch(
   ) {
     matches.push("platformer");
   }
+  if (
+    freeModeEnabled &&
+    /вид\w*\s+сверху|топдаун|top[\s-]?down|лабиринт|догонялк|арен\w*\s+выжив|островн\w*\s+квест|свободн\w*\s+режим/.test(
+      text
+    )
+  ) {
+    matches.push("free");
+  }
   if (matches.length === 1 && matches[0] !== currentMode) {
     return matches[0];
   }
@@ -104,10 +114,12 @@ export async function reviseGame(
 ): Promise<ReviseGameResult> {
   const snapshot = structuredClone(currentDefinition);
   const maxRetries = options?.maxRetries ?? llmClient.config.maxRetries;
+  const freeModeEnabled = options?.freeModeEnabled ?? false;
 
   let targetMode: GameMode | null = detectRequestedGenreSwitch(
     input.instruction,
-    snapshot.mode
+    snapshot.mode,
+    freeModeEnabled
   );
   if (!targetMode && isFullRemakeInstruction(input.instruction)) {
     const classified = await classifyGameModeWithLlm(
@@ -120,10 +132,10 @@ export async function reviseGame(
       {
         headers: options?.headers,
         simulateError: options?.simulateError,
-        freeModeEnabled: false,
+        freeModeEnabled,
       }
     );
-    if (classified.mode !== snapshot.mode && classified.mode !== "free") {
+    if (classified.mode !== snapshot.mode && (classified.mode !== "free" || freeModeEnabled)) {
       targetMode = classified.mode;
     } else if (
       /поменя\w*\s+жанр|смен\w*\s+жанр|другой\s+жанр|измени\s+жанр/i.test(
@@ -146,13 +158,21 @@ export async function reviseGame(
       maxRetries,
       simulateError: options?.simulateError,
       headers: options?.headers,
-      freeModeEnabled: options?.freeModeEnabled ?? false,
+      freeModeEnabled,
     });
     const cleanInstruction = stripEmojis(input.instruction).slice(0, 140);
     return {
       definition: nextDef,
       changeSummary: `Жанр изменён на ${MODE_RU_ACCUSATIVE[targetMode]}: ${cleanInstruction}`,
     };
+  }
+
+  if (snapshot.mode === "free") {
+    return reviseFreeGameWithDiff(snapshot, input, llmClient, {
+      maxRetries,
+      simulateError: options?.simulateError,
+      headers: options?.headers,
+    });
   }
 
   const handler = getGenreHandler(snapshot.mode);

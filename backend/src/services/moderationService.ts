@@ -35,6 +35,8 @@ const ZERO_WIDTH_REGEX = /[\u200B-\u200D\uFEFF]/g;
 const HEX_COLOR_REGEX = /^#[0-9a-fA-F]{6}$/;
 const GRID_ROW_REGEX = /^[.#~]{5,}$/;
 const PUZZLE_GRID_ROW_REGEX = /^[#.TICKDX~]{5,}$/;
+const FREE_TILE_ROW_REGEX = /^[#.~=ES]{5,}$/;
+const CUSTOM_SPRITE_HALF_ROW_REGEX = /^[.1234]{6}$/;
 
 const RU_HOMOGLYPH_MAP: Record<string, string> = {
   a: "а",
@@ -401,11 +403,19 @@ export function createModerationService(
         const isPuzzleGridRow =
           /(?:^|\.)grid\[\d+\]$/.test(currentPath) &&
           PUZZLE_GRID_ROW_REGEX.test(trimmed);
+        const isFreeTileRow =
+          /(?:^|\.)tiles\[\d+\]$/.test(currentPath) &&
+          FREE_TILE_ROW_REGEX.test(trimmed);
+        const isCustomSpriteRow =
+          /(?:^|\.)(?:half|customSpriteHalf)\[\d+\]$/.test(currentPath) &&
+          CUSTOM_SPRITE_HALF_ROW_REGEX.test(trimmed);
         if (
           trimmed.length === 0 ||
           HEX_COLOR_REGEX.test(trimmed) ||
           GRID_ROW_REGEX.test(trimmed) ||
-          isPuzzleGridRow
+          isPuzzleGridRow ||
+          isFreeTileRow ||
+          isCustomSpriteRow
         ) {
           return;
         }
@@ -460,15 +470,27 @@ export function createModerationService(
       }
     };
 
-    pushAll(
-      moderateFields({
-        title: definition.title,
-        summary: definition.summary,
-        genre: definition.genre,
-        controlsHint: definition.controlsHint,
-        "hero.name": definition.hero.name,
-      }).violations
-    );
+    const topFields: Record<string, string | undefined | null> = {
+      title: definition.title,
+      summary: definition.summary,
+      genre: definition.genre,
+      controlsHint: definition.controlsHint,
+      "hero.name": definition.hero.name,
+    };
+    if (definition.freeBlueprint) {
+      definition.freeBlueprint.entities.forEach((ent, i) => {
+        topFields[`freeBlueprint.entities[${i}].name`] = ent.name;
+      });
+      definition.freeBlueprint.customSprites.forEach((cs, i) => {
+        topFields[`freeBlueprint.customSprites[${i}].name`] = cs.name;
+      });
+    }
+    if (definition.free) {
+      definition.free.customSprites.forEach((cs, i) => {
+        topFields[`free.customSprites[${i}].name`] = cs.name;
+      });
+    }
+    pushAll(moderateFields(topFields).violations);
     pushAll(deepModerateJson(definition).violations);
 
     if (hasEmoji(JSON.stringify(definition))) {

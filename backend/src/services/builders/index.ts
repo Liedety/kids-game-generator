@@ -16,3 +16,7 @@ export {
   hashPuzzleGameSeed,
   pickFallbackPuzzleTemplate,
 } from "./puzzleBuilder.js";
+export {
+  buildFreeFromBlueprint,
+  buildFreeStageFromBlueprint,
+} from "./freeBuilder.js";

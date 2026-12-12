@@ -308,6 +308,14 @@ export const gamesAiRoutes: FastifyPluginAsync = async (app) => {
       }
       const currentDefinition = currentDefParsed.data;
 
+      if (currentDefinition.mode === "free" && !app.ctx.config.freeModeEnabled) {
+        throw new AppError({
+          statusCode: 403,
+          code: "FREE_MODE_DISABLED",
+          message: "Свободный режим сейчас отключён.",
+        });
+      }
+
       const revised = await reviseGame(
         currentDefinition,
         parsed.data,

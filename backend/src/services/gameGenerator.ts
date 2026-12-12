@@ -13,6 +13,7 @@ import {
   buildGameGeneratorSystemPrompt,
   buildShooterGeneratorSystemPrompt,
   formatZodIssues,
+  generateFreeGameWithPipeline,
   GENRE_REGISTRY,
   normalizeGenerateCoverArt,
   pickSuggestedBlockRhythms,
@@ -84,11 +85,29 @@ export async function generateGame(
   const resolvedMode = routed.mode;
   const prebuiltRawJson = routed.prebuiltRawJson;
 
-  const registryMap = GENRE_REGISTRY as Record<
-    string,
-    (typeof GENRE_REGISTRY)[GameMode] | undefined
-  >;
-  const handler = registryMap[resolvedMode];
+  if (resolvedMode === "free") {
+    if (!options?.freeModeEnabled) {
+      throw new AppError({
+        statusCode: 403,
+        code: "FREE_MODE_DISABLED",
+        message: "Свободный режим сейчас отключён.",
+      });
+    }
+    const freeDef = await generateFreeGameWithPipeline(input, llmClient, {
+      maxRetries: options?.maxRetries,
+      simulateError: options?.simulateError,
+      headers: options?.headers,
+      themeConfig: options?.themeConfig,
+      prebuiltRawJson,
+    });
+    return attachGenerationMeta(
+      freeDef,
+      routed.meta,
+      freeDef.generationMeta?.retries ?? 0
+    );
+  }
+
+  const handler = GENRE_REGISTRY[resolvedMode];
   if (!handler) {
     throw new AppError({
       statusCode: 501,

@@ -1,0 +1,599 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  AuthSessionResponseSchema,
+  CatalogResponseSchema,
+  checkFreeStageBfs,
+  FREE_MAP_DIMENSIONS,
+  FreeBlueprintSchema,
+  GameDefinitionSchema,
+  GameResponseSchema,
+  hasEmoji,
+  lintFreeBlueprint,
+  SAMPLE_GAMES,
+  type FreeBlueprint,
+} from "@kids-game/shared";
+import { buildApp } from "../app.js";
+import { buildFreeFromBlueprint, buildFreeStageFromBlueprint } from "../services/builders/freeBuilder.js";
+import { FREE_ARCHETYPES, selectAndThemeFreeArchetype } from "../services/freeArchetypes.js";
+import { validateFreeGame } from "../services/freeValidator.js";
+import { generateGame } from "../services/gameGenerator.js";
+import { reviseGame } from "../services/gameReviser.js";
+import { GENRE_REGISTRY } from "../services/genres/index.js";
+import { LlmClient } from "../services/llmClient.js";
+import { createModerationService } from "../services/moderationService.js";
+
+function makeOpenAiResponse(content: string, status = 200): Response {
+  return new Response(
+    JSON.stringify({
+      choices: [{ message: { content } }],
+    }),
+    { status, headers: { "Content-Type": "application/json" } }
+  );
+}
+
+const VALID_CUSTOM_HALF = [
+  "..1111",
+  ".12221",
+  ".12341",
+  ".11111",
+  "..1221",
+  ".11111",
+  ".12221",
+  "..1111",
+  "..1..1",
+  "..1..1",
+  ".11..1",
+  "......",
+];
+
+function makeSampleFreeBlueprint(overrides?: Partial<FreeBlueprint>): FreeBlueprint {
+  return {
+    mode: "free",
+    title: "Тайны Звёздного Лабиринта",
+    summary: "Кот-исследователь собирает кристаллы и убегает от призраков.",
+    introLine: "Собери звёздные кристаллы и найди портал!",
+    victoryLine: "Все лабиринты пройдены, ты молодец!",
+    genre: "Приключение",
+    themeId: "castle",
+    accentColor: "#F59E0B",
+    controlsHint: "Крестовина — движение, A — импульс, B — рывок",
+    difficulty: "normal",
+    palette: {
+      sky: "#1B263B",
+      ground: "#3D5A80",
+      platform: "#6B8EAD",
+      accent: "#F59E0B",
+      hazard: "#EF4444",
+    },
+    hero: {
+      name: "Рыжик",
+      sprite: "cat",
+      color: "#E5B24C",
+      speed: 74,
+      jumpForce: 150,
+      gravity: 320,
+      maxJumps: 1,
+      dashEnabled: true,
+      freeAction: "pulse",
+    },
+    customSprites: [{ name: "ЛунныйПризрак", half: VALID_CUSTOM_HALF }],
+    entities: [
+      {
+        id: "star_gem",
+        name: "Звёздный кристалл",
+        role: "item",
+        behavior: "collectible",
+        sprite: "star",
+        speed: 0.2,
+        count: 4,
+      },
+      {
+        id: "patrol_ghost",
+        name: "Призрак",
+        role: "enemy",
+        behavior: "patrol",
+        sprite: "custom:0",
+        speed: 0.4,
+        count: 2,
+        hp: 2,
+      },
+      {
+        id: "shadow_chaser",
+        name: "Тень",
+        role: "enemy",
+        behavior: "chase",
+        sprite: "ghost",
+        speed: 0.5,
+        count: 1,
+        hp: 2,
+      },
+    ],
+    stages: [
+      {
+        name: "Зал лабиринта",
+        biome: "castle",
+        weather: "none",
+        layout: "maze",
+        layoutParams: { size: "S", density: "low" },
+        win: { type: "collect_n", target: "star_gem", n: 3 },
+        lose: [{ type: "hp_zero" }, { type: "timer_out", seconds: 70 }],
+        triggers: [],
+        difficulty: 0.8,
+      },
+      {
+        name: "Арена теней",
+        biome: "lava",
+        weather: "embers",
+        layout: "arena",
+        layoutParams: { size: "S", density: "mid" },
+        win: { type: "survive_seconds", seconds: 15 },
+        lose: [{ type: "hp_zero" }],
+        triggers: [{ when: "timer", then: "speed_up", value: 8 }],
+        difficulty: 1.0,
+      },
+      {
+        name: "Остров выхода",
+        biome: "forest",
+        weather: "clouds",
+        layout: "islands",
+        layoutParams: { size: "S", density: "mid" },
+        win: { type: "reach_exit" },
+        lose: [{ type: "hp_zero" }, { type: "timer_out", seconds: 75 }],
+        triggers: [{ when: "collected_all", then: "open_exit", entityId: "star_gem" }],
+        difficulty: 1.1,
+      },
+    ],
+    ...overrides,
+  };
+}
+
+describe("Phase 3: Free mode backend pipeline (builder, validator, archetypes, genre, revise, E2E)", () => {
+  const appsToClose: Array<{ close: () => Promise<void> }> = [];
+
+  afterEach(async () => {
+    while (appsToClose.length > 0) {
+      const app = appsToClose.pop();
+      if (app) await app.close();
+    }
+  });
+
+  it("freeBuilder generates deterministic maps for all 4 layouts, enforces zone rules, and falls back bad custom sprites", () => {
+    const bp = makeSampleFreeBlueprint();
+    for (const layout of ["maze", "rooms", "arena", "islands"] as const) {
+      for (const size of ["S", "M", "L"] as const) {
+        const testBp = structuredClone(bp);
+        testBp.stages[0].layout = layout;
+        testBp.stages[0].layoutParams = { size, density: "mid" };
+        testBp.stages[0].win = { type: "reach_exit" };
+
+        const stageA = buildFreeStageFromBlueprint(testBp, 0, 424242);
+        const stageB = buildFreeStageFromBlueprint(testBp, 0, 424242);
+        expect(stageA).toEqual(stageB); // deterministic!
+        expect(stageA.width).toBe(FREE_MAP_DIMENSIONS[size].width);
+        expect(stageA.height).toBe(FREE_MAP_DIMENSIONS[size].height);
+
+        const bfs = checkFreeStageBfs(stageA);
+        expect(bfs.ok, `BFS failed for ${layout}/${size}: ${bfs.reasons.join("; ")}`).toBe(true);
+        expect(stageA.exit).toBeDefined();
+
+        // Chase enemies must be >= 8 Manhattan/BFS distance from spawn
+        const chasers = stageA.instances.filter((i) => i.behavior === "chase");
+        expect(chasers.length).toBeGreaterThanOrEqual(1);
+        for (const ch of chasers) {
+          const dist = Math.abs(ch.x - stageA.spawn.x) + Math.abs(ch.y - stageA.spawn.y);
+          expect(dist).toBeGreaterThanOrEqual(8);
+        }
+      }
+    }
+
+    // Bad custom sprite (<15% density) falls back to catalog sprite AND remains schema-valid!
+    const badSpriteBp = makeSampleFreeBlueprint({
+      customSprites: [{ name: "ПустойСпрайт", half: Array(12).fill("......") }],
+    });
+    const built = buildFreeFromBlueprint(badSpriteBp, 55555);
+    expect(GameDefinitionSchema.safeParse(built).success).toBe(true);
+    const enemyInst = built.free!.stages[0].instances.find(
+      (i) => i.entityId === "patrol_ghost"
+    );
+    expect(enemyInst).toBeDefined();
+    expect(enemyInst!.sprite.startsWith("custom:")).toBe(false);
+    expect(built.freeBlueprint!.entities[1].sprite.startsWith("custom:")).toBe(false);
+  });
+
+  it("all curated FREE_ARCHETYPES pass schema, linter, builder, and freeValidator (BFS + 3-seed bot + <=150ms/stage)", () => {
+    expect(FREE_ARCHETYPES.length).toBeGreaterThanOrEqual(6);
+    for (const arch of FREE_ARCHETYPES) {
+      expect(FreeBlueprintSchema.safeParse(arch.blueprint).success, arch.id).toBe(true);
+      expect(lintFreeBlueprint(arch.blueprint), arch.id).toEqual([]);
+      expect(hasEmoji(JSON.stringify(arch.blueprint)), arch.id).toBe(false);
+
+      const built = buildFreeFromBlueprint(arch.blueprint, 10001);
+      const validation = validateFreeGame(built, arch.blueprint);
+      expect(
+        validation.ok,
+        `Archetype ${arch.id} failed validation: ${validation.reasons.join("; ")}`
+      ).toBe(true);
+      for (const st of validation.stages) {
+        expect(st.durationMs, `Stage CPU budget exceeded on ${arch.id}`).toBeLessThanOrEqual(160);
+        expect(st.bfsOk).toBe(true);
+        expect(st.passiveAllWon).toBe(true);
+        expect(st.winsCount).toBeGreaterThanOrEqual(1);
+      }
+    }
+
+    const themed = selectAndThemeFreeArchetype({
+      freeIdea: "Лабиринт в лесу с сокровищами",
+      hero: "Лисёнок",
+    });
+    expect(themed.blueprint.hero.name).toBe("Лисёнок");
+    expect(hasEmoji(JSON.stringify(themed.blueprint))).toBe(false);
+  });
+
+  it("freeGenre retries with lint error codes only, autofixes if needed, and falls back to archetype on broken LLM output", async () => {
+    expect(GENRE_REGISTRY.free).toBeDefined();
+    expect(GENRE_REGISTRY.free?.mode).toBe("free");
+
+    // 1. Retry with lint codes only (NOT full JSON!) then succeed
+    const badLintBp = makeSampleFreeBlueprint();
+    badLintBp.entities[2].speed = 0.95; // CHASER_TOO_FAST
+    badLintBp.stages[0].triggers = [
+      { when: "collected_all", then: "open_exit", entityId: "star_gem" }, // TRIGGER_DEAD
+    ];
+    badLintBp.seed = 999999; // LLM seed must NOT be trusted!
+
+    const fixedBp = makeSampleFreeBlueprint();
+    fixedBp.seed = 999999;
+
+    const seenRetryBodies: Array<{
+      temperature?: number;
+      max_tokens?: number;
+      messages: Array<{ role: string; content: string }>;
+    }> = [];
+    let callIdx = 0;
+
+    const retryClient = new LlmClient({
+      baseUrl: "http://localhost:11434/v1",
+      maxRetries: 2,
+      fetchImpl: vi.fn(async (_url: unknown, init?: RequestInit) => {
+        callIdx += 1;
+        const body = JSON.parse(String(init?.body ?? "{}")) as {
+          temperature?: number;
+          max_tokens?: number;
+          messages: Array<{ role: string; content: string }>;
+        };
+        seenRetryBodies.push(body);
+        if (callIdx === 1) return makeOpenAiResponse(JSON.stringify(badLintBp));
+        return makeOpenAiResponse(JSON.stringify(fixedBp));
+      }) as typeof fetch,
+    });
+
+    const repairedGame = await generateGame(
+      { mode: "free", freeIdea: "Лабиринт с призраками" },
+      retryClient,
+      { freeModeEnabled: true }
+    );
+    expect(repairedGame.mode).toBe("free");
+    expect(repairedGame.free?.stages).toHaveLength(3);
+    expect(seenRetryBodies[0].temperature).toBe(0.7);
+    expect(seenRetryBodies[0].max_tokens).toBe(2500);
+    // Retry prompt contains lint codes, NOT the full previous JSON
+    const retryUserMsg = seenRetryBodies[1].messages[seenRetryBodies[1].messages.length - 1].content;
+    expect(retryUserMsg).toContain("CHASER_TOO_FAST");
+    expect(retryUserMsg).toContain("TRIGGER_DEAD");
+    expect(seenRetryBodies[1].messages.some((m) => m.role === "assistant")).toBe(false);
+    // Server did not blindly copy LLM seed 999999
+    expect(repairedGame.freeBlueprint?.seed).not.toBe(999999);
+    expect(repairedGame.generationMeta?.status).toBe("repaired");
+    expect(repairedGame.generationMeta?.retries).toBe(1);
+
+    // 2. Persistent lint issues -> deterministic autofix
+    const autofixClient = new LlmClient({
+      baseUrl: "http://localhost:11434/v1",
+      maxRetries: 1,
+      fetchImpl: vi.fn(async () =>
+        makeOpenAiResponse(JSON.stringify(badLintBp))
+      ) as typeof fetch,
+    });
+    const autofixedGame = await generateGame(
+      { mode: "free", freeIdea: "Лабиринт с призраками" },
+      autofixClient,
+      { freeModeEnabled: true }
+    );
+    expect(autofixedGame.mode).toBe("free");
+    expect(autofixedGame.generationMeta?.status).toBe("autofixed");
+    expect(autofixedGame.generationMeta?.autofixApplied).toBe(true);
+    expect(autofixedGame.generationMeta?.lintCodes).toContain("CHASER_TOO_FAST");
+
+    // 3. Broken LLM JSON across all retries -> curated archetype fallback
+    const brokenClient = new LlmClient({
+      baseUrl: "http://localhost:11434/v1",
+      maxRetries: 1,
+      fetchImpl: vi.fn(async () => makeOpenAiResponse("{broken")) as typeof fetch,
+    });
+    const fallbackGame = await generateGame(
+      { mode: "free", freeIdea: "Островной квест про пирата", hero: "Капитан" },
+      brokenClient,
+      { freeModeEnabled: true }
+    );
+    expect(fallbackGame.mode).toBe("free");
+    expect(fallbackGame.free?.stages).toHaveLength(3);
+    expect(fallbackGame.generationMeta?.status).toBe("archetype_fallback");
+    expect(fallbackGame.generationMeta?.archetypeId).toBeTruthy();
+  });
+
+  it("hybrid reviseGame retries on empty/text-only diff, preserves unchanged stage seeds, and supports free <-> classic genre switch", async () => {
+    const initialBp = makeSampleFreeBlueprint();
+    const initialGame = buildFreeFromBlueprint(initialBp, 33333);
+    const seed0 = initialGame.free!.stages[0].seed;
+    const seed1 = initialGame.free!.stages[1].seed;
+    const seed2 = initialGame.free!.stages[2].seed;
+
+    // 1. First revise response has NO structural changes for a mechanic instruction -> triggers retry!
+    const textOnlyBp = structuredClone(initialBp);
+    textOnlyBp.title = "Просто Новое Название";
+
+    const realChangedBp = structuredClone(initialBp);
+    realChangedBp.stages[1].layout = "rooms"; // only stage 1 layout changes!
+    realChangedBp.entities.push({
+      id: "fire_turret",
+      name: "Огненная башня",
+      role: "enemy",
+      behavior: "turret",
+      sprite: "turret",
+      speed: 0.3,
+      count: 1,
+      hp: 2,
+    });
+
+    let revCalls = 0;
+    const revClient = new LlmClient({
+      baseUrl: "http://localhost:11434/v1",
+      maxRetries: 2,
+      fetchImpl: vi.fn(async () => {
+        revCalls += 1;
+        if (revCalls === 1) {
+          return makeOpenAiResponse(
+            JSON.stringify({ blueprint: textOnlyBp, changeSummary: "Обновил название" })
+          );
+        }
+        return makeOpenAiResponse(
+          JSON.stringify({ blueprint: realChangedBp, changeSummary: "Добавлена башня и комнаты" })
+        );
+      }) as typeof fetch,
+    });
+
+    const revised = await reviseGame(
+      initialGame,
+      { instruction: "Добавь врага-башню и сделай на 2 этапе комнаты" },
+      revClient,
+      { freeModeEnabled: true }
+    );
+    expect(revCalls).toBe(2);
+    expect(revised.definition.mode).toBe("free");
+    expect(revised.definition.free!.stages[0].seed).toBe(seed0); // unchanged layout -> seed preserved
+    expect(revised.definition.free!.stages[1].seed).not.toBe(seed1); // changed layout -> new seed
+    expect(revised.definition.free!.stages[2].seed).toBe(seed2); // unchanged layout -> seed preserved
+    expect(revised.changeSummary).toContain("Огненная башня");
+
+    // 2. Genre switch platformer -> free when freeModeEnabled=true
+    const platSample = SAMPLE_GAMES.find((g) => g.mode === "platformer")!;
+    const switchToFreeClient = new LlmClient({
+      baseUrl: "http://localhost:11434/v1",
+      maxRetries: 1,
+      fetchImpl: vi.fn(async () => makeOpenAiResponse(JSON.stringify(initialBp))) as typeof fetch,
+    });
+    const switchedToFree = await reviseGame(
+      platSample,
+      { instruction: "Сделай из этого лабиринт с видом сверху" },
+      switchToFreeClient,
+      { freeModeEnabled: true }
+    );
+    expect(switchedToFree.definition.mode).toBe("free");
+    expect(switchedToFree.definition.level).toBeUndefined();
+
+    // 3. Genre switch free -> shooter
+    const shooterSample = SAMPLE_GAMES.find((g) => g.mode === "shooter")!;
+    const switchToShooterClient = new LlmClient({
+      baseUrl: "http://localhost:11434/v1",
+      maxRetries: 1,
+      fetchImpl: vi.fn(async () =>
+        makeOpenAiResponse(JSON.stringify(shooterSample.shooterBlueprint))
+      ) as typeof fetch,
+    });
+    const switchedToShooter = await reviseGame(
+      initialGame,
+      { instruction: "Переделай игру в космический шутер" },
+      switchToShooterClient,
+      { freeModeEnabled: true }
+    );
+    expect(switchedToShooter.definition.mode).toBe("shooter");
+    expect(switchedToShooter.definition.free).toBeUndefined();
+  });
+
+  it("moderates entities[].name and customSprites[].name while allowing free map tile rows", () => {
+    const moderation = createModerationService();
+    const cleanGame = buildFreeFromBlueprint(makeSampleFreeBlueprint(), 12345);
+    expect(moderation.moderateGameDefinition(cleanGame).ok).toBe(true);
+
+    const badEntityName = structuredClone(cleanGame);
+    badEntityName.freeBlueprint!.entities[0].name = "Пиши t.me/bad";
+    expect(moderation.moderateGameDefinition(badEntityName).ok).toBe(false);
+
+    const badSpriteName = structuredClone(cleanGame);
+    badSpriteName.free!.customSprites[0].name = "Звони +79991112233";
+    expect(moderation.moderateGameDefinition(badSpriteName).ok).toBe(false);
+  });
+
+  it("E2E HTTP flow with mock LLM: generate (auto-routed free) -> revise -> publish -> catalog?mode=free", async () => {
+    const bp1 = makeSampleFreeBlueprint();
+    const bp2 = structuredClone(bp1);
+    bp2.stages[0].layout = "rooms";
+    bp2.title = "Звёздные Комнаты v2";
+
+    const llmFetch = vi.fn(async (_url: unknown, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body ?? "{}")) as {
+        messages: Array<{ role: string; content: string }>;
+      };
+      const sys = body.messages[0]?.content ?? "";
+      if (sys.includes("Выбери наиболее подходящий жанр")) {
+        return makeOpenAiResponse(
+          JSON.stringify({
+            mode: "free",
+            confidence: 0.92,
+            reason: "Лабиринт с видом сверху",
+          })
+        );
+      }
+      if (sys.includes("редактор")) {
+        return makeOpenAiResponse(
+          JSON.stringify({
+            blueprint: bp2,
+            changeSummary: "Обновлён 1 этап на комнаты",
+          })
+        );
+      }
+      return makeOpenAiResponse(JSON.stringify(bp1));
+    });
+
+    const app = await buildApp({
+      config: {
+        databasePath: ":memory:",
+        freeModeEnabled: true,
+        llm: {
+          baseUrl: "http://localhost:11434/v1",
+          apiKey: "",
+          model: "mock-free",
+          timeoutMs: 5000,
+          maxRetries: 2,
+        },
+      },
+      llmFetch: llmFetch as typeof fetch,
+    });
+    appsToClose.push(app);
+
+    const reg = await app.inject({
+      method: "POST",
+      url: "/api/auth/register-nickname",
+      payload: { nickname: "ФриИгрок01" },
+    });
+    expect(reg.statusCode).toBe(201);
+    const session = AuthSessionResponseSchema.parse(reg.json());
+
+    // 1. Generate (auto-routed to free!)
+    const genRes = await app.inject({
+      method: "POST",
+      url: "/api/games/generate",
+      headers: { Authorization: `Bearer ${session.token}` },
+      payload: { freeIdea: "Кот бегает по лабиринту с видом сверху и собирает звёзды" },
+    });
+    expect(genRes.statusCode).toBe(201);
+    const created = GameResponseSchema.parse(genRes.json()).game;
+    expect(created.mode).toBe("free");
+    expect(created.version).toBe(1);
+    expect(created.definition.free?.stages).toHaveLength(3);
+    expect(created.definition.generationMeta?.route?.mode).toBe("free");
+
+    // 2. Revise v1 -> v2
+    const revRes = await app.inject({
+      method: "POST",
+      url: `/api/games/${created.id}/revise`,
+      headers: { Authorization: `Bearer ${session.token}` },
+      payload: { instruction: "Сделай на первом этапе комнаты вместо лабиринта" },
+    });
+    expect(revRes.statusCode).toBe(200);
+    const revised = GameResponseSchema.parse(revRes.json()).game;
+    expect(revised.version).toBe(2);
+    expect(revised.mode).toBe("free");
+    expect(revised.definition.free?.stages[0].layout).toBe("rooms");
+    expect(revised.lastChangeSummary).toBeTruthy();
+
+    // 3. Publish
+    const pubRes = await app.inject({
+      method: "POST",
+      url: `/api/games/${created.id}/publish`,
+      headers: { Authorization: `Bearer ${session.token}` },
+    });
+    expect(pubRes.statusCode).toBe(200);
+    const published = GameResponseSchema.parse(pubRes.json()).game;
+    expect(published.status).toBe("published");
+
+    // 4. Visible in catalog filtered by mode=free
+    const catRes = await app.inject({
+      method: "GET",
+      url: "/api/catalog?mode=free",
+    });
+    expect(catRes.statusCode).toBe(200);
+    const catalog = CatalogResponseSchema.parse(catRes.json());
+    expect(catalog.items.some((i) => i.id === created.id && i.mode === "free")).toBe(true);
+  });
+
+  it("enforces edge cases: FREE_MODE_ENABLED=false blocks switch-to-free, unsafe entity name rejected with 422, CPU budget guard triggers cleanly", async () => {
+    // 1. Platformer revise does NOT switch to free when freeModeEnabled=false
+    const platSample = SAMPLE_GAMES.find((g) => g.mode === "platformer")!;
+    const stayPlatClient = new LlmClient({
+      baseUrl: "http://localhost:11434/v1",
+      maxRetries: 0,
+      fetchImpl: vi.fn(async () =>
+        makeOpenAiResponse(
+          JSON.stringify({
+            blueprint: platSample.blueprint,
+            changeSummary: "Остались в платформере",
+          })
+        )
+      ) as typeof fetch,
+    });
+    const stayed = await reviseGame(
+      platSample,
+      { instruction: "Сделай из этого лабиринт с видом сверху" },
+      stayPlatClient,
+      { freeModeEnabled: false }
+    );
+    expect(stayed.definition.mode).toBe("platformer");
+
+    // 2. CPU budget guard stops promptly without hanging when stageCpuBudgetMs is tiny
+    const largeBp = makeSampleFreeBlueprint();
+    largeBp.stages[1].layoutParams = { size: "L", density: "mid" };
+    largeBp.stages[1].win = { type: "survive_seconds", seconds: 60 };
+    const largeBuilt = buildFreeFromBlueprint(largeBp, 77777);
+    const tinyBudget = validateFreeGame(largeBuilt, largeBp, { stageCpuBudgetMs: 1 });
+    expect(tinyBudget.totalDurationMs).toBeLessThan(80);
+    expect(tinyBudget.stages.some((s) => s.budgetExceeded)).toBe(true);
+
+    // 3. HTTP generate rejects unsafe LLM entity name with 422 MODERATION_REJECTED
+    const unsafeBp = makeSampleFreeBlueprint();
+    unsafeBp.entities[0].name = "Звони +79991234567";
+    const app = await buildApp({
+      config: {
+        databasePath: ":memory:",
+        freeModeEnabled: true,
+        llm: {
+          baseUrl: "http://localhost:11434/v1",
+          apiKey: "",
+          model: "mock-unsafe",
+          timeoutMs: 5000,
+          maxRetries: 0,
+        },
+      },
+      llmFetch: vi.fn(async () => makeOpenAiResponse(JSON.stringify(unsafeBp))) as typeof fetch,
+    });
+    appsToClose.push(app);
+
+    const reg = await app.inject({
+      method: "POST",
+      url: "/api/auth/register-nickname",
+      payload: { nickname: "МодТестер02" },
+    });
+    const token = (reg.json() as { token: string }).token;
+
+    const badRes = await app.inject({
+      method: "POST",
+      url: "/api/games/generate",
+      headers: { Authorization: `Bearer ${token}` },
+      payload: { mode: "free", freeIdea: "Лабиринт с призами" },
+    });
+    expect(badRes.statusCode).toBe(422);
+    expect((badRes.json() as { error: { code: string } }).error.code).toBe(
+      "MODERATION_REJECTED"
+    );
+  });
+});
