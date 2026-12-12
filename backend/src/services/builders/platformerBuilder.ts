@@ -118,9 +118,11 @@ function biomeSurfaceKind(
 function normalizeHorizontalBlocks(
   rawBlocks: string[],
   isFinalLevel: boolean,
-  rng: () => number
+  rng: () => number,
+  subgenre: PlatformerBlueprint["subgenre"] = "classic",
+  usedFirstBlocks?: Set<HorizontalBlockType>
 ): HorizontalBlockType[] {
-  const middleCandidates: HorizontalBlockType[] = [
+  const allCandidates: HorizontalBlockType[] = [
     "gap",
     "stairs",
     "bridge_chasm",
@@ -134,10 +136,32 @@ function normalizeHorizontalBlocks(
     "mystery_boxes",
     "wind_geyser",
   ];
+  const middleCandidates: HorizontalBlockType[] =
+    subgenre === "runner"
+      ? allCandidates.filter((b) => b !== "key_high")
+      : allCandidates;
+  const runnerKeyReplacements: HorizontalBlockType[] = [
+    "bounce",
+    "high_drop",
+    "tiny_islands",
+    "split_path",
+  ];
+
+  const pickFresh = (avoid: Set<string>): HorizontalBlockType => {
+    const fresh = middleCandidates.filter((b) => !avoid.has(b));
+    const pool = fresh.length > 0 ? fresh : middleCandidates;
+    return pool[Math.floor(rng() * pool.length)];
+  };
 
   const middle: HorizontalBlockType[] = [];
   for (const b of rawBlocks) {
     if (b === "start" || b === "goal" || b === "boss_goal") continue;
+    if (subgenre === "runner" && b === "key_high") {
+      middle.push(
+        runnerKeyReplacements[Math.floor(rng() * runnerKeyReplacements.length)]
+      );
+      continue;
+    }
     if (HORIZ_SET.has(b)) {
       middle.push(b as HorizontalBlockType);
     } else {
@@ -146,9 +170,40 @@ function normalizeHorizontalBlocks(
   }
 
   while (middle.length < 3) {
-    middle.push(middleCandidates[Math.floor(rng() * middleCandidates.length)]);
+    const avoid = new Set<string>(middle);
+    middle.push(pickFresh(avoid));
   }
   const trimmedMiddle = middle.slice(0, 6);
+
+  // Eliminate consecutive duplicate middle blocks
+  for (let i = 1; i < trimmedMiddle.length; i += 1) {
+    if (trimmedMiddle[i] === trimmedMiddle[i - 1]) {
+      const avoid = new Set<string>([trimmedMiddle[i - 1]]);
+      if (i + 1 < trimmedMiddle.length) avoid.add(trimmedMiddle[i + 1]);
+      trimmedMiddle[i] = pickFresh(avoid);
+    }
+  }
+
+  // Diversify the opening middle block across levels in the same game
+  if (usedFirstBlocks && usedFirstBlocks.has(trimmedMiddle[0])) {
+    const swapIdx = trimmedMiddle.findIndex(
+      (b, idx) => idx > 0 && !usedFirstBlocks.has(b)
+    );
+    if (swapIdx > 0) {
+      [trimmedMiddle[0], trimmedMiddle[swapIdx]] = [
+        trimmedMiddle[swapIdx],
+        trimmedMiddle[0],
+      ];
+    } else {
+      const avoid = new Set<string>([...usedFirstBlocks]);
+      if (trimmedMiddle.length > 1) avoid.add(trimmedMiddle[1]);
+      trimmedMiddle[0] = pickFresh(avoid);
+    }
+  }
+  if (usedFirstBlocks) {
+    usedFirstBlocks.add(trimmedMiddle[0]);
+  }
+
   const endBlock: HorizontalBlockType = isFinalLevel ? "boss_goal" : "goal";
 
   return ["start", ...trimmedMiddle, endBlock];
@@ -196,10 +251,17 @@ function buildHorizontalLevel(
   difficulty: Difficulty,
   subgenre: PlatformerBlueprint["subgenre"],
   accentColor: string,
-  rng: () => number
+  rng: () => number,
+  usedFirstMiddleBlocks?: Set<HorizontalBlockType>
 ): LevelDef {
   const isFinal = levelIndex === totalLevels - 1;
-  const blocks = normalizeHorizontalBlocks(bp.blocks, isFinal, rng);
+  const blocks = normalizeHorizontalBlocks(
+    bp.blocks,
+    isFinal,
+    rng,
+    subgenre,
+    usedFirstMiddleBlocks
+  );
   const spdMult = diffSpeedMult(difficulty);
   const defaultBehavior = inferEnemyBehavior(bp.enemySprite);
   const allowSecondEnemy = difficulty !== "easy" && levelIndex >= 1;
@@ -490,6 +552,35 @@ function buildHorizontalLevel(
     }
 
     if (block === "stairs") {
+      if (rng() < 0.45) {
+        // Variant 1: zigzag high-low-high stepping platforms
+        const highY = Math.max(58, cursorY - 22);
+        const lowY = ELEVATION_BANDS[0];
+        const nextBand = stepElevation(bandIdx, rng);
+        const exitY = ELEVATION_BANDS[nextBand];
+        const s1W = 34 + Math.max(0, jitterW);
+        const highX = cursorX + s1W + 14;
+        const lowX = highX + 46;
+        const exitX = lowX + 48;
+
+        platforms.push({ x: cursorX, y: cursorY, w: s1W, h: GROUND_H, kind: "solid" });
+        platforms.push({ x: highX, y: highY, w: 34, h: PLAT_H, kind: "solid" });
+        platforms.push({ x: lowX, y: lowY, w: 36, h: GROUND_H, kind: "solid" });
+        platforms.push({ x: exitX, y: exitY, w: 46, h: GROUND_H, kind: "solid" });
+
+        addCoinArc(coins, cursorX + s1W - 2, highX + 16, highY - 10, 8, 2);
+        coins.push(
+          { x: lowX + 18, y: lowY - 10 },
+          { x: exitX + 22, y: exitY - 10 }
+        );
+        pushEnemy(lowX + 18, lowY, 12);
+        tryPushCheckpoint(exitX + 16, exitY - 8);
+        bandIdx = nextBand;
+        cursorX = exitX + 46 + gapStep;
+        continue;
+      }
+
+      // Variant 0: classic 3-step ascending/descending staircase
       const ascending = bandIdx === 0 || (bandIdx === 1 && rng() < 0.5);
       const step1X = cursorX;
       const step2X = cursorX + 46;
@@ -524,9 +615,9 @@ function buildHorizontalLevel(
     if (block === "bridge_chasm") {
       // True chasm: NO ground underneath bridge area
       const isRunner = subgenre === "runner";
-      const leftW = isRunner ? 60 : 50;
+      const leftW = (isRunner ? 60 : 50) + jitterW;
       const chasmW = 64;
-      const rightW = 48;
+      const rightW = 48 + Math.max(0, -jitterW);
       const rightX = cursorX + leftW + chasmW;
 
       platforms.push({ x: cursorX, y: cursorY, w: leftW, h: GROUND_H, kind: "solid" });
@@ -549,14 +640,29 @@ function buildHorizontalLevel(
         bridgeW: chasmW - 8,
         color: accentColor,
       });
-      addCoinArc(coins, cursorX + leftW + 8, rightX - 6, cursorY - 12, 6, 3);
+      if (rng() < 0.4) {
+        const highY = Math.max(52, cursorY - 30);
+        platforms.push({
+          x: cursorX + leftW + 14,
+          y: highY,
+          w: 36,
+          h: PLAT_H,
+          kind: "solid",
+        });
+        coins.push(
+          { x: cursorX + leftW + 24, y: highY - 10 },
+          { x: cursorX + leftW + 40, y: highY - 10 }
+        );
+      } else {
+        addCoinArc(coins, cursorX + leftW + 8, rightX - 6, cursorY - 12, 6, 3);
+      }
       cursorX = rightX + rightW + gapStep;
       continue;
     }
 
     if (block === "key_high") {
       if (subgenre === "runner") {
-        // Pass-through forward arc for auto-runner (no backtracking)
+        // Runner has no keys: pass-through forward arc with coins or powerUp
         const entryW = 46;
         const arcPlatX = cursorX + 52;
         const exitX = cursorX + 102;
@@ -576,13 +682,19 @@ function buildHorizontalLevel(
         });
         platforms.push({ x: exitX, y: exitY, w: exitW, h: GROUND_H, kind: "solid" });
 
-        if (keys.length < 4) {
-          keys.push({ x: arcPlatX + 22, y: arcY - 10 });
+        if (!powerUpPlaced && bp.powerUp) {
+          tryPlacePowerUp(arcPlatX + 22, arcY - 14);
+          coins.push(
+            { x: arcPlatX + 10, y: arcY - 10 },
+            { x: arcPlatX + 34, y: arcY - 10 }
+          );
+        } else {
+          coins.push(
+            { x: arcPlatX + 10, y: arcY - 10 },
+            { x: arcPlatX + 22, y: arcY - 10 },
+            { x: arcPlatX + 34, y: arcY - 10 }
+          );
         }
-        coins.push(
-          { x: arcPlatX + 10, y: arcY - 10 },
-          { x: arcPlatX + 34, y: arcY - 10 }
-        );
         bandIdx = nextBand;
         cursorX = exitX + exitW + gapStep;
         continue;
@@ -614,6 +726,52 @@ function buildHorizontalLevel(
     }
 
     if (block === "hazard_moving") {
+      if (rng() < 0.45) {
+        // Variant 1: double shorter hazard pits with a mid-pillar and vertical lift
+        const entryW = 40;
+        const pit1W = 46;
+        const midX = cursorX + entryW + pit1W;
+        const midW = 28;
+        const pit2W = 48;
+        const exitX = midX + midW + pit2W;
+        const exitW = 44;
+        const nextBand = stepElevation(bandIdx, rng);
+        const exitY = ELEVATION_BANDS[nextBand];
+
+        platforms.push({ x: cursorX, y: cursorY, w: entryW, h: GROUND_H, kind: "solid" });
+        platforms.push({ x: cursorX + entryW + 2, y: 132, w: pit1W - 4, h: 12, kind: "hazard" });
+        platforms.push({
+          x: cursorX + entryW + 10,
+          y: cursorY - 4,
+          w: 26,
+          h: PLAT_H,
+          kind: "solid",
+        });
+        platforms.push({ x: midX, y: cursorY, w: midW, h: GROUND_H, kind: "solid" });
+        platforms.push({ x: midX + midW + 2, y: 132, w: pit2W - 4, h: 12, kind: "hazard" });
+        platforms.push({
+          x: midX + midW + 11,
+          y: cursorY - 10,
+          w: 26,
+          h: PLAT_H,
+          kind: "moving",
+          moveAxis: "y",
+          moveRange: 14,
+          moveSpeed: Math.round(20 * spdMult),
+        });
+        platforms.push({ x: exitX, y: exitY, w: exitW, h: GROUND_H, kind: "solid" });
+
+        tryPushCheckpoint(midX + 14, cursorY - 8);
+        coins.push(
+          { x: cursorX + entryW + 23, y: cursorY - 16 },
+          { x: midX + midW + 24, y: cursorY - 22 }
+        );
+        bandIdx = nextBand;
+        cursorX = exitX + exitW + gapStep;
+        continue;
+      }
+
+      // Variant 0: single hazard pit with moving/disappearing platform + solid island
       const entryW = 46;
       const pitW = 92;
       const exitW = 46;
@@ -742,6 +900,51 @@ function buildHorizontalLevel(
     }
 
     if (block === "split_path") {
+      if (rng() < 0.45) {
+        // Variant 1: lower conveyor/ice road + two stepped upper bonus islands
+        const entryW = 32;
+        const lowX = cursorX + 46;
+        const lowW = 104 + Math.max(0, jitterW);
+        const isl1X = cursorX + 48;
+        const isl1Y = Math.max(52, cursorY - 24);
+        const isl2X = isl1X + 54;
+        const isl2Y = Math.max(46, cursorY - 34);
+        const nextBand = stepElevation(bandIdx, rng);
+        const exitY = ELEVATION_BANDS[nextBand];
+        const exitX = lowX + lowW + 16;
+        const exitW = 40;
+        const lowKind = biomeSurfaceKind(bp.biome, subgenre, rng);
+
+        platforms.push({ x: cursorX, y: cursorY, w: entryW, h: GROUND_H, kind: "solid" });
+        platforms.push({
+          x: lowX,
+          y: cursorY,
+          w: lowW,
+          h: GROUND_H,
+          kind: lowKind,
+          ...(lowKind === "conveyor" ? { conveyorSpeed: 28 } : {}),
+        });
+        platforms.push({ x: isl1X, y: isl1Y, w: 36, h: PLAT_H, kind: "solid" });
+        platforms.push({ x: isl2X, y: isl2Y, w: 40, h: PLAT_H, kind: "solid" });
+        platforms.push({ x: exitX, y: exitY, w: exitW, h: GROUND_H, kind: "solid" });
+
+        coins.push(
+          { x: lowX + 28, y: cursorY - 10 },
+          { x: lowX + 68, y: cursorY - 10 },
+          { x: isl1X + 18, y: isl1Y - 10 }
+        );
+        if (!powerUpPlaced && bp.powerUp) {
+          tryPlacePowerUp(isl2X + 20, isl2Y - 14);
+        } else {
+          coins.push({ x: isl2X + 20, y: isl2Y - 10 });
+        }
+        pushEnemy(lowX + 50, cursorY, 20);
+        bandIdx = nextBand;
+        cursorX = exitX + exitW + gapStep;
+        continue;
+      }
+
+      // Variant 0: lower ground + single upper ledge (optional mystery block at 25%)
       const entryW = 32;
       const lowX = cursorX + 46;
       const lowW = 96;
@@ -766,7 +969,7 @@ function buildHorizontalLevel(
       });
       platforms.push({ x: exitX, y: exitY, w: exitW, h: GROUND_H, kind: "solid" });
 
-      if (rng() < 0.45) {
+      if (rng() < 0.25) {
         platforms.push({
           x: lowX + 42,
           y: cursorY - 28,
@@ -831,6 +1034,39 @@ function buildHorizontalLevel(
     }
 
     if (block === "high_drop") {
+      if (rng() < 0.45) {
+        // Variant 1: bounce launch up to high plateau + stepped descent
+        const entryW = 36;
+        const bounceX = cursorX + entryW + 2;
+        const highX = bounceX + 34;
+        const highY = ELEVATION_BANDS[2];
+        const highW = 46;
+        const midX = highX + highW + 22;
+        const midY = ELEVATION_BANDS[1];
+        const midW = 34;
+        const lowX = midX + midW + 22;
+        const lowY = ELEVATION_BANDS[0];
+        const lowW = 46;
+
+        platforms.push({ x: cursorX, y: cursorY, w: entryW, h: GROUND_H, kind: "solid" });
+        platforms.push({ x: bounceX, y: cursorY, w: 26, h: 8, kind: "bounce", bounceForce: 215 });
+        platforms.push({ x: highX, y: highY, w: highW, h: GROUND_H, kind: "solid" });
+        platforms.push({ x: midX, y: midY, w: midW, h: PLAT_H, kind: "solid" });
+        platforms.push({ x: lowX, y: lowY, w: lowW, h: GROUND_H, kind: "solid" });
+
+        if (!powerUpPlaced && bp.powerUp) {
+          tryPlacePowerUp(highX + 23, highY - 14);
+        } else {
+          coins.push({ x: highX + 23, y: highY - 10 });
+        }
+        addCoinArc(coins, highX + highW - 2, lowX + 8, midY - 10, 12, 3);
+        pushEnemy(lowX + 24, lowY, 14);
+        bandIdx = 0;
+        cursorX = lowX + lowW + gapStep;
+        continue;
+      }
+
+      // Variant 0: climb + long drop with coin arc
       let localX = cursorX;
       if (bandIdx === 0) {
         platforms.push({
@@ -865,23 +1101,81 @@ function buildHorizontalLevel(
     }
 
     if (block === "mystery_boxes") {
-      const groundW = 112;
-      platforms.push({ x: cursorX, y: cursorY, w: groundW, h: GROUND_H, kind: "solid" });
-
-      const boxY = cursorY - 28;
-      const useThreeBoxes = rng() < 0.55;
+      const variant = Math.floor(rng() * 3);
       const middleReward: "coin" | "powerUp" =
         !powerUpPlaced && bp.powerUp ? "powerUp" : "coin";
-      if (middleReward === "powerUp") powerUpPlaced = true;
 
-      platforms.push({ x: cursorX + 16, y: boxY, w: 12, h: 12, kind: "mystery", reward: "coin" });
-      platforms.push({ x: cursorX + 36, y: boxY, w: 12, h: 12, kind: "mystery", reward: middleReward });
-      if (useThreeBoxes) {
-        platforms.push({ x: cursorX + 56, y: boxY, w: 12, h: 12, kind: "mystery", reward: "coin" });
+      if (variant === 0) {
+        // Variant 0: clean floating ?-row overhead with NO breakable crates
+        const groundW = 88 + jitterW;
+        const boxY = cursorY - 28;
+        if (middleReward === "powerUp") powerUpPlaced = true;
+        platforms.push({ x: cursorX, y: cursorY, w: groundW, h: GROUND_H, kind: "solid" });
+        platforms.push({ x: cursorX + 18, y: boxY, w: 12, h: 12, kind: "mystery", reward: "coin" });
+        platforms.push({ x: cursorX + 38, y: boxY, w: 12, h: 12, kind: "mystery", reward: middleReward });
+        if (rng() < 0.5) {
+          platforms.push({ x: cursorX + 58, y: boxY, w: 12, h: 12, kind: "mystery", reward: "coin" });
+        }
+        coins.push(
+          { x: cursorX + 24, y: cursorY - 10 },
+          { x: cursorX + 64, y: cursorY - 10 }
+        );
+        if (rng() < 0.5) {
+          pushEnemy(cursorX + 44, cursorY, 16);
+        }
+        cursorX += groundW + gapStep;
+        continue;
       }
 
-      // Optional side cache behind breakable crates (off the main path)
-      const cacheX = cursorX + 78;
+      if (variant === 1) {
+        // Variant 1: jump gap with elevated ?-arch (NO breakable crates)
+        const leftW = 44 + Math.max(0, jitterW);
+        const nextBand = stepElevation(bandIdx, rng);
+        const rightY = ELEVATION_BANDS[nextBand];
+        const gapW = 24;
+        const rightX = cursorX + leftW + gapW;
+        const rightW = 48;
+        const archY = Math.max(46, Math.min(cursorY, rightY) - 28);
+        if (middleReward === "powerUp") powerUpPlaced = true;
+
+        platforms.push({ x: cursorX, y: cursorY, w: leftW, h: GROUND_H, kind: "solid" });
+        platforms.push({ x: rightX, y: rightY, w: rightW, h: GROUND_H, kind: "solid" });
+        platforms.push({
+          x: cursorX + leftW + 6,
+          y: archY,
+          w: 12,
+          h: 12,
+          kind: "mystery",
+          reward: middleReward,
+        });
+        platforms.push({
+          x: rightX + 18,
+          y: rightY - 28,
+          w: 12,
+          h: 12,
+          kind: "mystery",
+          reward: "coin",
+        });
+        addCoinArc(coins, cursorX + leftW - 4, rightX + 8, Math.min(cursorY, rightY) - 8, 8, 2);
+        bandIdx = nextBand;
+        cursorX = rightX + rightW + gapStep;
+        continue;
+      }
+
+      // Variant 2: breakable crate alcove + separate ?-block on entry side
+      const groundW = 108 + jitterW;
+      platforms.push({ x: cursorX, y: cursorY, w: groundW, h: GROUND_H, kind: "solid" });
+      if (middleReward === "powerUp") powerUpPlaced = true;
+      platforms.push({
+        x: cursorX + 18,
+        y: cursorY - 28,
+        w: 12,
+        h: 12,
+        kind: "mystery",
+        reward: middleReward,
+      });
+
+      const cacheX = cursorX + 66;
       const cacheY = cursorY - 22;
       platforms.push({ x: cacheX - 4, y: cacheY + 12, w: 30, h: PLAT_H, kind: "solid" });
       platforms.push({ x: cacheX, y: cacheY, w: 12, h: 12, kind: "breakable" });
@@ -896,6 +1190,49 @@ function buildHorizontalLevel(
     }
 
     if (block === "wind_geyser") {
+      if (rng() < 0.45) {
+        // Variant 1: wind geyser lifting between staggered mid/high platforms with vertical coin trail
+        const entryW = 36;
+        const midX = cursorX + 76;
+        const midY = Math.max(48, cursorY - 34);
+        const midW = 38;
+        const highX = midX + midW + 22;
+        const highY = Math.max(42, midY - 14);
+        const highW = 46;
+        const exitX = highX + highW + 22;
+        const exitW = 38;
+        const exitY = ELEVATION_BANDS[0];
+
+        platforms.push({ x: cursorX, y: cursorY, w: entryW, h: GROUND_H, kind: "solid" });
+        platforms.push({ x: midX, y: midY, w: midW, h: PLAT_H, kind: "solid" });
+        platforms.push({ x: highX, y: highY, w: highW, h: GROUND_H, kind: "solid" });
+        platforms.push({ x: exitX, y: exitY, w: exitW, h: GROUND_H, kind: "solid" });
+
+        if (windZones.length < 8) {
+          windZones.push({
+            x: cursorX + 38,
+            y: midY - 14,
+            w: 34,
+            h: cursorY - midY + 26,
+            force: 250,
+          });
+        }
+        coins.push(
+          { x: cursorX + 54, y: cursorY - 12 },
+          { x: cursorX + 54, y: midY + 12 },
+          { x: cursorX + 54, y: midY - 4 }
+        );
+        if (!powerUpPlaced && bp.powerUp) {
+          tryPlacePowerUp(highX + 23, highY - 14);
+        } else {
+          coins.push({ x: highX + 23, y: highY - 10 });
+        }
+        bandIdx = 0;
+        cursorX = exitX + exitW + gapStep;
+        continue;
+      }
+
+      // Variant 0: single updraft geyser lifting to a high plateau + exit
       const entryW = 38;
       const highY = Math.max(42, cursorY - 46);
       const highX = cursorX + 74;
@@ -995,7 +1332,7 @@ function buildHorizontalLevel(
     coins: coins.slice(0, 40),
     checkpoints: checkpoints.slice(0, 12),
     teleports: teleports.slice(0, 6),
-    keys: keys.length > 0 ? keys.slice(0, 6) : undefined,
+    keys: subgenre === "runner" || keys.length === 0 ? undefined : keys.slice(0, 6),
     switches: switches.length > 0 ? switches.slice(0, 6) : undefined,
     powerUps: powerUps.length > 0 ? powerUps.slice(0, 8) : undefined,
     windZones: windZones.length > 0 ? windZones.slice(0, 8) : undefined,
@@ -1178,6 +1515,8 @@ export function buildPlatformerFromBlueprint(
   const rng = mulberry32(seed);
   const totalLevels = blueprint.levels.length;
 
+  const usedFirstMiddleBlocks = new Set<HorizontalBlockType>();
+
   const builtLevels: LevelDef[] = blueprint.levels.map((lvlBp, idx) =>
     blueprint.subgenre === "jumper"
       ? buildVerticalLevel(lvlBp, idx, totalLevels, blueprint.difficulty, rng)
@@ -1188,7 +1527,8 @@ export function buildPlatformerFromBlueprint(
           blueprint.difficulty,
           blueprint.subgenre,
           blueprint.accentColor,
-          rng
+          rng,
+          usedFirstMiddleBlocks
         )
   );
 

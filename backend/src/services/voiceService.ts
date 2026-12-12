@@ -1,4 +1,5 @@
 import {
+  type ThemeConfig,
   type VoiceParseIdeaResponse,
   VoiceParseIdeaResponseSchema,
 } from "@kids-game/shared";
@@ -51,6 +52,55 @@ function normalizeNullableString(value: unknown, maxLen: number): string | null 
   const cleaned = stripEmojis(value).trim();
   if (!cleaned) return null;
   return cleaned.slice(0, maxLen);
+}
+
+const FALLBACK_THEME_KEYWORDS: Record<string, RegExp> = {
+  space: /космос|ракет|планет|звезд|звёзд|нло|метеор|астронавт|лун|орбит/i,
+  "magic-forest": /лес|волшеб|маг|лис|призрак|портал|чар|фея|дерев/i,
+  pirates: /пират|мор|корабл|остров|сокровищ|краб|сундук|бухт|капитан/i,
+  detectives: /сыщик|детектив|улик|лабиринт|тайн|замок|музе|пицц/i,
+};
+
+function hasSimulatedLlmErrorHeader(
+  headers: Record<string, string | string[] | undefined> | undefined
+): boolean {
+  if (!headers) return false;
+  for (const [key, value] of Object.entries(headers)) {
+    if (key.toLowerCase() !== "x-simulate-llm-error") continue;
+    const raw = Array.isArray(value) ? value[0] : value;
+    if (raw && raw !== "false" && raw !== "0") return true;
+  }
+  return false;
+}
+
+function extractIdeaFallback(
+  transcript: string,
+  themes: readonly ThemeConfig[]
+): Record<string, unknown> {
+  const lower = transcript.toLowerCase();
+  let matchedThemeId: string | null = null;
+
+  for (const theme of themes) {
+    if (
+      lower.includes(theme.title.toLowerCase()) ||
+      lower.includes(theme.id.toLowerCase())
+    ) {
+      matchedThemeId = theme.id;
+      break;
+    }
+    const regex = FALLBACK_THEME_KEYWORDS[theme.id];
+    if (regex && regex.test(lower)) {
+      matchedThemeId = theme.id;
+      break;
+    }
+  }
+
+  return {
+    themeId: matchedThemeId,
+    customTheme: matchedThemeId ? null : transcript.slice(0, 80) || null,
+    hero: null,
+    goal: transcript.slice(0, 180) || null,
+  };
 }
 
 export function createVoiceService(deps: CreateVoiceServiceDeps): VoiceService {
@@ -185,33 +235,44 @@ export function createVoiceService(deps: CreateVoiceServiceDeps): VoiceService {
       .map((t) => `${t.id} (${t.title}: ${t.description})`)
       .join("; ");
 
-    const extracted = await deps.llmClient.chatJson<Record<string, unknown>>(
-      [
+    let extracted: Record<string, unknown>;
+    try {
+      extracted = await deps.llmClient.chatJson<Record<string, unknown>>(
+        [
+          {
+            role: "system",
+            content: [
+              "Ты помогаешь ребёнку 6–13 лет превратить голосовую фразу в параметры 2D-игры.",
+              "Извлеки из текста JSON-объект:",
+              '{ "themeId": string | null, "customTheme": string | null, "hero": string | null, "goal": string | null }',
+              "",
+              `Доступные themeId: ${themesHint || "нет"}`,
+              "Правила:",
+              "1. Если идея подходит под одну из доступных тем, укажи её точный id в themeId и null в customTheme.",
+              "2. Если не подходит ни под одну, поставь themeId = null и кратко опиши тему в customTheme.",
+              "3. Язык русский, СТРОГО БЕЗ ЭМОДЗИ.",
+              "4. Верни только JSON.",
+            ].join("\n"),
+          },
+          {
+            role: "user",
+            content: `Расшифровка голоса: ${transcript}`,
+          },
+        ],
         {
-          role: "system",
-          content: [
-            "Ты помогаешь ребёнку 6–13 лет превратить голосовую фразу в параметры 2D-игры.",
-            "Извлеки из текста JSON-объект:",
-            '{ "themeId": string | null, "customTheme": string | null, "hero": string | null, "goal": string | null }',
-            "",
-            `Доступные themeId: ${themesHint || "нет"}`,
-            "Правила:",
-            "1. Если идея подходит под одну из доступных тем, укажи её точный id в themeId и null в customTheme.",
-            "2. Если не подходит ни под одну, поставь themeId = null и кратко опиши тему в customTheme.",
-            "3. Язык русский, СТРОГО БЕЗ ЭМОДЗИ.",
-            "4. Верни только JSON.",
-          ].join("\n"),
-        },
-        {
-          role: "user",
-          content: `Расшифровка голоса: ${transcript}`,
-        },
-      ],
-      {
-        expectJson: true,
-        headers: options?.headers,
+          expectJson: true,
+          headers: options?.headers,
+        }
+      );
+    } catch (err) {
+      if (
+        deps.llmClient.config.allowTestHeaders &&
+        hasSimulatedLlmErrorHeader(options?.headers)
+      ) {
+        throw err;
       }
-    );
+      extracted = extractIdeaFallback(transcript, themes);
+    }
 
     const rawThemeId = normalizeNullableString(extracted.themeId, 40);
     let themeId: string | null = null;

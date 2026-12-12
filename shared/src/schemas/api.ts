@@ -86,6 +86,7 @@ export type VoiceParseIdeaResponse = z.infer<typeof VoiceParseIdeaResponseSchema
 // --- Games: генерация, ИИ-правка, публикация (ФТ-2, ФТ-3, ФТ-6) ---
 export const GenerateGameRequestSchema = z
   .object({
+    mode: GameModeSchema.optional(),
     themeId: z.string().trim().max(40).optional(),
     customTheme: z.string().trim().max(80).optional(),
     hero: z.string().trim().max(60).optional(),

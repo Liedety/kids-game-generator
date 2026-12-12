@@ -28,6 +28,12 @@ import {
   VIEW_W,
   type PlatformerInput,
 } from "../platformerCore.ts";
+import {
+  createShooterState,
+  renderShooterFrame,
+  stepShooter,
+  type ShooterInput,
+} from "../shooterCore.ts";
 
 const EMOJI_REGEX = /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u;
 
@@ -40,10 +46,23 @@ const IDLE_INPUT: PlatformerInput = {
 };
 
 describe("Modular 2D Pixel-Art Platformer Engine", () => {
-  it("validates all 7 SAMPLE_GAMES initialize and step cleanly without emojis", () => {
-    expect(SAMPLE_GAMES).toHaveLength(7);
+  it("validates all 9 SAMPLE_GAMES initialize and step cleanly without emojis", () => {
+    expect(SAMPLE_GAMES).toHaveLength(9);
     for (const game of SAMPLE_GAMES) {
       expect(EMOJI_REGEX.test(JSON.stringify(game))).toBe(false);
+      if (game.mode === "shooter") {
+        const st = createShooterState(game);
+        for (let i = 0; i < 15; i += 1) {
+          stepShooter(
+            st,
+            game,
+            { left: false, right: false, fireHeld: false, firePressed: false, dashPressed: false },
+            0.016
+          );
+        }
+        expect(Number.isFinite(st.px)).toBe(true);
+        continue;
+      }
       const state = createPlatformerState(game);
       for (let i = 0; i < 20; i += 1) {
         stepPlatformer(state, game, IDLE_INPUT, 0.016);
@@ -1082,5 +1101,410 @@ describe("Modular 2D Pixel-Art Platformer Engine", () => {
     stepPlatformer(st, game, { ...IDLE_INPUT, jumpPressed: true }, 0.016);
     expect(st.introCardActive).toBe(false);
     expect(st.elapsed).toBeGreaterThan(startElapsed);
+  });
+
+  it("runs Radiant-lite shooter core (move, autofire, dash, drops, soft retry, boss win) with exact ctx.save count", () => {
+    const shooterGame = structuredClone(SAMPLE_GAMES.find((g) => g.mode === "shooter")!);
+    const idle: ShooterInput = {
+      left: false,
+      right: false,
+      fireHeld: false,
+      firePressed: false,
+      dashPressed: false,
+    };
+
+    const st = createShooterState(shooterGame, { showIntroCard: true });
+    expect(st.introCardActive).toBe(true);
+    expect(st.hp).toBe(3);
+    expect(st.enemies.length).toBeGreaterThanOrEqual(8);
+    expect(st.enemies.some((e) => e.maxHp >= 2)).toBe(true);
+    expect(st.enemies.some((e) => e.leaderDrop && e.maxHp >= 2)).toBe(true);
+
+    // Dismiss intro with right move and shoot
+    const startX = st.px;
+    const sfx = stepShooter(st, shooterGame, { ...idle, right: true, firePressed: true }, 0.05);
+    expect(st.introCardActive).toBe(false);
+    expect(st.muzzleFlashT).toBeGreaterThan(0);
+    stepShooter(st, shooterGame, { ...idle, right: true, fireHeld: true }, 0.05);
+    expect(st.px).toBeGreaterThan(startX);
+    expect(st.bullets.some((b) => b.fromPlayer)).toBe(true);
+    expect(sfx).toContain("shoot");
+
+    // Multi-HP armored enemy survives first hit with hitFlashT & recoil
+    const toughEnemy = st.enemies.find((e) => e.maxHp >= 2)!;
+    const hpBefore = toughEnemy.hp;
+    st.bullets.push({
+      x: toughEnemy.x + 4,
+      y: toughEnemy.y + 4,
+      vx: 0,
+      vy: -20,
+      fromPlayer: true,
+      life: 1,
+    });
+    const hitSfx = stepShooter(st, shooterGame, idle, 0.016);
+    expect(hitSfx).toContain("bossHit");
+    expect(toughEnemy.alive).toBe(true);
+    expect(toughEnemy.hp).toBe(hpBefore - 1);
+    expect(toughEnemy.hitFlashT).toBeGreaterThan(0);
+
+    // Dash triggers invulnerability window & cooldown
+    const sfxDash = stepShooter(st, shooterGame, { ...idle, dashPressed: true }, 0.016);
+    expect(sfxDash).toContain("dash");
+    expect(st.dashT).toBeGreaterThan(0);
+    expect(st.dashCooldownT).toBeGreaterThan(0);
+
+    // Power-up drops apply spread, freeze, heart
+    st.hp = 2;
+    st.drops.push(
+      { x: st.px, y: st.py, vy: 0, kind: "spread", got: false },
+      { x: st.px, y: st.py, vy: 0, kind: "freeze", got: false },
+      { x: st.px, y: st.py, vy: 0, kind: "heart", got: false }
+    );
+    stepShooter(st, shooterGame, idle, 0.016);
+    expect(st.spreadT).toBeGreaterThan(0);
+    expect(st.freezeT).toBeGreaterThan(0);
+    expect(st.hp).toBe(3);
+
+    // Defeat all waves -> boss spawns -> defeat boss -> win
+    st.waveIndex = shooterGame.shooter!.waves.length - 1;
+    st.enemies.forEach((e) => {
+      e.alive = false;
+    });
+    stepShooter(st, shooterGame, idle, 0.016);
+    expect(st.inBoss).toBe(true);
+    expect(st.boss).not.toBeNull();
+
+    st.boss!.hp = 1;
+    st.bullets.push({
+      x: st.boss!.x + 12,
+      y: st.boss!.y + 10,
+      vx: 0,
+      vy: -20,
+      fromPlayer: true,
+      life: 1,
+    });
+    const winSfx = stepShooter(st, shooterGame, idle, 0.016);
+    expect(winSfx).toContain("win");
+    expect(st.won).toBe(true);
+
+    // Render frame keeps exact save/restore = 1
+    let saveCount = 0;
+    let restoreCount = 0;
+    const mockCtx = {
+      canvas: { width: 640, height: 480 },
+      fillStyle: "",
+      strokeStyle: "",
+      lineWidth: 1,
+      font: "",
+      textAlign: "left",
+      textBaseline: "alphabetic",
+      save() {
+        saveCount += 1;
+      },
+      restore() {
+        restoreCount += 1;
+      },
+      scale() {},
+      translate() {},
+      fillRect() {},
+      strokeRect() {},
+      fillText() {},
+    } as unknown as CanvasRenderingContext2D;
+
+    renderShooterFrame(mockCtx, st, shooterGame, 2000);
+    expect(saveCount).toBe(1);
+    expect(restoreCount).toBe(1);
+  });
+
+  it("spawns diamond/pincer/wall formations and fires all 4 boss attack patterns", () => {
+    const base = structuredClone(SAMPLE_GAMES.find((g) => g.mode === "shooter")!);
+    const idle = {
+      left: false,
+      right: false,
+      fireHeld: false,
+      firePressed: false,
+      dashPressed: false,
+    };
+
+    // Verify diamond, pincer, and wall wave spawning
+    for (const pattern of ["diamond", "pincer", "wall"] as const) {
+      const g = structuredClone(base);
+      g.shooter!.waves[0] = { ...g.shooter!.waves[0], pattern };
+      const s = createShooterState(g, { showIntroCard: false });
+      expect(s.enemies.length).toBeGreaterThanOrEqual(8);
+      expect(s.enemies.every((e) => e.pattern === pattern)).toBe(true);
+      if (pattern === "pincer") {
+        // Center corridor stays open between left flank and right flank
+        expect(s.enemies.some((e) => e.baseX < 55)).toBe(true);
+        expect(s.enemies.some((e) => e.baseX > 95)).toBe(true);
+        expect(s.enemies.some((e) => e.baseX >= 60 && e.baseX <= 92)).toBe(false);
+      }
+      if (pattern === "wall") {
+        expect(s.enemies).toHaveLength(12);
+      }
+    }
+
+    // Verify all 4 boss attack patterns emit expected bullet counts
+    const expectedCounts = { spread: 3, aimed: 2, rain: 4, burst: 3 } as const;
+    for (const attackPattern of ["spread", "aimed", "rain", "burst"] as const) {
+      const g = structuredClone(base);
+      g.shooter!.boss.attackPattern = attackPattern;
+      const s = createShooterState(g, { showIntroCard: false });
+      s.waveIndex = g.shooter!.waves.length - 1;
+      s.enemies.forEach((e) => {
+        e.alive = false;
+      });
+      stepShooter(s, g, idle, 0.016);
+      expect(s.boss?.attackPattern).toBe(attackPattern);
+      s.boss!.fireTimer = 0;
+      stepShooter(s, g, idle, 0.016);
+      const enemyBullets = s.bullets.filter((b) => !b.fromPlayer);
+      expect(enemyBullets).toHaveLength(expectedCounts[attackPattern]);
+    }
+  });
+
+  it("plays 16-bit death effects for enemies and bosses in both platformer and shooter with exact save/restore = 1", () => {
+    let saveCount = 0;
+    let restoreCount = 0;
+    const mockCtx = {
+      canvas: { width: 640, height: 480 },
+      fillStyle: "",
+      strokeStyle: "",
+      lineWidth: 1,
+      globalAlpha: 1,
+      font: "",
+      textAlign: "left",
+      textBaseline: "alphabetic",
+      save() {
+        saveCount += 1;
+      },
+      restore() {
+        restoreCount += 1;
+      },
+      scale() {},
+      translate() {},
+      fillRect() {},
+      strokeRect() {},
+      fillText() {},
+      measureText(t: string) {
+        return { width: t.length * 6 };
+      },
+    } as unknown as CanvasRenderingContext2D;
+
+    // 1. Platformer stomp & boss death effect
+    const platGame = structuredClone(SAMPLE_GAMES[0]);
+    const platLevel = platGame.levels![0];
+    const pSt = createPlatformerState(platGame, 0, { showIntroCard: false });
+    if (pSt.enemies.length > 0) {
+      const targetEn = pSt.enemies[0];
+      platLevel.enemies[targetEn.index].stompable = true;
+      pSt.px = targetEn.x;
+      pSt.py = targetEn.y - 6;
+      pSt.vy = 40;
+      stepPlatformer(
+        pSt,
+        platGame,
+        { left: false, right: false, jumpPressed: false, jumpHeld: false, dashPressed: false },
+        0.016
+      );
+      expect(pSt.deathEffects.some((fx) => fx.kind === "enemy_stomp")).toBe(true);
+    }
+
+    // Trigger boss death effect via projectile
+    platLevel.boss = {
+      x: 40,
+      y: 80,
+      sprite: "dragon",
+      hp: 1,
+      pattern: "patrol",
+      speed: 20,
+      range: 20,
+    };
+    const bossSt = createPlatformerState(platGame, 0, { showIntroCard: false });
+    bossSt.boss = {
+      x: 40,
+      y: 80,
+      baseX: 40,
+      baseY: 80,
+      vy: 0,
+      dir: 1,
+      hp: 1,
+      maxHp: 1,
+      phase: 0,
+      hopCooldown: 1,
+      hitFlashT: 0,
+      alive: true,
+    };
+    bossSt.projectiles.push({
+      x: 44,
+      y: 84,
+      vx: 20,
+      vy: 0,
+      kind: "star",
+      life: 1,
+    });
+    stepPlatformer(
+      bossSt,
+      platGame,
+      { left: false, right: false, jumpPressed: false, jumpHeld: false, dashPressed: false },
+      0.016
+    );
+    expect(bossSt.boss?.alive).toBe(false);
+    expect(bossSt.deathEffects.some((fx) => fx.kind === "boss")).toBe(true);
+
+    saveCount = 0;
+    restoreCount = 0;
+    renderPlatformerFrame(mockCtx, bossSt, platGame, 2000);
+    expect(saveCount).toBe(1);
+    expect(restoreCount).toBe(1);
+
+    // Advance past boss death duration -> cleaned up
+    for (let i = 0; i < 30; i += 1) {
+      stepPlatformer(
+        bossSt,
+        platGame,
+        { left: false, right: false, jumpPressed: false, jumpHeld: false, dashPressed: false },
+        0.05
+      );
+    }
+    expect(bossSt.deathEffects).toHaveLength(0);
+
+    // 2. Shooter enemy blast & boss cascading explosion during won state
+    const shGame = structuredClone(SAMPLE_GAMES.find((g) => g.mode === "shooter")!);
+    const shSt = createShooterState(shGame, { showIntroCard: false });
+    const idle = {
+      left: false,
+      right: false,
+      fireHeld: false,
+      firePressed: false,
+      dashPressed: false,
+    };
+    const firstEn = shSt.enemies[0];
+    firstEn.hp = 1;
+    shSt.bullets.push({
+      x: firstEn.x + 5,
+      y: firstEn.y + 5,
+      vx: 0,
+      vy: -20,
+      fromPlayer: true,
+      life: 1,
+    });
+    stepShooter(shSt, shGame, idle, 0.016);
+    expect(shSt.deathEffects.some((fx) => fx.kind === "enemy_blast")).toBe(true);
+
+    shSt.waveIndex = shGame.shooter!.waves.length - 1;
+    shSt.enemies.forEach((e) => {
+      e.alive = false;
+    });
+    stepShooter(shSt, shGame, idle, 0.016);
+    shSt.boss!.hp = 1;
+    shSt.bullets.push({
+      x: shSt.boss!.x + 12,
+      y: shSt.boss!.y + 10,
+      vx: 0,
+      vy: -20,
+      fromPlayer: true,
+      life: 1,
+    });
+    stepShooter(shSt, shGame, idle, 0.016);
+    expect(shSt.won).toBe(true);
+    expect(shSt.deathEffects.some((fx) => fx.kind === "boss")).toBe(true);
+
+    // Render mid-explosion (before victory screen appears at winElapsed >= 1.0)
+    saveCount = 0;
+    restoreCount = 0;
+    renderShooterFrame(mockCtx, shSt, shGame, 2500);
+    expect(saveCount).toBe(1);
+    expect(restoreCount).toBe(1);
+
+    // Step through explosion while won === true -> clears cleanly and renders victory card
+    for (let i = 0; i < 30; i += 1) {
+      stepShooter(shSt, shGame, idle, 0.05);
+    }
+    expect(shSt.deathEffects).toHaveLength(0);
+    expect(shSt.winElapsed).toBeGreaterThanOrEqual(1.0);
+
+    saveCount = 0;
+    restoreCount = 0;
+    renderShooterFrame(mockCtx, shSt, shGame, 3500);
+    expect(saveCount).toBe(1);
+    expect(restoreCount).toBe(1);
+  });
+
+  it("plays gentle game-over animation before retrying wave in shooter with exact save/restore = 1", () => {
+    const shGame = structuredClone(SAMPLE_GAMES.find((g) => g.mode === "shooter")!);
+    const st = createShooterState(shGame, { showIntroCard: false });
+    const idle = {
+      left: false,
+      right: false,
+      fireHeld: false,
+      firePressed: false,
+      dashPressed: false,
+    };
+
+    // Hit hero at 1 HP -> triggers gameOver animation instead of instant reset
+    st.hp = 1;
+    st.invulnT = 0;
+    st.bullets.push({
+      x: st.px + 5,
+      y: st.py + 5,
+      vx: 0,
+      vy: 0,
+      fromPlayer: false,
+      life: 1,
+    });
+    stepShooter(st, shGame, idle, 0.016);
+    expect(st.hp).toBe(0);
+    expect(st.gameOverT).toBeGreaterThan(0);
+
+    let saveCount = 0;
+    let restoreCount = 0;
+    const mockCtx = {
+      canvas: { width: 640, height: 480 },
+      fillStyle: "",
+      strokeStyle: "",
+      lineWidth: 1,
+      globalAlpha: 1,
+      font: "",
+      textAlign: "left",
+      textBaseline: "alphabetic",
+      save() {
+        saveCount += 1;
+      },
+      restore() {
+        restoreCount += 1;
+      },
+      scale() {},
+      translate() {},
+      fillRect() {},
+      strokeRect() {},
+      fillText() {},
+      measureText(t: string) {
+        return { width: t.length * 6 };
+      },
+    } as unknown as CanvasRenderingContext2D;
+
+    // Render hero burst phase and overlay card phase
+    renderShooterFrame(mockCtx, st, shGame, 1000);
+    expect(saveCount).toBe(1);
+    expect(restoreCount).toBe(1);
+
+    for (let i = 0; i < 8; i += 1) {
+      stepShooter(st, shGame, idle, 0.05);
+    }
+    expect(st.gameOverElapsed).toBeGreaterThanOrEqual(0.22);
+    saveCount = 0;
+    restoreCount = 0;
+    renderShooterFrame(mockCtx, st, shGame, 1400);
+    expect(saveCount).toBe(1);
+    expect(restoreCount).toBe(1);
+
+    // Let timer expire -> wave retries with full HP and invulnerability
+    for (let i = 0; i < 30; i += 1) {
+      stepShooter(st, shGame, idle, 0.05);
+    }
+    expect(st.gameOverT).toBe(0);
+    expect(st.hp).toBe(st.maxHp);
+    expect(st.invulnT).toBeGreaterThan(0);
   });
 });

@@ -357,7 +357,13 @@ describe("Platformer Block Builder", () => {
     const sw = runnerBuilt.levels![0].switches![0];
     // Switch placed early before chasm edge (bridgeX - sw.x >= 36)
     expect(sw.bridgeX - sw.x).toBeGreaterThanOrEqual(36);
-    expect(runnerBuilt.levels![0].keys?.length).toBe(1);
+    expect(runnerBuilt.levels![0].keys).toBeUndefined();
+
+    // Validator also strips manually injected keys on runner levels
+    const withInjectedKey = structuredClone(runnerBuilt);
+    withInjectedKey.levels![0].keys = [{ x: 80, y: 80 }];
+    const revalidated = validateAndSanitizePlatformerGame(withInjectedKey);
+    expect(revalidated.levels![0].keys).toBeUndefined();
 
     const jumperBp = makeBaseBlueprint({
       subgenre: "jumper",
@@ -602,33 +608,83 @@ describe("Platformer Block Builder", () => {
     expect(lvl1.platforms).not.toEqual(lvl2.platforms);
   });
 
-  it("builds mystery_boxes and wind_geyser cleanly and preserves windZones through validator", () => {
+  it("builds varied mystery_boxes layouts and wind_geyser cleanly across seeds", () => {
+    const breakableCounts = new Set<number>();
+    const mysteryCounts = new Set<number>();
+    for (let seed = 100; seed < 140; seed += 1) {
+      const bp = makeBaseBlueprint({
+        seed,
+        levels: [
+          {
+            name: "Интерактив",
+            biome: "space",
+            weather: "stars",
+            itemSprite: "coin",
+            enemySprite: "ufo",
+            goalSprite: "flag",
+            powerUp: "superJump",
+            blocks: ["start", "mystery_boxes", "wind_geyser", "goal"],
+          },
+        ],
+      });
+      const built = buildPlatformerFromBlueprint(bp);
+      const validated = validateAndSanitizePlatformerGame(built);
+      const lvl = validated.levels![0];
+
+      const mysteries = lvl.platforms.filter((p) => p.kind === "mystery");
+      const breakables = lvl.platforms.filter((p) => p.kind === "breakable");
+      expect(mysteries.length).toBeGreaterThanOrEqual(1);
+      expect(lvl.windZones?.length).toBe(1);
+      expect(lvl.windZones![0].force).toBe(250);
+      breakableCounts.add(breakables.length);
+      mysteryCounts.add(mysteries.length);
+    }
+    expect(breakableCounts.has(0)).toBe(true);
+    expect(breakableCounts.has(2)).toBe(true);
+    expect(mysteryCounts.size).toBeGreaterThanOrEqual(2);
+  });
+
+  it("diversifies consecutive duplicate blocks and repeated level openers across a game", () => {
     const bp = makeBaseBlueprint({
-      seed: 31415,
+      seed: 2026,
       levels: [
         {
-          name: "Интерактив",
-          biome: "space",
-          weather: "stars",
+          name: "Ур 1",
+          biome: "forest",
+          weather: "clouds",
           itemSprite: "coin",
-          enemySprite: "ufo",
+          enemySprite: "slime",
           goalSprite: "flag",
-          powerUp: "superJump",
-          blocks: ["start", "mystery_boxes", "wind_geyser", "goal"],
+          blocks: ["start", "gap", "gap", "stairs", "goal"],
+        },
+        {
+          name: "Ур 2",
+          biome: "desert",
+          weather: "clouds",
+          itemSprite: "gem",
+          enemySprite: "crab",
+          goalSprite: "chest",
+          blocks: ["start", "gap", "stairs", "bounce", "goal"],
+        },
+        {
+          name: "Ур 3",
+          biome: "lava",
+          weather: "embers",
+          itemSprite: "star",
+          enemySprite: "dragon",
+          goalSprite: "trophy",
+          blocks: ["start", "gap", "stairs", "high_drop", "boss_goal"],
         },
       ],
     });
     const built = buildPlatformerFromBlueprint(bp);
     const validated = validateAndSanitizePlatformerGame(built);
-    const lvl = validated.levels![0];
+    expect(validated.levels!.length).toBe(3);
 
-    const mysteries = lvl.platforms.filter((p) => p.kind === "mystery");
-    const breakables = lvl.platforms.filter((p) => p.kind === "breakable");
-    expect(mysteries.length).toBeGreaterThanOrEqual(2);
-    expect(mysteries.some((p) => p.reward === "powerUp")).toBe(true);
-    expect(breakables.length).toBe(2);
-    expect(lvl.windZones?.length).toBe(1);
-    expect(lvl.windZones![0].force).toBe(250);
+    const geometries = validated.levels!.map((l) =>
+      JSON.stringify(l.platforms.slice(0, 6))
+    );
+    expect(new Set(geometries).size).toBe(3);
   });
 
   it("keeps teleport destinations enemy-free and enforces minimum checkpoint spacing", () => {

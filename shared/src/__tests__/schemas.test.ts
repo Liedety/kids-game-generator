@@ -33,22 +33,29 @@ const THEMES_DIR = path.resolve(__dirname, "../../../config/themes");
 const EMOJI_REGEX = /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u;
 
 describe("@kids-game/shared schemas & fixtures", () => {
-  it("validates all 7 platformer SAMPLE_GAMES covering all subgenres without emojis", () => {
-    expect(SAMPLE_GAMES).toHaveLength(7);
+  it("validates all 9 SAMPLE_GAMES (7 platformer + 2 shooter) without emojis", () => {
+    expect(SAMPLE_GAMES).toHaveLength(9);
     const coverArts = new Set<string>();
     const subgenres = new Set<string>();
+    const modes = new Set<string>();
 
     for (const sample of SAMPLE_GAMES) {
       const parsed = GameDefinitionSchema.parse(sample);
-      expect(parsed.mode).toBe("platformer");
+      modes.add(parsed.mode);
       subgenres.add(parsed.subgenre);
       if (parsed.coverArt) coverArts.add(parsed.coverArt);
-      expect(parsed.level.platforms.length).toBeGreaterThanOrEqual(5);
+      if (parsed.mode === "platformer") {
+        expect(parsed.level.platforms.length).toBeGreaterThanOrEqual(5);
+      } else {
+        expect(parsed.shooter?.waves.length).toBeGreaterThanOrEqual(5);
+        expect(parsed.shooter?.boss).toBeDefined();
+      }
       expect(parsed.introLine).toBeTruthy();
       expect(parsed.victoryLine).toBeTruthy();
       expect(EMOJI_REGEX.test(JSON.stringify(parsed))).toBe(false);
     }
 
+    expect(modes).toEqual(new Set(["platformer", "shooter"]));
     expect(coverArts).toEqual(new Set(["catPizza", "dino", "tower", "castle"]));
     expect(subgenres).toEqual(new Set(PLATFORMER_SUBGENRES));
   });
@@ -100,7 +107,7 @@ describe("@kids-game/shared schemas & fixtures", () => {
     let totalSwitches = 0;
     let totalBosses = 0;
 
-    for (const sample of SAMPLE_GAMES) {
+    for (const sample of SAMPLE_GAMES.filter((g) => g.mode === "platformer")) {
       const parsed = GameDefinitionSchema.parse(sample);
       const levels = getGameLevels(parsed);
       expect(levels).toHaveLength(3);
@@ -188,7 +195,7 @@ describe("@kids-game/shared schemas & fixtures", () => {
 
   it("validates expanded sprite catalog, hero gear fields, and customSpriteHalf normalization", () => {
     expect(HERO_SPRITES).toEqual(
-      expect.arrayContaining(["capybara", "unicorn", "panda", "dog", "frog", "shark"])
+      expect.arrayContaining(["capybara", "unicorn", "panda", "dog", "frog", "shark", "sage"])
     );
     expect(ENEMY_SPRITES).toEqual(
       expect.arrayContaining(["alien", "skeleton", "pumpkin", "shark_bot"])

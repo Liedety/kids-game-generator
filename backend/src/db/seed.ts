@@ -66,7 +66,7 @@ export function seedSampleGames(db: SqliteDatabase): SeedResult {
 
     for (let i = 0; i < SAMPLE_GAMES.length; i += 1) {
       const def = GameDefinitionSchema.parse(SAMPLE_GAMES[i]);
-      const gameId = `sample-game-${i + 1}-${def.coverArt ?? def.subgenre}`;
+      const gameId = `sample-game-${i + 1}-${def.coverArt ?? (def.mode === "shooter" ? `shooter-${i + 1}` : def.subgenre)}`;
       const serialized = JSON.stringify(def);
       const publishedAt = new Date(
         SEED_BASE_TIME_MS + i * 60 * 60 * 1000

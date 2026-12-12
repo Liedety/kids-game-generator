@@ -4,6 +4,7 @@ import {
   normalizeCustomSpriteHalf,
   resolveVisualStyle,
   type BiomeType,
+  type EnemySpriteId,
   type GameDefinition,
   type LevelDef,
   type PlatformTile,
@@ -28,6 +29,12 @@ import {
   SWITCH_ON_MATRIX,
 } from "./pixelSprites.ts";
 import { deriveVisualPalette } from "./paletteShade.ts";
+import {
+  createDeathEffect,
+  renderDeathEffects16Bit,
+  stepDeathEffects,
+  type DeathEffect,
+} from "./deathEffects.ts";
 import {
   startLevelReveal,
   startLevelTransition,
@@ -212,6 +219,7 @@ export interface PlatformerSimState {
   checkpointsHit: boolean[];
   checkpointsRaise: number[];
   sparks: RuntimeSpark[];
+  deathEffects: DeathEffect[];
   animTime: number;
   squashX: number;
   squashY: number;
@@ -445,6 +453,7 @@ function buildLevelFields(
     checkpointsHit: level.checkpoints.map(() => false),
     checkpointsRaise: level.checkpoints.map(() => 0),
     sparks: [],
+    deathEffects: [],
     animTime: 0,
     squashX: 1,
     squashY: 1,
@@ -1134,6 +1143,22 @@ export function stepPlatformer(
         en.alive = false;
         consumed = true;
         state.score += 25;
+        state.deathEffects.push(
+          createDeathEffect({
+            kind: "enemy_blast",
+            x: en.x - 2,
+            y: en.y - 2,
+            sprite: level.enemies[en.index]?.sprite ?? "slime",
+            scale: 2,
+            flipX: en.dir < 0,
+            primary: palette.hazard,
+            primaryLight: "#FFFFFF",
+            primaryDark: "#7F1D1D",
+            accent: palette.accent,
+            outline: "#101418",
+            scoreLabel: "+25",
+          })
+        );
         addBurst(state, en.x + 4, en.y + 4, "#FFFFFF", 6);
         sfxOut.push("stomp");
         break;
@@ -1145,7 +1170,7 @@ export function stepPlatformer(
       const b = state.boss;
       if (rectsOverlap(proj.x, proj.y, 4, 4, b.x, b.y, BOSS_SIZE, BOSS_SIZE)) {
         consumed = true;
-        damageBoss(state, b, palette, sfxOut);
+        damageBoss(state, b, palette, sfxOut, level.boss?.sprite ?? "dragon");
       }
     }
 
@@ -1237,6 +1262,22 @@ export function stepPlatformer(
         state.vy = -125;
         state.jumpsLeft = Math.max(1, hero.maxJumps - 1);
         state.score += 25;
+        state.deathEffects.push(
+          createDeathEffect({
+            kind: "enemy_stomp",
+            x: en.x - 2,
+            y: en.y - 2,
+            sprite: edef.sprite,
+            scale: 2,
+            flipX: en.dir < 0,
+            primary: palette.hazard,
+            primaryLight: "#FFFFFF",
+            primaryDark: "#7F1D1D",
+            accent: palette.accent,
+            outline: "#101418",
+            scoreLabel: "+25",
+          })
+        );
         addBurst(state, en.x + 4, en.y + 4, "#FFFFFF", 6);
         sfxOut.push("stomp");
       } else if (state.hurtFlashT <= 0) {
@@ -1318,7 +1359,7 @@ export function stepPlatformer(
         state.hurtFlashT = Math.max(state.hurtFlashT, 0.35);
         state.jumpsLeft = Math.max(1, hero.maxJumps - 1);
         if (b.hitFlashT <= 0) {
-          damageBoss(state, b, palette, sfxOut);
+          damageBoss(state, b, palette, sfxOut, level.boss?.sprite ?? "dragon");
         }
       } else if (state.hurtFlashT <= 0 && b.hitFlashT <= 0) {
         handlePlayerHit(state, sfxOut, true);
@@ -1370,6 +1411,7 @@ export function stepPlatformer(
 
   updateCamera(state, level, dt);
   updateSparks(state, dt);
+  state.deathEffects = stepDeathEffects(state.deathEffects, dt);
   return sfxOut;
 }
 
@@ -1452,7 +1494,8 @@ function damageBoss(
   state: PlatformerSimState,
   boss: RuntimeBoss,
   palette: WorldPalette,
-  sfxOut: RetroSfxKind[]
+  sfxOut: RetroSfxKind[],
+  bossSprite: EnemySpriteId = "dragon"
 ): void {
   boss.hp -= 1;
   boss.hitFlashT = 0.25;
@@ -1465,6 +1508,22 @@ function damageBoss(
     state.toastText = "БОСС ПОВЕРЖЕН!";
     state.toastT = 1.8;
     triggerShake(state, 0.24, 2.8);
+    state.deathEffects.push(
+      createDeathEffect({
+        kind: "boss",
+        x: boss.x - 1,
+        y: boss.y - 1,
+        sprite: bossSprite,
+        scale: 3,
+        flipX: boss.dir < 0,
+        primary: palette.hazard,
+        primaryLight: "#FFFFFF",
+        primaryDark: "#7F1D1D",
+        accent: palette.accent,
+        outline: "#101418",
+        scoreLabel: "+100",
+      })
+    );
     addBurst(state, boss.x + 8, boss.y + 8, "#FFFFFF", 12);
   }
 }
@@ -1849,6 +1908,9 @@ export function renderPlatformerFrame(
       crown: true,
     });
   }
+
+  // 11c. Enemy & boss death animations (16-bit stomp puffs, blasts, cascading boss finale)
+  renderDeathEffects16Bit(ctx, state.deathEffects, cx, cy, 2);
 
   // 12. Projectiles (8x8 in 320x240)
   for (const proj of state.projectiles) {

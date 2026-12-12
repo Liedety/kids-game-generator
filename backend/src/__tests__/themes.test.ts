@@ -73,6 +73,42 @@ describe("themeLoader & GET /api/themes (ФТ-7)", () => {
     expect(loader.getThemeById("dino-park")?.title).toBe("Динопарк");
   });
 
+  it("caches themes when files are unchanged and invalidates on update or delete", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "kids-themes-cache-"));
+    tempDirs.push(dir);
+
+    const baseTheme = loadThemes()[0];
+    const spacePath = path.join(dir, "space.json");
+    fs.writeFileSync(spacePath, JSON.stringify(baseTheme), "utf-8");
+
+    const loader = createThemeLoader(dir);
+    const first = loader.getThemes();
+    const second = loader.getThemes();
+    expect(second).toBe(first);
+
+    const updatedTheme = {
+      ...baseTheme,
+      title: "Новый космос и далёкие орбиты",
+    };
+    fs.writeFileSync(spacePath, JSON.stringify(updatedTheme), "utf-8");
+
+    const third = loader.getThemes();
+    expect(third).not.toBe(first);
+    expect(third[0]?.title).toBe("Новый космос и далёкие орбиты");
+
+    const extraPath = path.join(dir, "extra.json");
+    fs.writeFileSync(
+      extraPath,
+      JSON.stringify({ ...baseTheme, id: "extra-world", title: "Лишний мир" }),
+      "utf-8"
+    );
+    expect(loader.getThemes()).toHaveLength(2);
+
+    fs.unlinkSync(extraPath);
+    expect(loader.getThemes()).toHaveLength(1);
+    expect(loader.getThemeById("extra-world")).toBeUndefined();
+  });
+
   it("rejects theme files containing emojis", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "kids-themes-bad-"));
     tempDirs.push(dir);

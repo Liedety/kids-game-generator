@@ -48,6 +48,44 @@ export function createDbClient(databasePath: string): SqliteDatabase {
       db.exec("DROP TABLE IF EXISTS game_likes; DROP TABLE IF EXISTS games;");
     });
     migrateLegacy();
+  } else if (
+    existingGamesTable?.sql &&
+    existingGamesTable.sql.includes("'platformer'") &&
+    !existingGamesTable.sql.includes("'shooter'")
+  ) {
+    db.pragma("foreign_keys = OFF");
+    try {
+      const migrateShooter = db.transaction(() => {
+        db.exec(`
+          CREATE TABLE games_new (
+            id TEXT PRIMARY KEY,
+            author_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            status TEXT NOT NULL CHECK(status IN ('draft', 'published')),
+            version INTEGER NOT NULL DEFAULT 1,
+            theme_id TEXT NOT NULL,
+            mode TEXT NOT NULL CHECK(mode IN ('platformer', 'shooter')),
+            title TEXT NOT NULL,
+            summary TEXT NOT NULL,
+            definition_json TEXT NOT NULL,
+            last_change_summary TEXT,
+            plays_count INTEGER NOT NULL DEFAULT 0,
+            likes_count INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            published_at TEXT
+          );
+          INSERT INTO games_new SELECT * FROM games;
+          DROP TABLE games;
+          ALTER TABLE games_new RENAME TO games;
+          CREATE INDEX IF NOT EXISTS idx_games_author_id ON games(author_id);
+          CREATE INDEX IF NOT EXISTS idx_games_status_published ON games(status, published_at DESC);
+          CREATE INDEX IF NOT EXISTS idx_games_theme_id ON games(theme_id);
+        `);
+      });
+      migrateShooter();
+    } finally {
+      db.pragma("foreign_keys = ON");
+    }
   }
 
   const schemaSql = fs.readFileSync(resolveSchemaPath(), "utf-8");

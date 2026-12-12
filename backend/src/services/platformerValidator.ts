@@ -8,6 +8,7 @@ import {
   type PlatformerSubgenre,
   type PlatformTile,
 } from "@kids-game/shared";
+import { validateAndSanitizeShooterGame } from "./shooterValidator.js";
 
 const EMOJI_REGEX =
   /[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2300}-\u{23FF}\u{2B00}-\u{2BFF}\u{FE0E}\u{FE0F}\u{200D}\u{20E3}]/gu;
@@ -801,16 +802,17 @@ function sanitizeLevel(
           );
         });
 
-  const keys = level.keys
-    ? level.keys.map((k) => {
-        const kx = clamp(k.x, 8, width - 12);
-        const ky = clamp(k.y, 10, height - 14);
-        return {
-          x: kx,
-          y: liftItemClearOfPlatforms(kx, ky, 11, platforms),
-        };
-      })
-    : undefined;
+  const keys =
+    subgenre === "runner" || !level.keys
+      ? undefined
+      : level.keys.map((k) => {
+          const kx = clamp(k.x, 8, width - 12);
+          const ky = clamp(k.y, 10, height - 14);
+          return {
+            x: kx,
+            y: liftItemClearOfPlatforms(kx, ky, 11, platforms),
+          };
+        });
 
   // Snap switches onto supporting platforms
   const switches = level.switches
@@ -917,7 +919,7 @@ function sanitizeLevel(
     subgenre
   );
 
-  const { name: origName, ...restLevel } = level;
+  const { name: origName, keys: _origKeys, ...restLevel } = level;
   const cleanName = origName ? stripEmojis(origName) || undefined : undefined;
 
   return {
@@ -948,6 +950,9 @@ function sanitizeLevel(
 export function validateAndSanitizePlatformerGame(
   definition: GameDefinition
 ): GameDefinition {
+  if (definition.mode === "shooter") {
+    return validateAndSanitizeShooterGame(definition);
+  }
   const validCustomHalf = normalizeCustomSpriteHalf(definition.hero.customSpriteHalf);
   const cleanHero: HeroDef = {
     ...definition.hero,

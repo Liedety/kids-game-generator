@@ -11,6 +11,12 @@ import {
   type PlatformerInput,
   type PlatformerSimState,
 } from "./platformerCore.ts";
+import {
+  createShooterState,
+  renderShooterFrame,
+  stepShooter,
+  type ShooterSimState,
+} from "./shooterCore.ts";
 import { playRetroSfx } from "./retroAudio.ts";
 
 export interface PlatformerStageProps {
@@ -31,9 +37,13 @@ const INITIAL_PRESSED: Record<ButtonKey, boolean> = {
 
 /** Teal Pebble Game Boy Color handheld console (Play Variant 1: full-width bezel + lit pressed controls). */
 export function PlatformerStage({ game, bootKey }: PlatformerStageProps) {
+  const isShooter = game.mode === "shooter";
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const simRef = useRef<PlatformerSimState>(
     createPlatformerState(game, 0, { showIntroCard: Boolean(game.introLine) })
+  );
+  const shooterSimRef = useRef<ShooterSimState>(
+    createShooterState(game, { showIntroCard: Boolean(game.introLine) })
   );
   const inputRef = useRef<PlatformerInput>({
     left: false,
@@ -49,12 +59,17 @@ export function PlatformerStage({ game, bootKey }: PlatformerStageProps) {
 
   const [booting, setBooting] = useState(true);
   const [pressed, setPressed] = useState<Record<ButtonKey, boolean>>(INITIAL_PRESSED);
-  const totalLevels = getGameLevels(game).length;
+  const totalLevels = isShooter
+    ? game.shooter?.waves.length ?? 5
+    : getGameLevels(game).length;
   const [currentLevelIdx, setCurrentLevelIdx] = useState(0);
+  const [inBossWave, setInBossWave] = useState(false);
   const levelIdxRef = useRef(0);
+  const inBossRef = useRef(false);
 
   const isShootAction = game.hero.action === "shoot";
-  const bLabel = isShootAction ? "ВЫСТРЕЛ" : "РЫВОК";
+  const aLabel = isShooter ? "ОГОНЬ" : "ПРЫЖОК";
+  const bLabel = isShooter ? "УВОРОТ" : isShootAction ? "ВЫСТРЕЛ" : "РЫВОК";
 
   const setBtnPressed = useCallback((key: ButtonKey, isDown: boolean) => {
     setPressed((prev) => (prev[key] === isDown ? prev : { ...prev, [key]: isDown }));
@@ -62,15 +77,23 @@ export function PlatformerStage({ game, bootKey }: PlatformerStageProps) {
 
   const restartGame = useCallback(
     (showIntro = false) => {
-      simRef.current = createPlatformerState(game, 0, {
-        showIntroCard: showIntro && Boolean(game.introLine),
-      });
+      if (isShooter) {
+        shooterSimRef.current = createShooterState(game, {
+          showIntroCard: showIntro && Boolean(game.introLine),
+        });
+      } else {
+        simRef.current = createPlatformerState(game, 0, {
+          showIntroCard: showIntro && Boolean(game.introLine),
+        });
+      }
       inputRef.current.jumpPressed = false;
       inputRef.current.dashPressed = false;
       levelIdxRef.current = 0;
+      inBossRef.current = false;
       setCurrentLevelIdx(0);
+      setInBossWave(false);
     },
-    [game]
+    [game, isShooter]
   );
 
   // Reset simulation and play LCD shutter boot wipe whenever game or bootKey changes
@@ -91,14 +114,37 @@ export function PlatformerStage({ game, bootKey }: PlatformerStageProps) {
       const dt = (ts - lastTs) / 1000;
       lastTs = ts;
 
-      const sfxList = stepPlatformer(simRef.current, game, inputRef.current, dt);
+      let sfxList: ReturnType<typeof stepPlatformer>;
+      if (isShooter) {
+        sfxList = stepShooter(
+          shooterSimRef.current,
+          game,
+          {
+            left: inputRef.current.left,
+            right: inputRef.current.right,
+            fireHeld: inputRef.current.jumpHeld,
+            firePressed: inputRef.current.jumpPressed,
+            dashPressed: inputRef.current.dashPressed,
+          },
+          dt
+        );
+        if (shooterSimRef.current.waveIndex !== levelIdxRef.current) {
+          levelIdxRef.current = shooterSimRef.current.waveIndex;
+          setCurrentLevelIdx(shooterSimRef.current.waveIndex);
+        }
+        if (shooterSimRef.current.inBoss !== inBossRef.current) {
+          inBossRef.current = shooterSimRef.current.inBoss;
+          setInBossWave(shooterSimRef.current.inBoss);
+        }
+      } else {
+        sfxList = stepPlatformer(simRef.current, game, inputRef.current, dt);
+        if (simRef.current.levelIndex !== levelIdxRef.current) {
+          levelIdxRef.current = simRef.current.levelIndex;
+          setCurrentLevelIdx(simRef.current.levelIndex);
+        }
+      }
       inputRef.current.jumpPressed = false;
       inputRef.current.dashPressed = false;
-
-      if (simRef.current.levelIndex !== levelIdxRef.current) {
-        levelIdxRef.current = simRef.current.levelIndex;
-        setCurrentLevelIdx(simRef.current.levelIndex);
-      }
 
       if (!mutedRef.current) {
         for (const sfx of sfxList) {
@@ -110,7 +156,11 @@ export function PlatformerStage({ game, bootKey }: PlatformerStageProps) {
       const ctx = canvas?.getContext("2d");
       if (ctx) {
         ctx.imageSmoothingEnabled = false;
-        renderPlatformerFrame(ctx, simRef.current, game, ts);
+        if (isShooter) {
+          renderShooterFrame(ctx, shooterSimRef.current, game, ts);
+        } else {
+          renderPlatformerFrame(ctx, simRef.current, game, ts);
+        }
       }
 
       rafId = window.requestAnimationFrame(frame);
@@ -118,7 +168,7 @@ export function PlatformerStage({ game, bootKey }: PlatformerStageProps) {
 
     rafId = window.requestAnimationFrame(frame);
     return () => window.cancelAnimationFrame(rafId);
-  }, [game]);
+  }, [game, isShooter]);
 
   // Keyboard support synced cleanly with live button highlights
   useEffect(() => {
@@ -204,7 +254,13 @@ export function PlatformerStage({ game, bootKey }: PlatformerStageProps) {
         <div
           className="gbc-lcd-frame"
           onClick={() => {
-            if (simRef.current.introCardActive) {
+            if (isShooter) {
+              if (shooterSimRef.current.introCardActive) {
+                shooterSimRef.current.introCardActive = false;
+              } else if (shooterSimRef.current.won) {
+                restartGame(false);
+              }
+            } else if (simRef.current.introCardActive) {
               simRef.current.introCardActive = false;
             } else if (simRef.current.won) {
               restartGame(false);
@@ -235,7 +291,13 @@ export function PlatformerStage({ game, bootKey }: PlatformerStageProps) {
             </span>
           </div>
           <span style={{ fontSize: "9px", fontWeight: 800, opacity: 0.78 }}>
-            {totalLevels > 1 ? `УР. ${currentLevelIdx + 1}/${totalLevels} · ` : ""}
+            {isShooter
+              ? inBossWave
+                ? "БОСС · "
+                : `ВОЛНА ${currentLevelIdx + 1}/${totalLevels} · `
+              : totalLevels > 1
+                ? `УР. ${currentLevelIdx + 1}/${totalLevels} · `
+                : ""}
             {muted ? "ЗВУК ВЫКЛ" : "ЗВУК ВКЛ"}
           </span>
         </div>
@@ -375,7 +437,7 @@ export function PlatformerStage({ game, bootKey }: PlatformerStageProps) {
               <button
                 type="button"
                 className={`gbc-round-btn ${pressed.a ? "is-pressed" : ""}`}
-                aria-label="Прыжок A"
+                aria-label={`${aLabel} A`}
                 onPointerDown={(e) => {
                   e.preventDefault();
                   inputRef.current.jumpPressed = true;
@@ -397,7 +459,7 @@ export function PlatformerStage({ game, bootKey }: PlatformerStageProps) {
               >
                 A
               </button>
-              <span className="ab-sublabel">ПРЫЖОК</span>
+              <span className="ab-sublabel">{aLabel}</span>
             </div>
           </div>
         </div>

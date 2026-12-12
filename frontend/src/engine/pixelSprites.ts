@@ -271,6 +271,20 @@ export const HERO_MATRICES: Record<HeroSpriteId, string[]> = {
     "...##..##...",
     "..###..###..",
   ],
+  sage: [
+    "............",
+    "....####....",
+    "###.####.###",
+    ".##########.",
+    "..#E####E#..",
+    "..##WWWW##..",
+    "...######...",
+    "..AAWWWWAA..",
+    "..AWWWWWWA..",
+    "..AWWWWWWA..",
+    "...##..##...",
+    "..###..###..",
+  ],
 };
 
 export const ENEMY_MATRICES: Record<EnemySpriteId, string[]> = {
@@ -1186,6 +1200,7 @@ export const HERO_HEAD_Y_OFFSET: Record<HeroSpriteId, number> = {
   dog: 1,
   frog: 2,
   shark: 2,
+  sage: 1,
 };
 
 /**

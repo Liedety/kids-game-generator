@@ -18,6 +18,10 @@ import {
   PROJECTILE_KINDS,
   PROP_STYLE_TYPES,
   PlatformerBlueprintSchema,
+  SHOOTER_BOSS_ATTACK_PATTERNS,
+  SHOOTER_DROP_KINDS,
+  SHOOTER_WAVE_PATTERNS,
+  ShooterBlueprintSchema,
   TILE_STYLE_TYPES,
   VERTICAL_BLOCK_TYPES,
   WEATHER_TYPES,
@@ -26,12 +30,16 @@ import {
   type GenerateGameRequest,
   type ThemeConfig,
 } from "@kids-game/shared";
-import { buildPlatformerFromBlueprint } from "./builders/index.js";
+import {
+  buildPlatformerFromBlueprint,
+  buildShooterFromBlueprint,
+} from "./builders/index.js";
 import { LlmClient, LlmError, type LlmMessage } from "./llmClient.js";
 import {
   stripEmojisDeep,
   validateAndSanitizePlatformerGame,
 } from "./platformerValidator.js";
+import { validateAndSanitizeShooterGame } from "./shooterValidator.js";
 
 export interface GenerateGameOptions {
   maxRetries?: number;
@@ -56,7 +64,7 @@ export function buildGameGeneratorSystemPrompt(themeConfig?: ThemeConfig): strin
     "",
     "СТРОИТЕЛЬНЫЕ БЛОКИ УРОВНЕЙ (levels[].blocks, 5–7 блоков на уровень):",
     `- Горизонтальные (classic, obby, runner): ${HORIZONTAL_BLOCK_TYPES.join(", ")}`,
-    "  * Начинай с start, в середине чередуй разные испытания (gap, stairs, bridge_chasm, key_high, hazard_moving, bounce, teleport_shortcut, split_path, tiny_islands, high_drop, mystery_boxes, wind_geyser), на последнем уровне заканчивай boss_goal, на остальных — goal. Чередуй mystery_boxes и wind_geyser между уровнями (не больше 1–2 спец-блоков на уровень).",
+    "  * Начинай с start, в середине чередуй разные испытания (gap, stairs, bridge_chasm, key_high, hazard_moving, bounce, teleport_shortcut, split_path, tiny_islands, high_drop, mystery_boxes, wind_geyser), на последнем уровне заканчивай boss_goal, на остальных — goal. Для subgenre=runner НЕ используй key_high (в раннере нет ключей). Не ставь mystery_boxes на каждом уровне подряд — чередуй разные блоки.",
     `- Вертикальные (только для subgenre=jumper): ${VERTICAL_BLOCK_TYPES.join(", ")}`,
     "  * Начинай с v_start, в середине чередуй v_climb и v_bounce, заканчивай v_boss_top.",
     "",
@@ -93,7 +101,7 @@ export function buildGameGeneratorSystemPrompt(themeConfig?: ThemeConfig): strin
     "7. Сюжетные карточки: обязательно заполняй introLine (1 короткое предложение до 70 символов — завязка приключения перед 1-м уровнем) и victoryLine (1 короткое предложение до 70 символов — поздравление в финале), строго без эмодзи.",
     "",
     "СХЕМА JSON (PlatformerBlueprint):",
-    '{ "mode":"platformer", "subgenre":"classic|obby|jumper|runner", "title":"...", "summary":"...", "introLine":"...", "victoryLine":"...", "genre":"...", "themeId":"...", "accentColor":"#RRGGBB", "controlsHint":"...", "difficulty":"easy|normal|hard", "palette":{"sky":"#...","ground":"#...","platform":"#...","accent":"#...","hazard":"#..."}, "hero":{"name":"...","sprite":"cat","hat":"cap","accessory":"backpack","accessoryColor":"#F59E0B","color":"#...","speed":76,"jumpForce":156,"gravity":325,"maxJumps":2,"dashEnabled":true,"action":"dash|shoot","projectileKind":"star"}, "levels":[ { "name":"Уровень 1", "biome":"forest", "weather":"clouds", "visualStyle":{"backdrop":"sky_day","bgMotif":"trees","tileStyle":"grass","propStyle":"flowers","hazardStyle":"thorns"}, "itemSprite":"coin", "enemySprite":"slime", "goalSprite":"flag", "powerUp":"shield", "blocks":["start","mystery_boxes","tiny_islands","high_drop","goal"] }, { "name":"Уровень 2", "biome":"castle", "weather":"rain", "visualStyle":{"backdrop":"sky_night","bgMotif":"castle","tileStyle":"stone","propStyle":"torches","hazardStyle":"spikes"}, "itemSprite":"gem", "enemySprite":"bat", "goalSprite":"chest", "powerUp":"superJump", "blocks":["start","bridge_chasm","hazard_moving","bounce","goal"] }, { "name":"Финал", "biome":"lava", "weather":"embers", "visualStyle":{"backdrop":"cave","bgMotif":"volcano","tileStyle":"dark_rock","propStyle":"torches","hazardStyle":"lava"}, "itemSprite":"crown", "enemySprite":"golem", "goalSprite":"trophy", "powerUp":"speed", "bossSprite":"dragon", "bossPattern":"hop", "bossHp":4, "blocks":["start","stairs","hazard_moving","boss_goal"] } ] }',
+    '{ "mode":"platformer", "subgenre":"classic|obby|jumper|runner", "title":"...", "summary":"...", "introLine":"...", "victoryLine":"...", "genre":"...", "themeId":"...", "accentColor":"#RRGGBB", "controlsHint":"...", "difficulty":"easy|normal|hard", "palette":{"sky":"#...","ground":"#...","platform":"#...","accent":"#...","hazard":"#..."}, "hero":{"name":"...","sprite":"cat","hat":"cap","accessory":"backpack","accessoryColor":"#F59E0B","color":"#...","speed":76,"jumpForce":156,"gravity":325,"maxJumps":2,"dashEnabled":true,"action":"dash|shoot","projectileKind":"star"}, "levels":[ { "name":"Уровень 1", "biome":"forest", "weather":"clouds", "visualStyle":{"backdrop":"sky_day","bgMotif":"trees","tileStyle":"grass","propStyle":"flowers","hazardStyle":"thorns"}, "itemSprite":"coin", "enemySprite":"slime", "goalSprite":"flag", "powerUp":"shield", "blocks":["start","split_path","bounce","stairs","goal"] }, { "name":"Уровень 2", "biome":"castle", "weather":"rain", "visualStyle":{"backdrop":"sky_night","bgMotif":"castle","tileStyle":"stone","propStyle":"torches","hazardStyle":"spikes"}, "itemSprite":"gem", "enemySprite":"bat", "goalSprite":"chest", "powerUp":"superJump", "blocks":["start","tiny_islands","wind_geyser","key_high","goal"] }, { "name":"Финал", "biome":"lava", "weather":"embers", "visualStyle":{"backdrop":"cave","bgMotif":"volcano","tileStyle":"dark_rock","propStyle":"torches","hazardStyle":"lava"}, "itemSprite":"crown", "enemySprite":"golem", "goalSprite":"trophy", "powerUp":"speed", "bossSprite":"dragon", "bossPattern":"hop", "bossHp":4, "blocks":["start","high_drop","hazard_moving","mystery_boxes","boss_goal"] } ] }',
   ];
 
   if (themeConfig) {
@@ -145,32 +153,45 @@ const MIDDLE_RHYTHM_CANDIDATES = [
 
 export function pickSuggestedBlockRhythms(
   targetLevels: number,
-  rng: () => number = Math.random
+  rng: () => number = Math.random,
+  isRunner = false
 ): string[] {
   const suggestions: string[] = [];
-  let prevFirstBlock = "";
-  const mysteryLevelIdx = targetLevels > 1 && rng() < 0.45 ? 1 : 0;
-  const windLevelIdx =
-    targetLevels >= 2 ? (mysteryLevelIdx === 0 ? 1 : 0) : -1;
+  const usedFirstBlocks = new Set<string>();
+  const basePool = isRunner
+    ? MIDDLE_RHYTHM_CANDIDATES.filter((b) => b !== "key_high")
+    : [...MIDDLE_RHYTHM_CANDIDATES];
+  const mysteryLevelIdx = Math.floor(rng() * Math.max(1, targetLevels));
+  let windLevelIdx = targetLevels >= 2 ? Math.floor(rng() * targetLevels) : -1;
+  if (targetLevels >= 2 && windLevelIdx === mysteryLevelIdx) {
+    windLevelIdx = (mysteryLevelIdx + 1) % targetLevels;
+  }
 
   for (let i = 0; i < targetLevels; i += 1) {
-    const pool = [...MIDDLE_RHYTHM_CANDIDATES];
+    const pool = [...basePool];
     for (let j = pool.length - 1; j > 0; j -= 1) {
       const k = Math.floor(rng() * (j + 1));
       [pool[j], pool[k]] = [pool[k], pool[j]];
     }
-    if (pool[0] === prevFirstBlock && pool.length > 1) {
-      [pool[0], pool[1]] = [pool[1], pool[0]];
+    const freshIdx = pool.findIndex((b) => !usedFirstBlocks.has(b));
+    if (freshIdx > 0) {
+      [pool[0], pool[freshIdx]] = [pool[freshIdx], pool[0]];
     }
-    prevFirstBlock = pool[0];
     const count = 3 + (rng() < 0.5 ? 1 : 0);
     const chosen = pool.slice(0, count);
     if (i === mysteryLevelIdx && !chosen.includes("mystery_boxes")) {
-      chosen[0] = "mystery_boxes";
+      const slot = Math.floor(rng() * chosen.length);
+      chosen[slot] = "mystery_boxes";
     }
     if (i === windLevelIdx && !chosen.includes("wind_geyser")) {
-      chosen[Math.min(1, chosen.length - 1)] = "wind_geyser";
+      const slot = Math.floor(rng() * chosen.length);
+      if (chosen[slot] === "mystery_boxes" && chosen.length > 1) {
+        chosen[(slot + 1) % chosen.length] = "wind_geyser";
+      } else {
+        chosen[slot] = "wind_geyser";
+      }
     }
+    usedFirstBlocks.add(chosen[0]);
     const endBlock = i === targetLevels - 1 ? "boss_goal" : "goal";
     suggestions.push(`Ур.${i + 1}: start -> ${chosen.join(" -> ")} -> ${endBlock}`);
   }
@@ -179,7 +200,9 @@ export function pickSuggestedBlockRhythms(
 
 function buildUserPrompt(input: GenerateGameRequest): string {
   const targetLevels = resolveTargetLevelCount(input);
-  const rhythms = pickSuggestedBlockRhythms(targetLevels);
+  const text = `${input.freeIdea ?? ""} ${input.goal ?? ""} ${input.customTheme ?? ""}`;
+  const isRunner = /раннер|runner|автобег|бесконечн/i.test(text);
+  const rhythms = pickSuggestedBlockRhythms(targetLevels, Math.random, isRunner);
   const parts: string[] = [
     `Создай многоуровневый 2D пиксель-платформер (${targetLevels} ур.) по идее ребёнка:`,
   ];
@@ -204,15 +227,95 @@ function formatZodIssues(
     .join("; ");
 }
 
+export function buildShooterGeneratorSystemPrompt(themeConfig?: ThemeConfig): string {
+  const lines: string[] = [
+    "Ты — геймдизайнер 16-битных аркадных волновых шутеров (Radiant-lite) для детей 6–13 лет в стиле Game Boy Color.",
+    "Твоя задача — превратить идею ребёнка в компактный сценарий ShooterBlueprint (один экран 160x120, 5–7 нарастающих волн врагов + финальный босс) и вернуть СТРОГО ОДИН валидный JSON-объект без пояснений вокруг.",
+    "",
+    "КАТАЛОГ ВАЛИДНЫХ ЗНАЧЕНИЙ:",
+    `- hero.sprite: ${HERO_SPRITES.join(", ")} (для космического мудреца отлично подходит "sage")`,
+    `- hero.hat: ${HERO_HAT_TYPES.join(", ")}`,
+    `- hero.accessory: ${HERO_ACCESSORY_TYPES.join(", ")} + hero.accessoryColor (#RRGGBB)`,
+    `- hero.projectileKind / projectileKind: ${PROJECTILE_KINDS.join(", ")}`,
+    `- waves[].pattern: ${SHOOTER_WAVE_PATTERNS.join(", ")} (чередуй минимум 4 разные формации: wedge=клин, sine=волна, dive=пикирующие, diamond=ромб с лидером, pincer=два фланга, wall=линия-щит)`,
+    `- waves[].enemySprite / boss.sprite: ${ENEMY_SPRITES.join(", ")}`,
+    `- waves[].drop (опционально, 3-4 дропа за игру): ${SHOOTER_DROP_KINDS.join(", ")}`,
+    `- boss.attackPattern: ${SHOOTER_BOSS_ATTACK_PATTERNS.join(", ")} (spread=веер, aimed=прицельный залп, rain=вертикальный дождь, burst=короткая очередь)`,
+    `- biome: ${BIOME_TYPES.join(", ")}`,
+    `- weather: ${WEATHER_TYPES.join(", ")}`,
+    `- visualStyle: backdrop (${BACKDROP_TYPES.join("|")}), bgMotif (${BG_MOTIF_TYPES.join("|")}), tileStyle (${TILE_STYLE_TYPES.join("|")}), propStyle (${PROP_STYLE_TYPES.join("|")}), hazardStyle (${HAZARD_STYLE_TYPES.join("|")})`,
+    "",
+    "ПРАВИЛА:",
+    "1. Сделай от 5 до 7 волн (count: 3..8, speed: 24..46, fireRate: 0.25..0.85) и финального босса (hp: 8..18, speed: 24..40, fireRate: 0.7..1.2, attackPattern под биому/теме).",
+    "2. Обязательно заполни introLine и victoryLine (до 70 символов каждое, без эмодзи).",
+    "3. СТРОГИЙ ЗАПРЕТ ЭМОДЗИ (ZERO EMOJIS): никаких эмодзи ни в тексте, ни в полях.",
+    "4. Безопасность для детей: никакой жестокости, контактов, ссылок или телефонов.",
+    "",
+    "СХЕМА JSON (ShooterBlueprint):",
+    '{ "mode":"shooter", "title":"...", "summary":"...", "introLine":"...", "victoryLine":"...", "genre":"Шутер", "themeId":"space", "accentColor":"#4ADE80", "controlsHint":"Влево/Вправо — манёвр, A — огонь, B — уворот", "difficulty":"normal", "palette":{"sky":"#0E1624","ground":"#243447","platform":"#3F5F73","accent":"#4ADE80","hazard":"#EF4444"}, "hero":{"name":"Пилот","sprite":"sage","hat":"none","accessory":"cape","accessoryColor":"#4ADE80","color":"#5FA848","speed":88,"jumpForce":150,"gravity":320,"maxJumps":1,"dashEnabled":true,"action":"shoot","projectileKind":"laser"}, "biome":"space", "weather":"stars", "visualStyle":{"backdrop":"space","bgMotif":"stars","tileStyle":"metal","propStyle":"monitors","hazardStyle":"electric"}, "projectileKind":"laser", "waves":[ {"pattern":"wedge","enemySprite":"ufo","count":5,"speed":30,"fireRate":0.35,"drop":"spread"}, {"pattern":"diamond","enemySprite":"meteor","count":5,"speed":32,"fireRate":0.3}, {"pattern":"pincer","enemySprite":"alien","count":5,"speed":34,"fireRate":0.4,"drop":"freeze"}, {"pattern":"wall","enemySprite":"ufo","count":6,"speed":32,"fireRate":0.45,"drop":"heart"}, {"pattern":"dive","enemySprite":"alien","count":6,"speed":36,"fireRate":0.5} ], "boss":{"name":"Командир","sprite":"ufo","hp":14,"speed":32,"fireRate":0.95,"attackPattern":"spread"} }',
+  ];
+
+  if (themeConfig) {
+    lines.push(
+      "",
+      `ВЫБРАННАЯ ТЕМА (${themeConfig.id} — ${themeConfig.title}):`,
+      `- Описание: ${themeConfig.description}`,
+      `- Рекомендуемый accentColor: ${themeConfig.accentColor}`,
+      `- Рекомендуемая палитра: ${JSON.stringify(themeConfig.palette)}`
+    );
+  }
+  return lines.join("\n");
+}
+
+export function pickSuggestedShooterWaveRhythm(
+  waveCount = 5,
+  rng: () => number = Math.random
+): string[] {
+  const pool = [...SHOOTER_WAVE_PATTERNS];
+  for (let i = pool.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(rng() * (i + 1));
+    [pool[i], pool[j]] = [pool[j], pool[i]];
+  }
+  return pool.slice(0, Math.min(waveCount, pool.length));
+}
+
+function buildShooterUserPrompt(input: GenerateGameRequest): string {
+  const suggestedWaves = pickSuggestedShooterWaveRhythm(6, Math.random);
+  const parts: string[] = [
+    "Создай аркадный волновой шутер (Radiant-lite, mode='shooter') по идее ребёнка:",
+  ];
+  if (input.freeIdea) parts.push(`- Главная идея ребёнка: ${input.freeIdea}`);
+  if (input.customTheme) parts.push(`- Мир / тема: ${input.customTheme}`);
+  if (input.themeId && input.themeId !== "custom") parts.push(`- themeId: ${input.themeId}`);
+  if (input.hero) parts.push(`- Главный герой: ${input.hero}`);
+  if (input.goal) parts.push(`- Цель игры: ${input.goal}`);
+  parts.push(
+    `- Рекомендуемый порядок формаций волн (можешь варьировать, не повторяй подряд): ${suggestedWaves.join(" -> ")}`
+  );
+  parts.push(
+    "Сделай 5–7 разнообразных волн (чередуй wedge, sine, dive, diamond, pincer, wall и разных врагов), расставь дропы spread/freeze/heart, добавь финального босса с подходящим attackPattern (spread/aimed/rain/burst), подбери герою экипировку и заполни introLine и victoryLine. Верни строго ОДИН JSON-объект без эмодзи."
+  );
+  return parts.join("\n");
+}
+
 export async function generateGame(
   input: GenerateGameRequest,
   llmClient: LlmClient,
   options?: GenerateGameOptions
 ): Promise<GameDefinition> {
+  const isShooter = input.mode === "shooter";
   const maxRetries = options?.maxRetries ?? llmClient.config.maxRetries;
   const messages: LlmMessage[] = [
-    { role: "system", content: buildGameGeneratorSystemPrompt(options?.themeConfig) },
-    { role: "user", content: buildUserPrompt(input) },
+    {
+      role: "system",
+      content: isShooter
+        ? buildShooterGeneratorSystemPrompt(options?.themeConfig)
+        : buildGameGeneratorSystemPrompt(options?.themeConfig),
+    },
+    {
+      role: "user",
+      content: isShooter ? buildShooterUserPrompt(input) : buildUserPrompt(input),
+    },
   ];
 
   let lastError: LlmError | undefined;
@@ -229,6 +332,50 @@ export async function generateGame(
       });
 
       const sanitized = stripEmojisDeep(rawJson);
+
+      if (isShooter) {
+        if (sanitized && typeof sanitized === "object" && !Array.isArray(sanitized)) {
+          const obj = sanitized as Record<string, unknown>;
+          obj.mode = "shooter";
+          if (input.coverArt) {
+            obj.coverArt = input.coverArt;
+          } else if (
+            obj.coverArt !== undefined &&
+            obj.coverArt !== null &&
+            !VALID_COVER_ARTS.has(String(obj.coverArt))
+          ) {
+            obj.coverArt = null;
+          }
+        }
+        const parsedShooter = ShooterBlueprintSchema.safeParse(sanitized);
+        if (parsedShooter.success) {
+          const freshSeed = Math.floor(1000 + Math.random() * 900000);
+          const built = buildShooterFromBlueprint({
+            ...parsedShooter.data,
+            seed: freshSeed,
+          });
+          return validateAndSanitizeShooterGame(built);
+        }
+        const errSummary = formatZodIssues(parsedShooter.error.issues);
+        lastError = new LlmError(
+          "LLM_SCHEMA_VALIDATION",
+          `Сценарий шутера не прошёл проверку схемы: ${errSummary}`,
+          true,
+          502
+        );
+        if (attempt < maxRetries) {
+          messages.push({
+            role: "assistant",
+            content: JSON.stringify(rawJson).slice(0, 4000),
+          });
+          messages.push({
+            role: "user",
+            content: `Исправь JSON сценария ShooterBlueprint по ошибкам схемы Zod и верни строго один корректный JSON без эмодзи: ${errSummary}`,
+          });
+          continue;
+        }
+        throw lastError;
+      }
       let isBlueprintPayload = false;
       if (sanitized && typeof sanitized === "object" && !Array.isArray(sanitized)) {
         const obj = sanitized as Record<string, unknown>;

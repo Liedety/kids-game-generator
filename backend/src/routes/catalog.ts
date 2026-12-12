@@ -142,6 +142,14 @@ export const catalogRoutes: FastifyPluginAsync = async (app) => {
 
   app.post<{ Params: { id: string } }>(
     "/api/catalog/:id/play",
+    {
+      config: {
+        rateLimit: {
+          max: 30,
+          timeWindow: "1 minute",
+        },
+      },
+    },
     async (request): Promise<PlayCounterResponse> => {
       const updateResult = incrementPlayStmt.run(request.params.id);
       if (updateResult.changes === 0) {

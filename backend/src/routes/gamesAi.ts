@@ -1,60 +1,36 @@
 import { randomUUID } from "node:crypto";
-import type { FastifyPluginAsync } from "fastify";
+import type { FastifyInstance, FastifyPluginAsync, FastifyRequest } from "fastify";
 import {
   type GameDefinition,
   GameDefinitionSchema,
-  type GameMode,
   type GameRecord,
-  type GameStatus,
   GenerateGameRequestSchema,
   ReviseGameRequestSchema,
 } from "@kids-game/shared";
+import { mapGameRowToRecord, type GameRowBase } from "../db/gameMapper.js";
 import { AppError } from "../errors.js";
 import { generateGame } from "../services/gameGenerator.js";
 import { reviseGame } from "../services/gameReviser.js";
 
-interface GameRow {
-  id: string;
-  author_id: string;
-  author_nickname: string;
-  status: GameStatus;
-  version: number;
-  theme_id: string;
-  mode: GameMode;
-  title: string;
-  summary: string;
-  definition_json: string;
-  last_change_summary: string | null;
-  plays_count: number;
-  likes_count: number;
-  created_at: string;
-  updated_at: string;
-  published_at: string | null;
-}
-
-function mapRowToGameRecord(row: GameRow, likedByMe = false): GameRecord {
-  const definition = GameDefinitionSchema.parse(
-    JSON.parse(row.definition_json) as unknown
-  );
-  return {
-    id: row.id,
-    authorId: row.author_id,
-    authorNickname: row.author_nickname,
-    status: row.status,
-    version: row.version,
-    themeId: row.theme_id,
-    mode: row.mode,
-    title: row.title,
-    summary: row.summary,
-    definition,
-    lastChangeSummary: row.last_change_summary,
-    playsCount: row.plays_count,
-    likesCount: row.likes_count,
-    likedByMe,
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
-    publishedAt: row.published_at,
-  };
+export function extractAiRateLimitKey(
+  app: FastifyInstance,
+  request: FastifyRequest
+): string {
+  if (request.user?.id) {
+    return `user:${request.user.id}`;
+  }
+  const header = request.headers.authorization;
+  if (typeof header === "string") {
+    const match = header.match(/^Bearer\s+(.+)$/i);
+    const token = match ? match[1].trim() : "";
+    if (token) {
+      const user = app.ctx.authService.authenticateToken(token);
+      if (user) {
+        return `user:${user.id}`;
+      }
+    }
+  }
+  return `ip:${request.ip}`;
 }
 
 export const gamesAiRoutes: FastifyPluginAsync = async (app) => {
@@ -64,8 +40,9 @@ export const gamesAiRoutes: FastifyPluginAsync = async (app) => {
       preHandler: [app.ctx.requireAuth],
       config: {
         rateLimit: {
-          max: 10,
+          max: 30,
           timeWindow: "5 minutes",
+          keyGenerator: (request) => extractAiRateLimitKey(app, request),
         },
       },
     },
@@ -116,8 +93,20 @@ export const gamesAiRoutes: FastifyPluginAsync = async (app) => {
         { headers: request.headers, themeConfig }
       );
 
+      const outputModeration =
+        app.ctx.moderationService.moderateGameDefinition(definition);
+      if (!outputModeration.ok) {
+        throw new AppError({
+          statusCode: 422,
+          code: "MODERATION_REJECTED",
+          message:
+            "Сгенерированная игра не прошла проверку безопасности. Попробуй сформулировать идею иначе.",
+          violations: outputModeration.violations,
+        });
+      }
+
       const id = randomUUID();
-      const now = new Date().toISOString();
+      const now = app.ctx.now().toISOString();
       const definitionJson = JSON.stringify(definition);
 
       app.ctx.db
@@ -170,8 +159,9 @@ export const gamesAiRoutes: FastifyPluginAsync = async (app) => {
       preHandler: [app.ctx.requireAuth],
       config: {
         rateLimit: {
-          max: 10,
+          max: 30,
           timeWindow: "5 minutes",
+          keyGenerator: (request) => extractAiRateLimitKey(app, request),
         },
       },
     },
@@ -191,7 +181,7 @@ export const gamesAiRoutes: FastifyPluginAsync = async (app) => {
            JOIN users u ON u.id = g.author_id
            WHERE g.id = ?`
         )
-        .get(request.params.id) as GameRow | undefined;
+        .get(request.params.id) as GameRowBase | undefined;
 
       if (!row) {
         throw new AppError({
@@ -246,8 +236,28 @@ export const gamesAiRoutes: FastifyPluginAsync = async (app) => {
         { headers: request.headers }
       );
 
+      const outputDefModeration =
+        app.ctx.moderationService.moderateGameDefinition(revised.definition);
+      const outputSummaryModeration = app.ctx.moderationService.moderateText(
+        revised.changeSummary,
+        "changeSummary"
+      );
+      const outputViolations = [
+        ...outputDefModeration.violations,
+        ...outputSummaryModeration.violations,
+      ];
+      if (outputViolations.length > 0) {
+        throw new AppError({
+          statusCode: 422,
+          code: "MODERATION_REJECTED",
+          message:
+            "Обновлённая версия игры не прошла проверку безопасности. Предыдущая версия сохранена.",
+          violations: outputViolations,
+        });
+      }
+
       const nextVersion = row.version + 1;
-      const now = new Date().toISOString();
+      const now = app.ctx.now().toISOString();
       const definitionJson = JSON.stringify(revised.definition);
 
       app.ctx.db
@@ -282,7 +292,7 @@ export const gamesAiRoutes: FastifyPluginAsync = async (app) => {
            JOIN users u ON u.id = g.author_id
            WHERE g.id = ?`
         )
-        .get(row.id) as GameRow;
+        .get(row.id) as GameRowBase;
 
       const likedRow = app.ctx.db
         .prepare(
@@ -290,7 +300,7 @@ export const gamesAiRoutes: FastifyPluginAsync = async (app) => {
         )
         .get(row.id, request.user.id) as { liked: number } | undefined;
 
-      return { game: mapRowToGameRecord(updatedRow, Boolean(likedRow)) };
+      return { game: mapGameRowToRecord(updatedRow, Boolean(likedRow)) };
     }
   );
 };

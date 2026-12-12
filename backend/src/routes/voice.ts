@@ -1,6 +1,7 @@
 import type { FastifyPluginAsync } from "fastify";
 import type { VoiceParseIdeaResponse } from "@kids-game/shared";
 import { AppError } from "../errors.js";
+import { extractAiRateLimitKey } from "./gamesAi.js";
 
 export const voiceRoutes: FastifyPluginAsync = async (app) => {
   app.post(
@@ -9,8 +10,9 @@ export const voiceRoutes: FastifyPluginAsync = async (app) => {
       preHandler: [app.ctx.requireAuth],
       config: {
         rateLimit: {
-          max: 10,
+          max: 25,
           timeWindow: "5 minutes",
+          keyGenerator: (request) => extractAiRateLimitKey(app, request),
         },
       },
     },

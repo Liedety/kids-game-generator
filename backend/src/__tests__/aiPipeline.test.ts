@@ -192,8 +192,12 @@ describe("platformerValidator", () => {
   it("passes all 4 clean SAMPLE_GAMES and adds safe support if missing under spawn", () => {
     for (const sample of SAMPLE_GAMES) {
       const sanitized = validateAndSanitizePlatformerGame(sample);
-      expect(sanitized.mode).toBe("platformer");
-      expect(sanitized.level.platforms.length).toBeGreaterThanOrEqual(5);
+      expect(sanitized.mode).toBe(sample.mode);
+      if (sample.mode === "platformer") {
+        expect(sanitized.level.platforms.length).toBeGreaterThanOrEqual(5);
+      } else {
+        expect(sanitized.shooter?.waves.length).toBeGreaterThanOrEqual(5);
+      }
     }
 
     const floatingSpawn = structuredClone(SAMPLE_GAMES[0]);

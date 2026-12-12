@@ -66,7 +66,7 @@ function insertDraftGame(
 }
 
 describe("seed, publish platformer moderation, and catalog API (T4)", () => {
-  it("idempotently seeds 7 starter platformer SAMPLE_GAMES", async () => {
+  it("idempotently seeds 9 starter SAMPLE_GAMES (7 platformer + 2 shooter)", async () => {
     const app = await buildApp({
       config: { databasePath: ":memory:" },
       seed: false,
@@ -74,7 +74,7 @@ describe("seed, publish platformer moderation, and catalog API (T4)", () => {
 
     try {
       const first = seedSampleGames(app.ctx.db);
-      expect(first.seededCount).toBe(7);
+      expect(first.seededCount).toBe(9);
 
       const second = seedSampleGames(app.ctx.db);
       expect(second.seededCount).toBe(0);
@@ -85,10 +85,10 @@ describe("seed, publish platformer moderation, and catalog API (T4)", () => {
       });
       expect(res.statusCode).toBe(200);
       const catalog = CatalogResponseSchema.parse(res.json());
-      expect(catalog.total).toBe(7);
-      expect(catalog.items).toHaveLength(7);
+      expect(catalog.total).toBe(9);
+      expect(catalog.items).toHaveLength(9);
       expect(new Set(catalog.items.map((item) => item.mode))).toEqual(
-        new Set(["platformer"])
+        new Set(["platformer", "shooter"])
       );
       expect(new Set(catalog.items.map((item) => item.subgenre))).toEqual(
         new Set(["classic", "obby", "jumper", "runner"])
@@ -296,7 +296,7 @@ describe("seed, publish platformer moderation, and catalog API (T4)", () => {
         url: "/api/catalog",
       });
       const catalog = CatalogResponseSchema.parse(catalogRes.json());
-      expect(catalog.total).toBe(8);
+      expect(catalog.total).toBe(10);
       expect(catalog.items.some((item) => item.id === cleanId)).toBe(true);
     } finally {
       await app.close();
@@ -429,7 +429,7 @@ describe("seed, publish platformer moderation, and catalog API (T4)", () => {
         url: "/api/catalog?sort=newest&limit=2&offset=1",
       });
       const pageCatalog = CatalogResponseSchema.parse(pageRes.json());
-      expect(pageCatalog.total).toBe(7);
+      expect(pageCatalog.total).toBe(9);
       expect(pageCatalog.items).toHaveLength(2);
     } finally {
       await app.close();
@@ -514,6 +514,39 @@ describe("seed, publish platformer moderation, and catalog API (T4)", () => {
           (i) => i.id === pubId
         )
       ).toBe(false);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("rate limits POST /api/catalog/:id/play after 30 requests per minute", async () => {
+    const app = await buildApp({
+      config: { databasePath: ":memory:" },
+    });
+
+    try {
+      const listRes = await app.inject({
+        method: "GET",
+        url: "/api/catalog",
+      });
+      const firstId = CatalogResponseSchema.parse(listRes.json()).items[0]?.id;
+      expect(firstId).toBeTruthy();
+
+      for (let i = 0; i < 30; i += 1) {
+        const res = await app.inject({
+          method: "POST",
+          url: `/api/catalog/${firstId}/play`,
+        });
+        expect(res.statusCode).toBe(200);
+      }
+
+      const blocked = await app.inject({
+        method: "POST",
+        url: `/api/catalog/${firstId}/play`,
+      });
+      expect(blocked.statusCode).toBe(429);
+      const err = ApiErrorResponseSchema.parse(blocked.json());
+      expect(err.error.code).toBe("RATE_LIMITED");
     } finally {
       await app.close();
     }

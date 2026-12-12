@@ -18,6 +18,10 @@ import {
   PROJECTILE_KINDS,
   PROP_STYLE_TYPES,
   PlatformerBlueprintSchema,
+  SHOOTER_BOSS_ATTACK_PATTERNS,
+  SHOOTER_DROP_KINDS,
+  SHOOTER_WAVE_PATTERNS,
+  ShooterBlueprintSchema,
   TILE_STYLE_TYPES,
   VERTICAL_BLOCK_TYPES,
   WEATHER_TYPES,
@@ -26,13 +30,17 @@ import {
   type ReviseGameRequest,
 } from "@kids-game/shared";
 import { z } from "zod";
-import { buildPlatformerFromBlueprint } from "./builders/index.js";
+import {
+  buildPlatformerFromBlueprint,
+  buildShooterFromBlueprint,
+} from "./builders/index.js";
 import { LlmClient, LlmError, type LlmMessage } from "./llmClient.js";
 import {
   stripEmojis,
   stripEmojisDeep,
   validateAndSanitizePlatformerGame,
 } from "./platformerValidator.js";
+import { validateAndSanitizeShooterGame } from "./shooterValidator.js";
 
 export interface ReviseGameResult {
   definition: GameDefinition;
@@ -145,6 +153,33 @@ function formatZodIssues(
     .join("; ");
 }
 
+export function buildShooterReviserSystemPrompt(): string {
+  return [
+    "Ты — ИИ-редактор аркадных волновых шутеров (Radiant-lite, ShooterBlueprint) для детей 6–13 лет.",
+    "Верни СТРОГО один JSON-объект:",
+    '{ "blueprint": <ShooterBlueprint>, "changeSummary": "<1 короткое предложение на русском о том, что изменилось>" }',
+    "",
+    "ПОЛНЫЙ КАТАЛОГ ПОЛЕЙ ShooterBlueprint:",
+    `- hero.sprite: ${HERO_SPRITES.join(", ")}`,
+    `- hero.hat: ${HERO_HAT_TYPES.join(", ")}`,
+    `- hero.accessory: ${HERO_ACCESSORY_TYPES.join(", ")}`,
+    "- hero.accessoryColor: #RRGGBB (контрастный цвет аксессуара)",
+    "- hero.color: #RRGGBB (основной цвет героя)",
+    `- hero.projectileKind: ${PROJECTILE_KINDS.join(", ")}`,
+    "- hero.customSpriteHalf (опционально): ровно 12 строк по 6 символов из [.1234] (левая половина 12x12, зеркалится). Используй ТОЛЬКО если ребёнок попросил экзотического героя, которого нет в hero.sprite.",
+    `- biome: ${BIOME_TYPES.join(", ")}`,
+    `- weather: ${WEATHER_TYPES.join(", ")}`,
+    "- palette: { sky, ground, platform, accent, hazard } (цвета #RRGGBB)",
+    "- accentColor: #RRGGBB",
+    `- waves[] (5–7 волн): pattern (${SHOOTER_WAVE_PATTERNS.join(", ")}), enemySprite (${ENEMY_SPRITES.join(", ")}), count (3..9), speed (18..60), fireRate (0..2.0), drop (${SHOOTER_DROP_KINDS.join(", ")})`,
+    `- boss: { name, sprite (${ENEMY_SPRITES.join(", ")}), hp (6..20), speed (18..52), fireRate (0.4..2.0), attackPattern (${SHOOTER_BOSS_ATTACK_PATTERNS.join(", ")}) }`,
+    "- introLine / victoryLine (опционально): 1 короткое предложение до 70 символов для карточки старта и финала; сохраняй или обновляй по смыслу правки.",
+    "",
+    "Меняй только то, о чём попросил ребёнок, сохраняя остальные поля текущего шутера.",
+    "СТРОГИЙ ЗАПРЕТ ЭМОДЗИ (ZERO EMOJIS). Возраст 6–13 лет, никаких ссылок и контактов.",
+  ].join("\n");
+}
+
 export async function reviseGame(
   currentDefinition: GameDefinition,
   input: ReviseGameRequest,
@@ -153,9 +188,12 @@ export async function reviseGame(
 ): Promise<ReviseGameResult> {
   const snapshot = structuredClone(currentDefinition);
   const maxRetries = options?.maxRetries ?? llmClient.config.maxRetries;
-  const hasBlueprint = Boolean(snapshot.blueprint);
+  const isShooter = snapshot.mode === "shooter";
+  const hasBlueprint = isShooter
+    ? Boolean(snapshot.shooterBlueprint)
+    : Boolean(snapshot.blueprint);
 
-  const userPrompt = hasBlueprint
+  const userPrompt = isShooter
     ? [
         "Пожелания ребёнка:",
         `Что поменять: ${input.instruction}`,
@@ -163,15 +201,30 @@ export async function reviseGame(
         ...(input.difficulty ? [`Сложность: ${input.difficulty}`] : []),
         ...(input.goal ? [`Новая цель: ${input.goal}`] : []),
         "",
-        "Текущий сценарий blueprint:",
-        JSON.stringify(snapshot.blueprint),
+        "Текущий шутер:",
+        JSON.stringify(snapshot.shooterBlueprint ?? snapshot),
       ].join("\n")
-    : buildReviserUserPrompt(snapshot, input);
+    : hasBlueprint
+      ? [
+          "Пожелания ребёнка:",
+          `Что поменять: ${input.instruction}`,
+          ...(input.hero ? [`Герой: ${input.hero}`] : []),
+          ...(input.difficulty ? [`Сложность: ${input.difficulty}`] : []),
+          ...(input.goal ? [`Новая цель: ${input.goal}`] : []),
+          "",
+          "Текущий сценарий blueprint:",
+          JSON.stringify(snapshot.blueprint),
+        ].join("\n")
+      : buildReviserUserPrompt(snapshot, input);
 
   const messages: LlmMessage[] = [
     {
       role: "system",
-      content: hasBlueprint ? buildBlueprintReviserSystemPrompt() : buildReviserSystemPrompt(),
+      content: isShooter
+        ? buildShooterReviserSystemPrompt()
+        : hasBlueprint
+          ? buildBlueprintReviserSystemPrompt()
+          : buildReviserSystemPrompt(),
     },
     { role: "user", content: userPrompt },
   ];
@@ -202,6 +255,47 @@ export async function reviseGame(
 
       if (candidateBpRaw !== undefined) {
         const sanitizedBp = stripEmojisDeep(candidateBpRaw);
+        if (isShooter) {
+          if (sanitizedBp && typeof sanitizedBp === "object" && !Array.isArray(sanitizedBp)) {
+            const obj = sanitizedBp as Record<string, unknown>;
+            obj.mode = "shooter";
+            if (obj.seed === undefined && snapshot.shooterBlueprint?.seed !== undefined) {
+              obj.seed = snapshot.shooterBlueprint.seed;
+            }
+            if (obj.introLine === undefined && snapshot.introLine) {
+              obj.introLine = snapshot.introLine;
+            }
+            if (obj.victoryLine === undefined && snapshot.victoryLine) {
+              obj.victoryLine = snapshot.victoryLine;
+            }
+          }
+          const parsedShooterBp = ShooterBlueprintSchema.safeParse(sanitizedBp);
+          if (parsedShooterBp.success) {
+            const built = buildShooterFromBlueprint(parsedShooterBp.data);
+            const cleanDef = validateAndSanitizeShooterGame(built);
+            const cleanSummary = stripEmojis(rawSummary) || "Шутер обновлён";
+            return { definition: cleanDef, changeSummary: cleanSummary };
+          }
+          const errSummary = formatZodIssues(parsedShooterBp.error.issues);
+          lastError = new LlmError(
+            "LLM_SCHEMA_VALIDATION",
+            `Обновлённый шутер не прошёл проверку схемы: ${errSummary}`,
+            true,
+            502
+          );
+          if (attempt < maxRetries) {
+            messages.push({
+              role: "assistant",
+              content: JSON.stringify(rawJson).slice(0, 4000),
+            });
+            messages.push({
+              role: "user",
+              content: `Исправь JSON сценария ShooterBlueprint по ошибкам схемы Zod: ${errSummary}`,
+            });
+            continue;
+          }
+          throw lastError;
+        }
         if (sanitizedBp && typeof sanitizedBp === "object" && !Array.isArray(sanitizedBp)) {
           const obj = sanitizedBp as Record<string, unknown>;
           obj.mode = "platformer";
@@ -249,7 +343,7 @@ export async function reviseGame(
       const sanitizedDef = stripEmojisDeep(candidateDefRaw);
       if (sanitizedDef && typeof sanitizedDef === "object" && !Array.isArray(sanitizedDef)) {
         const obj = sanitizedDef as Record<string, unknown>;
-        obj.mode = "platformer";
+        obj.mode = isShooter ? "shooter" : "platformer";
         if (obj.coverArt === undefined && snapshot.coverArt) {
           obj.coverArt = snapshot.coverArt;
         } else if (
