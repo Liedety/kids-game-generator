@@ -49,6 +49,8 @@ export const PLATFORM_KINDS = [
   "ice",
   "conveyor",
   "hazard",
+  "mystery",
+  "breakable",
 ] as const;
 export const PlatformKindSchema = z.enum(PLATFORM_KINDS);
 export type PlatformKind = z.infer<typeof PlatformKindSchema>;
@@ -64,8 +66,18 @@ export const PlatformTileSchema = z.object({
   moveSpeed: z.number().min(8).max(90).optional(),
   conveyorSpeed: z.number().min(-90).max(90).optional(),
   bounceForce: z.number().min(150).max(300).optional(),
+  reward: z.enum(["coin", "powerUp"]).optional(),
 });
 export type PlatformTile = z.infer<typeof PlatformTileSchema>;
+
+export const WindZoneDefSchema = z.object({
+  x: z.number().min(0).max(1600),
+  y: z.number().min(0).max(1200),
+  w: z.number().min(8).max(200),
+  h: z.number().min(16).max(400),
+  force: z.number().min(80).max(520).default(240),
+});
+export type WindZoneDef = z.infer<typeof WindZoneDefSchema>;
 
 export const ENEMY_BEHAVIORS = ["patrol", "jumper", "flyer"] as const;
 export const EnemyBehaviorSchema = z.enum(ENEMY_BEHAVIORS);
@@ -164,6 +176,7 @@ export const LevelDefSchema = z.object({
   keys: z.array(KeyDefSchema).max(6).optional(),
   switches: z.array(SwitchDefSchema).max(6).optional(),
   powerUps: z.array(PowerUpDefSchema).max(8).optional(),
+  windZones: z.array(WindZoneDefSchema).max(8).optional(),
   boss: BossDefSchema.optional(),
 });
 export type LevelDef = z.infer<typeof LevelDefSchema>;

@@ -23,7 +23,7 @@
   ],
   "preferredSprites": {
     "enemies": ["crab", "dragon", "ghost"],
-    "items": ["coin", "key", "shell"],
+    "items": ["coin", "gem", "shell"],
     "goals": ["chest", "flag", "portal"]
   }
 }

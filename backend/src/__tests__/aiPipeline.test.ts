@@ -17,6 +17,7 @@ import {
 import {
   buildGameGeneratorSystemPrompt,
   generateGame,
+  pickSuggestedBlockRhythms,
 } from "../services/gameGenerator.js";
 import {
   buildReviserSystemPrompt,
@@ -607,5 +608,59 @@ describe("gameReviser", () => {
     const res = await reviseGame(v1, { instruction: "Добавь щит" }, client);
     expect(capturedMaxTokens).toBe(8500);
     expect(res.definition.levels).toHaveLength(3);
+  });
+
+  it("preserves valid customSpriteHalf and paper-doll gear while silently dropping defective customSpriteHalf", () => {
+    const validHalf = [
+      "...222",
+      "..1111",
+      ".11134",
+      ".11111",
+      "..1122",
+      "..1111",
+      ".11111",
+      ".11111",
+      "..1111",
+      "...11.",
+      "...11.",
+      "..111.",
+    ];
+
+    const withValidCustom = structuredClone(SAMPLE_GAMES[0]);
+    withValidCustom.hero.hat = "wizard_hat";
+    withValidCustom.hero.accessory = "jetpack";
+    withValidCustom.hero.accessoryColor = "#50B7F9";
+    withValidCustom.hero.customSpriteHalf = validHalf;
+
+    const cleanValid = validateAndSanitizePlatformerGame(withValidCustom);
+    expect(cleanValid.hero.customSpriteHalf).toEqual(validHalf);
+    expect(cleanValid.hero.hat).toBe("wizard_hat");
+    expect(cleanValid.hero.accessory).toBe("jetpack");
+
+    const withBadCustom = structuredClone(SAMPLE_GAMES[0]);
+    withBadCustom.hero.sprite = "capybara";
+    withBadCustom.hero.customSpriteHalf = ["bad", "rows"];
+    const cleanFallback = validateAndSanitizePlatformerGame(withBadCustom);
+    expect(cleanFallback.hero.customSpriteHalf).toBeUndefined();
+    expect(cleanFallback.hero.sprite).toBe("capybara");
+  });
+
+  it("removes hardcoded seed 4217 and includes hero accessories and new horizontal blocks in generator prompt", () => {
+    const prompt = buildGameGeneratorSystemPrompt();
+    expect(prompt).not.toContain('"seed":4217');
+    expect(prompt).toContain("hero.hat");
+    expect(prompt).toContain("hero.accessory");
+    expect(prompt).toContain("split_path");
+    expect(prompt).toContain("tiny_islands");
+    expect(prompt).toContain("high_drop");
+    expect(prompt).toContain("berry");
+    expect(prompt).toContain("battery");
+    expect(prompt).toContain("feather");
+    expect(prompt).toContain("mushroom");
+
+    const rhythms = pickSuggestedBlockRhythms(3);
+    expect(rhythms).toHaveLength(3);
+    expect(rhythms.some((r) => r.includes("mystery_boxes"))).toBe(true);
+    expect(rhythms.some((r) => r.includes("wind_geyser"))).toBe(true);
   });
 });

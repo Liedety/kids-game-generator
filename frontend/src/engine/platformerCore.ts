@@ -1,28 +1,40 @@
 import {
+  expandCustomSpriteHalf,
   getGameLevels,
+  normalizeCustomSpriteHalf,
   resolveVisualStyle,
   type BiomeType,
   type GameDefinition,
   type LevelDef,
   type PlatformTile,
+  type PowerUpType,
   type ProjectileKind,
   type WeatherType,
   type WorldPalette,
 } from "@kids-game/shared";
 import {
+  detectMatrixHeadRow,
   drawPixelSprite16Bit,
   ENEMY_MATRICES,
   GOAL_MATRICES,
+  HERO_HEAD_Y_OFFSET,
   HERO_MATRICES,
   ITEM_MATRICES,
   LOCK_MATRIX,
   POWERUP_MATRICES,
   PROJECTILE_MATRICES,
+  renderHeroWithGear16Bit,
   SWITCH_OFF_MATRIX,
   SWITCH_ON_MATRIX,
 } from "./pixelSprites.ts";
 import { deriveVisualPalette } from "./paletteShade.ts";
 import {
+  startLevelReveal,
+  startLevelTransition,
+  stepLevelTransition,
+} from "./levelTransition.ts";
+import {
+  renderAnimatedFlag16Bit,
   renderContactShadow16Bit,
   renderForeground16Bit,
   renderHudAndOverlays16Bit,
@@ -30,6 +42,7 @@ import {
   renderPlatformsAndDecor16Bit,
   renderSkyAndParallax16Bit,
   renderWeather16Bit,
+  renderWindZones16Bit,
 } from "./pixelRenderer16Bit.ts";
 import type { RetroSfxKind } from "./retroAudio.ts";
 
@@ -60,7 +73,19 @@ export interface RuntimePlatform {
   disappearPhase: "solid" | "shaking" | "gone";
   disappearTimer: number;
   bounceAnim: number;
+  used: boolean;
+  broken: boolean;
+  bumpAnim: number;
   fromSwitchIndex?: number;
+}
+
+export interface RuntimeSpawnedPowerUp {
+  x: number;
+  y: number;
+  vy: number;
+  baseY: number;
+  kind: PowerUpType;
+  got: boolean;
 }
 
 export interface RuntimeEnemy {
@@ -132,6 +157,10 @@ export interface PlatformerSimState {
   levelIndex: number;
   totalLevels: number;
   levelTransitionT: number;
+  levelRevealT: number;
+  levelBannerT: number;
+  levelCoinsGotCount: number;
+  levelCoinsTotal: number;
   px: number;
   py: number;
   vx: number;
@@ -159,9 +188,11 @@ export interface PlatformerSimState {
   camY: number;
   score: number;
   coinsCollected: number;
+  totalGameCoins: number;
   keysCollected: number;
   totalKeys: number;
   elapsed: number;
+  winElapsed: number;
   won: boolean;
   toastText: string;
   toastT: number;
@@ -174,7 +205,9 @@ export interface PlatformerSimState {
   keysGot: boolean[];
   switchesActivated: boolean[];
   powerUpsGot: boolean[];
+  spawnedPowerUps: RuntimeSpawnedPowerUp[];
   checkpointsHit: boolean[];
+  checkpointsRaise: number[];
   sparks: RuntimeSpark[];
   animTime: number;
   squashX: number;
@@ -292,11 +325,31 @@ function buildLevelFields(
   const keys = level.keys ?? [];
   const switches = level.switches ?? [];
   const powerUps = level.powerUps ?? [];
+  const coinsGot = level.coins.map(
+    (c) =>
+      powerUps.some((pu) => Math.abs(c.x - pu.x) < 12 && Math.abs(c.y - pu.y) < 12) ||
+      keys.some((k) => Math.abs(c.x - k.x) < 12 && Math.abs(c.y - k.y) < 12)
+  );
+  const levelCoinsTotal = coinsGot.filter((g) => !g).length;
+  const totalGameCoins = levels.reduce((acc, lvl) => {
+    const lvlPUs = lvl.powerUps ?? [];
+    const lvlKeys = lvl.keys ?? [];
+    const count = lvl.coins.filter(
+      (c) =>
+        !lvlPUs.some((pu) => Math.abs(c.x - pu.x) < 12 && Math.abs(c.y - pu.y) < 12) &&
+        !lvlKeys.some((k) => Math.abs(c.x - k.x) < 12 && Math.abs(c.y - k.y) < 12)
+    ).length;
+    return acc + count;
+  }, 0);
 
   return {
     levelIndex: idx,
     totalLevels: levels.length,
     levelTransitionT: 0,
+    levelRevealT: 0,
+    levelBannerT: 0,
+    levelCoinsGotCount: 0,
+    levelCoinsTotal,
     px: level.spawn.x,
     py: level.spawn.y,
     vx: 0,
@@ -324,9 +377,11 @@ function buildLevelFields(
     camY: startCamY,
     score: carry?.score ?? 0,
     coinsCollected: carry?.coinsCollected ?? 0,
+    totalGameCoins,
     keysCollected: 0,
     totalKeys: keys.length,
     elapsed: carry?.elapsed ?? 0,
+    winElapsed: 0,
     won: false,
     toastText: "",
     toastT: 0,
@@ -343,6 +398,9 @@ function buildLevelFields(
       disappearPhase: "solid",
       disappearTimer: 0,
       bounceAnim: 0,
+      used: false,
+      broken: false,
+      bumpAnim: 0,
     })),
     enemies: level.enemies.map((e, index) => ({
       index,
@@ -373,12 +431,14 @@ function buildLevelFields(
         }
       : null,
     projectiles: [],
-    coinsGot: level.coins.map(() => false),
+    coinsGot,
     coinPositions: level.coins.map((c) => ({ x: c.x, y: c.y })),
     keysGot: keys.map(() => false),
     switchesActivated: switches.map(() => false),
     powerUpsGot: powerUps.map(() => false),
+    spawnedPowerUps: [],
     checkpointsHit: level.checkpoints.map(() => false),
+    checkpointsRaise: level.checkpoints.map(() => 0),
     sparks: [],
     animTime: 0,
     squashX: 1,
@@ -409,6 +469,7 @@ function loadNextLevelInPlace(
     coinsCollected: state.coinsCollected,
     elapsed: state.elapsed,
   });
+  startLevelReveal(next);
   Object.assign(state, next);
 }
 
@@ -464,15 +525,21 @@ export function stepPlatformer(
   const sfxOut: RetroSfxKind[] = [];
 
   if (state.won) {
+    state.winElapsed += dt;
+    state.animTime += dt;
     updateSparks(state, dt);
     return sfxOut;
   }
 
-  // Handle inter-level transition countdown
-  if (state.levelTransitionT > 0) {
-    state.levelTransitionT = Math.max(0, state.levelTransitionT - dt);
+  // Handle inter-level transition countdown (iris close + route map + skip)
+  const transitionStep = stepLevelTransition(state, dt, input.jumpPressed);
+  if (transitionStep.active) {
+    if (transitionStep.inIrisClose && state.vy < 0) {
+      state.py += state.vy * dt * 0.5;
+      state.vy += 260 * dt;
+    }
     updateSparks(state, dt);
-    if (state.levelTransitionT <= 0 && state.levelIndex + 1 < state.totalLevels) {
+    if (transitionStep.shouldLoadNext) {
       loadNextLevelInPlace(state, def, state.levelIndex + 1);
     }
     return sfxOut;
@@ -526,6 +593,7 @@ export function stepPlatformer(
     p.prevX = p.x;
     p.prevY = p.y;
     if (p.bounceAnim > 0) p.bounceAnim = Math.max(0, p.bounceAnim - dt);
+    if (p.bumpAnim > 0) p.bumpAnim = Math.max(0, p.bumpAnim - dt);
 
     if (p.def.kind === "moving") {
       const range = p.def.moveRange ?? 30;
@@ -703,6 +771,24 @@ export function stepPlatformer(
   if (state.dashT <= 0) {
     state.vy = Math.min(270, state.vy + hero.gravity * dt);
   }
+
+  // 6b. Updraft wind zones (gentle lift + jump boost)
+  const windZones = level.windZones ?? [];
+  let inWindZone = false;
+  for (const wz of windZones) {
+    if (rectsOverlap(state.px, state.py, PLAYER_SIZE, PLAYER_SIZE, wz.x, wz.y, wz.w, wz.h)) {
+      inWindZone = true;
+      state.vy -= (hero.gravity + wz.force * 0.55) * dt;
+      const maxLiftVy = -Math.min(135, wz.force * 0.48);
+      if (state.vy < maxLiftVy) state.vy = maxLiftVy;
+      break;
+    }
+  }
+  if (inWindZone && input.jumpPressed) {
+    state.vy = Math.min(state.vy, -effectiveJump * 0.85);
+    addBurst(state, state.px + 4, state.py + PLAYER_SIZE, "#E0F2FE", 4);
+  }
+
   state.py += state.vy * dt;
 
   // 7. Platform collisions
@@ -712,7 +798,7 @@ export function stepPlatformer(
   let newOnIce = false;
 
   for (const p of state.platforms) {
-    if (p.disappearPhase === "gone") continue;
+    if (p.disappearPhase === "gone" || p.broken) continue;
 
     if (p.def.kind === "hazard") {
       if (
@@ -768,7 +854,27 @@ export function stepPlatformer(
       continue;
     }
 
-    if (!isOneWay && p.def.h >= 14) {
+    if (isInteractiveBlock(p.def.kind)) {
+      // Head-bonk from below
+      if (
+        state.vy < 0 &&
+        prevY >= p.prevY + p.h - 4 &&
+        state.py <= p.y + p.h &&
+        state.px + PLAYER_SIZE - 1 > p.x &&
+        state.px + 1 < p.x + p.w
+      ) {
+        state.py = p.y + p.h;
+        state.vy = 18;
+        if (p.def.kind === "mystery") {
+          triggerMysteryBlock(state, p, level, palette, sfxOut);
+        } else {
+          breakBlock(state, p, palette, sfxOut);
+          continue;
+        }
+      }
+    }
+
+    if (!isOneWay && (p.def.h >= 14 || isInteractiveBlock(p.def.kind))) {
       if (
         rectsOverlap(
           state.px,
@@ -781,6 +887,14 @@ export function stepPlatformer(
           p.h
         )
       ) {
+        if (state.dashT > 0 && isInteractiveBlock(p.def.kind)) {
+          if (p.def.kind === "mystery") {
+            triggerMysteryBlock(state, p, level, palette, sfxOut);
+          } else {
+            breakBlock(state, p, palette, sfxOut);
+            continue;
+          }
+        }
         if (prevX + PLAYER_SIZE <= p.prevX + 2) {
           state.px = p.x - PLAYER_SIZE;
           state.vx = 0;
@@ -818,6 +932,9 @@ export function stepPlatformer(
   // 8. Checkpoints
   for (let i = 0; i < level.checkpoints.length; i += 1) {
     const cp = level.checkpoints[i];
+    if (state.checkpointsHit[i] && state.checkpointsRaise[i] < 1) {
+      state.checkpointsRaise[i] = Math.min(1, state.checkpointsRaise[i] + dt * 3.2);
+    }
     if (
       !state.checkpointsHit[i] &&
       rectsOverlap(state.px, state.py, PLAYER_SIZE, PLAYER_SIZE, cp.x - 2, cp.y - 6, 10, 14)
@@ -845,6 +962,7 @@ export function stepPlatformer(
         state.grounded = false;
         state.standingPlatIndex = null;
         state.teleportCooldownT = 0.65;
+        state.hurtFlashT = Math.max(state.hurtFlashT, 0.6);
         addBurst(state, state.px + 4, state.py + 4, tp.color ?? "#50B7F9", 6);
         sfxOut.push("teleport");
         break;
@@ -881,6 +999,9 @@ export function stepPlatformer(
         disappearPhase: "solid",
         disappearTimer: 0,
         bounceAnim: 0,
+        used: false,
+        broken: false,
+        bumpAnim: 0,
         fromSwitchIndex: i,
       });
       state.score += 15;
@@ -919,23 +1040,24 @@ export function stepPlatformer(
     const pu = powerUps[i];
     if (rectsOverlap(state.px, state.py, PLAYER_SIZE, PLAYER_SIZE, pu.x - 4, pu.y - 4, 10, 10)) {
       state.powerUpsGot[i] = true;
-      state.score += 15;
-      if (pu.kind === "shield") {
-        state.shieldActive = true;
-        state.toastText = "ЩИТ";
-      } else if (pu.kind === "superJump") {
-        state.superJumpT = 9;
-        state.toastText = "СУПЕР-ПРЫЖОК";
-      } else if (pu.kind === "magnet") {
-        state.magnetT = 9;
-        state.toastText = "МАГНИТ";
-      } else if (pu.kind === "speed") {
-        state.speedT = 9;
-        state.toastText = "УСКОРЕНИЕ";
+      applyPowerUpEffect(state, pu.kind, pu.x, pu.y, sfxOut);
+    }
+  }
+
+  // 9e. Spawned power-ups from mystery blocks
+  for (const sp of state.spawnedPowerUps) {
+    if (sp.got) continue;
+    if (sp.y < sp.baseY || sp.vy < 0) {
+      sp.y += sp.vy * dt;
+      sp.vy += 220 * dt;
+      if (sp.y >= sp.baseY && sp.vy >= 0) {
+        sp.y = sp.baseY;
+        sp.vy = 0;
       }
-      state.toastT = 1.4;
-      addBurst(state, pu.x, pu.y, "#FFFFFF", 7);
-      sfxOut.push("powerup");
+    }
+    if (rectsOverlap(state.px, state.py, PLAYER_SIZE, PLAYER_SIZE, sp.x - 4, sp.y - 4, 10, 10)) {
+      sp.got = true;
+      applyPowerUpEffect(state, sp.kind, sp.x, sp.y, sfxOut);
     }
   }
 
@@ -958,6 +1080,7 @@ export function stepPlatformer(
     if (rectsOverlap(state.px, state.py, PLAYER_SIZE, PLAYER_SIZE, c.x - 4, c.y - 4, 8, 8)) {
       state.coinsGot[i] = true;
       state.coinsCollected += 1;
+      state.levelCoinsGotCount += 1;
       state.score += 10;
       addBurst(state, c.x, c.y, palette.accent, 4);
       sfxOut.push("coin");
@@ -999,6 +1122,22 @@ export function stepPlatformer(
       if (rectsOverlap(proj.x, proj.y, 4, 4, b.x, b.y, BOSS_SIZE, BOSS_SIZE)) {
         consumed = true;
         damageBoss(state, b, palette, sfxOut);
+      }
+    }
+
+    // Hit interactive mystery / breakable blocks
+    if (!consumed) {
+      for (const p of state.platforms) {
+        if (p.broken || !isInteractiveBlock(p.def.kind)) continue;
+        if (rectsOverlap(proj.x, proj.y, 4, 4, p.x, p.y, p.w, p.h)) {
+          consumed = true;
+          if (p.def.kind === "mystery") {
+            triggerMysteryBlock(state, p, level, palette, sfxOut);
+          } else {
+            breakBlock(state, p, palette, sfxOut);
+          }
+          break;
+        }
       }
     }
 
@@ -1190,7 +1329,8 @@ export function stepPlatformer(
       }
     } else if (state.levelIndex + 1 < state.totalLevels) {
       state.score += 50;
-      state.levelTransitionT = 1.5;
+      startLevelTransition(state);
+      state.vy = -85;
       triggerShake(state, 0.18, 1.5);
       addBurst(state, level.goal.x + 4, level.goal.y + 4, palette.accent, 10);
       sfxOut.push("levelClear");
@@ -1207,6 +1347,81 @@ export function stepPlatformer(
   updateCamera(state, level, dt);
   updateSparks(state, dt);
   return sfxOut;
+}
+
+function isInteractiveBlock(kind: PlatformTile["kind"]): boolean {
+  return kind === "mystery" || kind === "breakable";
+}
+
+function applyPowerUpEffect(
+  state: PlatformerSimState,
+  kind: PowerUpType,
+  x: number,
+  y: number,
+  sfxOut: RetroSfxKind[]
+): void {
+  state.score += 15;
+  if (kind === "shield") {
+    state.shieldActive = true;
+    state.toastText = "ЩИТ";
+  } else if (kind === "superJump") {
+    state.superJumpT = 9;
+    state.toastText = "СУПЕР-ПРЫЖОК";
+  } else if (kind === "magnet") {
+    state.magnetT = 9;
+    state.toastText = "МАГНИТ";
+  } else if (kind === "speed") {
+    state.speedT = 9;
+    state.toastText = "УСКОРЕНИЕ";
+  }
+  state.toastT = 1.4;
+  addBurst(state, x, y, "#FFFFFF", 7);
+  sfxOut.push("powerup");
+}
+
+function triggerMysteryBlock(
+  state: PlatformerSimState,
+  p: RuntimePlatform,
+  level: LevelDef,
+  palette: WorldPalette,
+  sfxOut: RetroSfxKind[]
+): void {
+  if (p.used) return;
+  p.used = true;
+  p.bumpAnim = 0.2;
+  const reward = p.def.reward ?? "coin";
+  const cx = p.x + p.w * 0.5;
+  if (reward === "powerUp") {
+    const kind: PowerUpType = level.powerUps?.[0]?.kind ?? "shield";
+    state.spawnedPowerUps.push({
+      x: cx,
+      y: p.y - 6,
+      vy: -75,
+      baseY: p.y - 10,
+      kind,
+      got: false,
+    });
+    addBurst(state, cx, p.y, "#FFF3B0", 7);
+    sfxOut.push("powerup");
+  } else {
+    state.score += 10;
+    state.coinsCollected += 1;
+    addBurst(state, cx, p.y - 2, palette.accent, 6);
+    sfxOut.push("coin");
+  }
+}
+
+function breakBlock(
+  state: PlatformerSimState,
+  p: RuntimePlatform,
+  palette: WorldPalette,
+  sfxOut: RetroSfxKind[]
+): void {
+  if (p.broken) return;
+  p.broken = true;
+  state.score += 5;
+  addBurst(state, p.x + p.w * 0.5, p.y + p.h * 0.5, palette.platform, 8);
+  sfxOut.push("stomp");
 }
 
 function damageBoss(
@@ -1277,7 +1492,7 @@ export function renderPlatformerFrame(
   const biome = inferBiome(def, level);
   const weather = inferWeather(def, level, biome);
   const vs = resolveVisualStyle(biome, level.visualStyle);
-  const vp = deriveVisualPalette(palette, biome, hero.color);
+  const vp = deriveVisualPalette(palette, biome, hero.color, vs);
 
   const shakeX =
     state.shakeT > 0
@@ -1306,7 +1521,10 @@ export function renderPlatformerFrame(
   renderSkyAndParallax16Bit(ctx, vs, vp, cx, cy, nowMs);
   renderWeather16Bit(ctx, weather, vs, cx, cy, nowMs);
 
-  // 2. Platforms, bridges, and themed surface decor
+  // 2. Platforms, bridges, wind zones, and themed surface decor
+  if (level.windZones && level.windZones.length > 0) {
+    renderWindZones16Bit(ctx, level.windZones, cx, cy, state.animTime, vs, biome);
+  }
   const switches = level.switches ?? [];
   const renderPlatforms = state.platforms.map((p) => {
     const shakeOff =
@@ -1319,8 +1537,10 @@ export function renderPlatformerFrame(
       y: p.y + (p.bounceAnim > 0 ? 1 : 0),
       w: p.w,
       h: p.h,
-      visible: p.disappearPhase !== "gone",
+      visible: p.disappearPhase !== "gone" && !p.broken,
       blinkT: p.disappearPhase === "shaking" ? p.disappearTimer : 0,
+      used: p.used,
+      bumpAnim: p.bumpAnim,
     };
   });
   const occupiedPoints: Array<{ x: number; y: number }> = [];
@@ -1387,21 +1607,17 @@ export function renderPlatformerFrame(
     );
   }
 
-  // 5. Checkpoints (16-bit flag pole)
+  // 5. Checkpoints (16-bit animated flag pole)
   for (let i = 0; i < level.checkpoints.length; i += 1) {
     const cp = level.checkpoints[i];
     const rx = Math.round((cp.x - cx) * 2);
     const ry = Math.round((cp.y - cy) * 2);
-    ctx.fillStyle = vp.platOutline;
-    ctx.fillRect(rx + 1, ry - 9, 6, 26);
-    ctx.fillStyle = "#DCEAE5";
-    ctx.fillRect(rx + 2, ry - 8, 4, 24);
-    ctx.fillStyle = vp.platOutline;
-    ctx.fillRect(rx + 5, ry - 9, 12, 10);
-    ctx.fillStyle = state.checkpointsHit[i] ? "#6AA332" : vp.hazard;
-    ctx.fillRect(rx + 6, ry - 8, 10, 8);
-    ctx.fillStyle = state.checkpointsHit[i] ? "#AEE375" : vp.hazardLight;
-    ctx.fillRect(rx + 6, ry - 8, 10, 3);
+    renderAnimatedFlag16Bit(ctx, rx, ry, {
+      active: state.checkpointsHit[i],
+      raiseProgress: state.checkpointsRaise[i] ?? (state.checkpointsHit[i] ? 1 : 0),
+      vp,
+      nowMs,
+    });
   }
 
   const bob2 = Math.round(Math.sin(nowMs / 190) * 2);
@@ -1427,6 +1643,11 @@ export function renderPlatformerFrame(
         scale: 2,
       }
     );
+    if (Math.floor(nowMs / 180 + i * 3) % 7 === 0) {
+      ctx.fillStyle = "#FFFFFF";
+      ctx.fillRect(Math.round(kx + 11), Math.round(ky + 2), 3, 1);
+      ctx.fillRect(Math.round(kx + 12), Math.round(ky + 1), 1, 3);
+    }
   }
 
   // 7. Power-ups (16x16 with aura)
@@ -1448,8 +1669,26 @@ export function renderPlatformerFrame(
     };
     const px = Math.round((pu.x - 4 - cx) * 2);
     const py = Math.round((pu.y - 4 - cy) * 2 + bob2);
-    ctx.fillStyle = "rgba(255,255,255,0.16)";
-    ctx.fillRect(px - 2, py - 2, 20, 20);
+    renderPixelGlow16Bit(ctx, px + 8, py + 8, 10, pcol.light, 0.24);
+    drawPixelSprite16Bit(ctx, mat, px, py, {
+      primary: pcol.main,
+      primaryLight: pcol.light,
+      primaryDark: pcol.dark,
+      accent: "#FFFFFF",
+      scale: 2,
+    });
+  }
+  for (const sp of state.spawnedPowerUps) {
+    if (sp.got) continue;
+    const mat = POWERUP_MATRICES[sp.kind] ?? POWERUP_MATRICES.shield;
+    const pcol = powerUpColors[sp.kind] ?? {
+      main: vp.accent,
+      light: vp.accentLight,
+      dark: vp.accentDark,
+    };
+    const px = Math.round((sp.x - 4 - cx) * 2);
+    const py = Math.round((sp.y - 4 - cy) * 2 + bob2);
+    renderPixelGlow16Bit(ctx, px + 8, py + 8, 10, pcol.light, 0.24);
     drawPixelSprite16Bit(ctx, mat, px, py, {
       primary: pcol.main,
       primaryLight: pcol.light,
@@ -1477,10 +1716,14 @@ export function renderPlatformerFrame(
       accent: "#FFF4C2",
       scale: 2,
     });
+    if (Math.floor(nowMs / 180 + i * 3) % 7 === 0) {
+      ctx.fillStyle = "#FFFFFF";
+      ctx.fillRect(rx + 11, ry + 2, 3, 1);
+      ctx.fillRect(rx + 12, ry + 1, 1, 3);
+    }
   }
 
   // 9. Goal (+ lock overlay when keys or boss block exit)
-  const goalMatrix = GOAL_MATRICES[level.goal.sprite] ?? GOAL_MATRICES.flag;
   const goalLocked =
     (state.totalKeys > 0 && state.keysCollected < state.totalKeys) ||
     Boolean(state.boss && state.boss.alive);
@@ -1494,19 +1737,35 @@ export function renderPlatformerFrame(
       0.26
     );
   }
-  drawPixelSprite16Bit(
-    ctx,
-    goalMatrix,
-    (level.goal.x - cx) * 2,
-    (level.goal.y - cy) * 2,
-    {
-      primary: goalLocked ? "#7E8C92" : vp.accent,
-      primaryLight: goalLocked ? "#A8B5BC" : vp.accentLight,
-      primaryDark: goalLocked ? "#4E5A60" : vp.accentDark,
-      accent: "#FFFFFF",
-      scale: 2,
-    }
-  );
+  if (level.goal.sprite === "flag") {
+    renderAnimatedFlag16Bit(
+      ctx,
+      Math.round((level.goal.x - cx) * 2),
+      Math.round((level.goal.y - cy) * 2),
+      {
+        active: !goalLocked,
+        raiseProgress: 1,
+        checkered: true,
+        vp,
+        nowMs,
+      }
+    );
+  } else {
+    const goalMatrix = GOAL_MATRICES[level.goal.sprite] ?? GOAL_MATRICES.flag;
+    drawPixelSprite16Bit(
+      ctx,
+      goalMatrix,
+      (level.goal.x - cx) * 2,
+      (level.goal.y - cy) * 2,
+      {
+        primary: goalLocked ? "#7E8C92" : vp.accent,
+        primaryLight: goalLocked ? "#A8B5BC" : vp.accentLight,
+        primaryDark: goalLocked ? "#4E5A60" : vp.accentDark,
+        accent: "#FFFFFF",
+        scale: 2,
+      }
+    );
+  }
   if (goalLocked) {
     drawPixelSprite16Bit(
       ctx,
@@ -1578,7 +1837,10 @@ export function renderPlatformerFrame(
           : proj.kind === "fireball"
             ? "#D95724"
             : vp.accent;
-    drawPixelSprite16Bit(ctx, pm, (proj.x - cx) * 2, (proj.y - cy) * 2, {
+    const projPx = (proj.x - cx) * 2;
+    const projPy = (proj.y - cy) * 2;
+    renderPixelGlow16Bit(ctx, projPx + 4, projPy + 4, 6, projPrimary, 0.22);
+    drawPixelSprite16Bit(ctx, pm, projPx, projPy, {
       primary: projPrimary,
       primaryLight: "#FFFFFF",
       primaryDark: vp.accentDark,
@@ -1588,8 +1850,14 @@ export function renderPlatformerFrame(
     });
   }
 
-  // 13. Hero (12x12 at scale 2 = 24x24, afterimage ghost trail, contact shadow, idle breath, walk cycle)
-  const hm = HERO_MATRICES[hero.sprite] ?? HERO_MATRICES.cat;
+  // 13. Hero (12x12 at scale 2 = 24x24, customSpriteHalf fallback, paper-doll gear, ghost trail, contact shadow)
+  const validCustomHalf = normalizeCustomSpriteHalf(hero.customSpriteHalf);
+  const hm = validCustomHalf
+    ? expandCustomSpriteHalf(validCustomHalf)
+    : (HERO_MATRICES[hero.sprite] ?? HERO_MATRICES.cat);
+  const headRowOffset = validCustomHalf
+    ? detectMatrixHeadRow(hm)
+    : (HERO_HEAD_Y_OFFSET[hero.sprite] ?? 1);
   for (const tr of state.trails) {
     drawPixelSprite16Bit(ctx, hm, (tr.x - cx) * 2 - 4, (tr.y - cy) * 2 - 8, {
       primary: vp.accentLight,
@@ -1609,20 +1877,33 @@ export function renderPlatformerFrame(
       renderContactShadow16Bit(ctx, hx + 8, hy + 16, 16);
     }
     if (state.shieldActive) {
-      ctx.strokeStyle = "#50B7F9";
-      ctx.lineWidth = 1;
-      ctx.strokeRect(Math.round(hx - 6), Math.round(hy - 10), 28, 28);
+      const sx = Math.round(hx - 6);
+      const sy = Math.round(hy - 10);
+      renderPixelGlow16Bit(ctx, hx + 8, hy + 4, 15, "#50B7F9", 0.22);
+      ctx.fillStyle = "#BCE8FF";
+      ctx.fillRect(sx, sy, 5, 2);
+      ctx.fillRect(sx, sy, 2, 5);
+      ctx.fillRect(sx + 23, sy, 5, 2);
+      ctx.fillRect(sx + 26, sy, 2, 5);
+      ctx.fillRect(sx, sy + 26, 5, 2);
+      ctx.fillRect(sx, sy + 23, 2, 5);
+      ctx.fillRect(sx + 23, sy + 26, 5, 2);
+      ctx.fillRect(sx + 26, sy + 23, 2, 5);
     }
     const heroWalkFrame: 0 | 1 =
       state.grounded && Math.abs(state.vx) > 6 && Math.floor(state.animTime) % 2 === 1
         ? 1
         : 0;
     const airborne = state.grounded ? "none" : state.vy < 0 ? "jump" : "fall";
+    const airSquashX =
+      state.grounded ? 1 : state.vy < -30 ? 0.92 : state.vy > 45 ? 0.95 : 1;
+    const airSquashY =
+      state.grounded ? 1 : state.vy < -30 ? 1.09 : state.vy > 45 ? 1.06 : 1;
     const idleOffsetY =
       state.grounded && Math.abs(state.vx) <= 6 && Math.floor(nowMs / 420) % 2 === 1
         ? 1
         : 0;
-    drawPixelSprite16Bit(ctx, hm, hx - 4, hy - 8, {
+    renderHeroWithGear16Bit(ctx, hm, hx - 4, hy - 8, {
       primary: vp.heroPrimary,
       primaryLight: vp.heroLight,
       primaryDark: vp.heroDark,
@@ -1632,8 +1913,16 @@ export function renderPlatformerFrame(
       walkFrame: heroWalkFrame,
       airborne,
       idleOffsetY,
-      squashX: state.squashX,
-      squashY: state.squashY,
+      squashX: state.squashX * airSquashX,
+      squashY: state.squashY * airSquashY,
+      hat: hero.hat,
+      accessory: hero.accessory,
+      accessoryColor: hero.accessoryColor,
+      headRowOffset,
+      grounded: state.grounded,
+      vx: state.vx,
+      vy: state.vy,
+      nowMs,
     });
   }
 
@@ -1654,5 +1943,17 @@ export function renderPlatformerFrame(
   }
 
   // 15. Native 640x480 16-bit GBA HUD, Boss HP Bar, Toasts & Overlays
-  renderHudAndOverlays16Bit(ctx, state, def, vp, scaleX, scaleY, nowMs);
+  renderHudAndOverlays16Bit(
+    ctx,
+    {
+      ...state,
+      heroScreenX: clamp(state.px + 4 - cx, 8, VIEW_W - 8),
+      heroScreenY: clamp(state.py + 4 - cy, 8, VIEW_H - 8),
+    },
+    def,
+    vp,
+    scaleX,
+    scaleY,
+    nowMs
+  );
 }

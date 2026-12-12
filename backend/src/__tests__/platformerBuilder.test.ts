@@ -469,10 +469,10 @@ describe("Platformer Block Builder", () => {
   it("lifts coins, keys, and powerUps clear of overlapping platforms during sanitization", () => {
     const bp = makeBaseBlueprint({ seed: 5555 });
     const built = buildPlatformerFromBlueprint(bp);
-    const plat = built.levels![0].platforms[0];
-    built.levels![0].coins.push({ x: plat.x + 20, y: plat.y - 2 });
+    const plat = built.levels![0].platforms.find((p) => p.w >= 70) ?? built.levels![0].platforms[0];
+    built.levels![0].coins.push({ x: plat.x + 12, y: plat.y - 2 });
     built.levels![0].keys = [{ x: plat.x + 30, y: plat.y - 1 }];
-    built.levels![0].powerUps = [{ x: plat.x + 40, y: plat.y, kind: "magnet" }];
+    built.levels![0].powerUps = [{ x: plat.x + 48, y: plat.y, kind: "magnet" }];
 
     const validated = validateAndSanitizePlatformerGame(built);
     const sanitizedLvl = validated.levels![0];
@@ -509,5 +509,219 @@ describe("Platformer Block Builder", () => {
         }
       }
     }
+  });
+
+  it("builds split_path, tiny_islands, and high_drop cleanly and passes validation without coin overlaps", () => {
+    const bp = makeBaseBlueprint({
+      seed: 9191,
+      levels: [
+        {
+          name: "Новые блоки",
+          biome: "forest",
+          weather: "clouds",
+          itemSprite: "coin",
+          enemySprite: "slime",
+          goalSprite: "flag",
+          powerUp: "shield",
+          blocks: ["start", "split_path", "tiny_islands", "high_drop", "goal"],
+        },
+      ],
+    });
+    const built = buildPlatformerFromBlueprint(bp);
+    const validated = validateAndSanitizePlatformerGame(built);
+    const lvl = validated.levels![0];
+
+    expect(lvl.platforms.length).toBeGreaterThanOrEqual(10);
+    expect(lvl.coins.length).toBeGreaterThanOrEqual(8);
+    expect(lvl.enemies.length).toBeGreaterThanOrEqual(2);
+    expect(lvl.powerUps?.length).toBeGreaterThanOrEqual(1);
+
+    const special = [...(lvl.powerUps ?? []), ...(lvl.keys ?? [])];
+    for (const coin of lvl.coins) {
+      for (const sp of special) {
+        const overlaps = Math.abs(coin.x - sp.x) < 12 && Math.abs(coin.y - sp.y) < 12;
+        expect(overlaps).toBe(false);
+      }
+    }
+  });
+
+  it("generates multiple start variants in classic while keeping runner start free of bounce pads", () => {
+    let sawElevatedSpawn = false;
+    let sawOverheadLedge = false;
+    let sawStartBounce = false;
+
+    for (let seed = 100; seed < 140; seed += 1) {
+      const classicBp = makeBaseBlueprint({
+        seed,
+        subgenre: "classic",
+        levels: [
+          {
+            name: "Старт",
+            biome: "forest",
+            weather: "clouds",
+            itemSprite: "coin",
+            enemySprite: "slime",
+            goalSprite: "flag",
+            blocks: ["start", "gap", "goal"],
+          },
+        ],
+      });
+      const classicLvl = validateAndSanitizePlatformerGame(
+        buildPlatformerFromBlueprint(classicBp)
+      ).levels![0];
+
+      if (classicLvl.spawn.y < 104) sawElevatedSpawn = true;
+      if (classicLvl.platforms.some((p) => p.x >= 20 && p.x <= 80 && p.y < 96 && p.h === 7)) {
+        sawOverheadLedge = true;
+      }
+      if (classicLvl.platforms.some((p) => p.x < 100 && p.kind === "bounce")) {
+        sawStartBounce = true;
+      }
+
+      const runnerBp = makeBaseBlueprint({
+        ...classicBp,
+        subgenre: "runner",
+      });
+      const runnerLvl = validateAndSanitizePlatformerGame(
+        buildPlatformerFromBlueprint(runnerBp)
+      ).levels![0];
+      expect(runnerLvl.platforms.some((p) => p.x < 100 && p.kind === "bounce")).toBe(false);
+    }
+
+    expect(sawElevatedSpawn).toBe(true);
+    expect(sawOverheadLedge).toBe(true);
+    expect(sawStartBounce).toBe(true);
+  });
+
+  it("produces distinct level-1 geometries across different seeds even with identical blocks", () => {
+    const bp1 = makeBaseBlueprint({ seed: 1001 });
+    const bp2 = makeBaseBlueprint({ seed: 2002 });
+    const lvl1 = buildPlatformerFromBlueprint(bp1).levels![0];
+    const lvl2 = buildPlatformerFromBlueprint(bp2).levels![0];
+
+    expect(lvl1.platforms).not.toEqual(lvl2.platforms);
+  });
+
+  it("builds mystery_boxes and wind_geyser cleanly and preserves windZones through validator", () => {
+    const bp = makeBaseBlueprint({
+      seed: 31415,
+      levels: [
+        {
+          name: "Интерактив",
+          biome: "space",
+          weather: "stars",
+          itemSprite: "coin",
+          enemySprite: "ufo",
+          goalSprite: "flag",
+          powerUp: "superJump",
+          blocks: ["start", "mystery_boxes", "wind_geyser", "goal"],
+        },
+      ],
+    });
+    const built = buildPlatformerFromBlueprint(bp);
+    const validated = validateAndSanitizePlatformerGame(built);
+    const lvl = validated.levels![0];
+
+    const mysteries = lvl.platforms.filter((p) => p.kind === "mystery");
+    const breakables = lvl.platforms.filter((p) => p.kind === "breakable");
+    expect(mysteries.length).toBeGreaterThanOrEqual(2);
+    expect(mysteries.some((p) => p.reward === "powerUp")).toBe(true);
+    expect(breakables.length).toBe(2);
+    expect(lvl.windZones?.length).toBe(1);
+    expect(lvl.windZones![0].force).toBe(250);
+  });
+
+  it("keeps teleport destinations enemy-free and enforces minimum checkpoint spacing", () => {
+    const bp = makeBaseBlueprint({
+      seed: 4444,
+      difficulty: "hard",
+      levels: [
+        {
+          name: "Уровень 1",
+          biome: "forest",
+          weather: "clouds",
+          itemSprite: "coin",
+          enemySprite: "slime",
+          goalSprite: "flag",
+          blocks: ["start", "stairs", "hazard_moving", "teleport_shortcut", "goal"],
+        },
+        {
+          name: "Уровень 2",
+          biome: "castle",
+          weather: "rain",
+          itemSprite: "gem",
+          enemySprite: "skeleton",
+          goalSprite: "flag",
+          blocks: ["start", "stairs", "hazard_moving", "teleport_shortcut", "goal"],
+        },
+      ],
+    });
+    const built = buildPlatformerFromBlueprint(bp);
+    // Inject an enemy right on teleport destination and two too-close checkpoints
+    const tp = built.levels![1].teleports[0];
+    built.levels![1].enemies.push({
+      x: tp.targetX,
+      y: tp.targetY + 4,
+      sprite: "skeleton",
+      behavior: "patrol",
+      speed: 24,
+      range: 16,
+      stompable: true,
+    });
+    built.levels![1].checkpoints.push(
+      { x: built.levels![1].checkpoints[0].x + 25, y: built.levels![1].checkpoints[0].y }
+    );
+
+    const validated = validateAndSanitizePlatformerGame(built);
+    const lvl2 = validated.levels![1];
+
+    // No enemy patrols within 28px of teleport destination
+    for (const en of lvl2.enemies) {
+      const overlapsTp =
+        en.x + en.range >= tp.targetX - 28 &&
+        en.x - en.range <= tp.targetX + 28 &&
+        Math.abs(en.y - tp.targetY) <= 26;
+      expect(overlapsTp).toBe(false);
+    }
+
+    // Checkpoints are spaced at least 120px apart
+    for (let i = 0; i < lvl2.checkpoints.length; i += 1) {
+      for (let j = i + 1; j < lvl2.checkpoints.length; j += 1) {
+        const dist = Math.hypot(
+          lvl2.checkpoints[i].x - lvl2.checkpoints[j].x,
+          lvl2.checkpoints[i].y - lvl2.checkpoints[j].y
+        );
+        expect(dist).toBeGreaterThanOrEqual(120);
+      }
+    }
+  });
+
+  it("remaps itemSprite 'key' to a biome-appropriate collectible sprite", () => {
+    const bp = makeBaseBlueprint({
+      seed: 8080,
+      levels: [
+        {
+          name: "Космос",
+          biome: "space",
+          weather: "stars",
+          itemSprite: "key",
+          enemySprite: "ufo",
+          goalSprite: "rocket",
+          blocks: ["start", "gap", "goal"],
+        },
+        {
+          name: "Лес",
+          biome: "forest",
+          weather: "clouds",
+          itemSprite: "key",
+          enemySprite: "slime",
+          goalSprite: "flag",
+          blocks: ["start", "gap", "goal"],
+        },
+      ],
+    });
+    const built = buildPlatformerFromBlueprint(bp);
+    expect(built.levels![0].itemSprite).toBe("battery");
+    expect(built.levels![1].itemSprite).toBe("berry");
   });
 });

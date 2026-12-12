@@ -66,7 +66,7 @@ function insertDraftGame(
 }
 
 describe("seed, publish platformer moderation, and catalog API (T4)", () => {
-  it("idempotently seeds 4 starter platformer SAMPLE_GAMES", async () => {
+  it("idempotently seeds 7 starter platformer SAMPLE_GAMES", async () => {
     const app = await buildApp({
       config: { databasePath: ":memory:" },
       seed: false,
@@ -74,7 +74,7 @@ describe("seed, publish platformer moderation, and catalog API (T4)", () => {
 
     try {
       const first = seedSampleGames(app.ctx.db);
-      expect(first.seededCount).toBe(4);
+      expect(first.seededCount).toBe(7);
 
       const second = seedSampleGames(app.ctx.db);
       expect(second.seededCount).toBe(0);
@@ -85,8 +85,8 @@ describe("seed, publish platformer moderation, and catalog API (T4)", () => {
       });
       expect(res.statusCode).toBe(200);
       const catalog = CatalogResponseSchema.parse(res.json());
-      expect(catalog.total).toBe(4);
-      expect(catalog.items).toHaveLength(4);
+      expect(catalog.total).toBe(7);
+      expect(catalog.items).toHaveLength(7);
       expect(new Set(catalog.items.map((item) => item.mode))).toEqual(
         new Set(["platformer"])
       );
@@ -94,7 +94,7 @@ describe("seed, publish platformer moderation, and catalog API (T4)", () => {
         new Set(["classic", "obby", "jumper", "runner"])
       );
       expect(new Set(catalog.items.map((item) => item.coverArt))).toEqual(
-        new Set(["catPizza", "dino", "tower", "castle"])
+        new Set(["catPizza", "dino", "tower", "castle", null])
       );
       expect(
         catalog.items.every((item) => item.authorNickname === SYSTEM_AUTHOR_NICKNAME)
@@ -296,7 +296,7 @@ describe("seed, publish platformer moderation, and catalog API (T4)", () => {
         url: "/api/catalog",
       });
       const catalog = CatalogResponseSchema.parse(catalogRes.json());
-      expect(catalog.total).toBe(5);
+      expect(catalog.total).toBe(8);
       expect(catalog.items.some((item) => item.id === cleanId)).toBe(true);
     } finally {
       await app.close();
@@ -429,7 +429,7 @@ describe("seed, publish platformer moderation, and catalog API (T4)", () => {
         url: "/api/catalog?sort=newest&limit=2&offset=1",
       });
       const pageCatalog = CatalogResponseSchema.parse(pageRes.json());
-      expect(pageCatalog.total).toBe(4);
+      expect(pageCatalog.total).toBe(7);
       expect(pageCatalog.items).toHaveLength(2);
     } finally {
       await app.close();

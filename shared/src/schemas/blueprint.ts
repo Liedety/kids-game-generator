@@ -4,7 +4,9 @@ import {
   BossPatternSchema,
   EnemySpriteSchema,
   GoalSpriteSchema,
+  HeroAccessoryTypeSchema,
   HeroActionSchema,
+  HeroHatTypeSchema,
   HeroSpriteSchema,
   HexColorSchema,
   ItemSpriteSchema,
@@ -42,6 +44,10 @@ export const HeroDefSchema = z.object({
   dashEnabled: z.boolean().default(true),
   action: HeroActionSchema.optional(),
   projectileKind: ProjectileKindSchema.optional(),
+  hat: HeroHatTypeSchema.optional(),
+  accessory: HeroAccessoryTypeSchema.optional(),
+  accessoryColor: HexColorSchema.optional(),
+  customSpriteHalf: z.array(z.string()).optional(),
 });
 export type HeroDef = z.infer<typeof HeroDefSchema>;
 
@@ -54,6 +60,11 @@ export const HORIZONTAL_BLOCK_TYPES = [
   "hazard_moving",
   "bounce",
   "teleport_shortcut",
+  "split_path",
+  "tiny_islands",
+  "high_drop",
+  "mystery_boxes",
+  "wind_geyser",
   "goal",
   "boss_goal",
 ] as const;

@@ -1,4 +1,8 @@
-import { BIOME_TYPES, type WorldPalette } from "@kids-game/shared";
+import {
+  BIOME_TYPES,
+  resolveVisualStyle,
+  type WorldPalette,
+} from "@kids-game/shared";
 import { describe, expect, it } from "vitest";
 import {
   deriveVisualPalette,
@@ -53,5 +57,34 @@ describe("paletteShade 16-bit auto-shading & contrast", () => {
       expect(vp.heroLight).toMatch(HEX_RE);
       expect(vp.heroDark).toMatch(HEX_RE);
     }
+  });
+
+  it("adapts platTop and skyBottom to visualStyle (indoor_wall + wood_desk vs forest)", () => {
+    const base: WorldPalette = {
+      sky: "#5A6E82",
+      ground: "#6B5642",
+      platform: "#7A5B3E",
+      accent: "#F2C94C",
+      hazard: "#C9483B",
+    };
+
+    const forestDefault = deriveVisualPalette(
+      base,
+      "forest",
+      "#E89938",
+      resolveVisualStyle("forest")
+    );
+    const classroom = deriveVisualPalette(
+      base,
+      "forest",
+      "#E89938",
+      resolveVisualStyle("forest", {
+        backdrop: "indoor_wall",
+        tileStyle: "wood_desk",
+      })
+    );
+
+    expect(classroom.platTop).not.toBe(forestDefault.platTop);
+    expect(classroom.skyBottom).not.toBe(forestDefault.skyBottom);
   });
 });

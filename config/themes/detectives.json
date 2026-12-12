@@ -23,7 +23,7 @@
   ],
   "preferredSprites": {
     "enemies": ["spider", "ghost", "slime"],
-    "items": ["key", "scroll", "pizza"],
+    "items": ["book", "scroll", "pizza"],
     "goals": ["chest", "portal", "castle_gate"]
   }
 }

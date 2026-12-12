@@ -1,4 +1,5 @@
 import type {
+  BiomeType,
   GameDefinition,
   HazardStyleType,
   LevelDef,
@@ -8,8 +9,11 @@ import type {
   SwitchDef,
   TileStyleType,
   WeatherType,
+  WindZoneDef,
 } from "@kids-game/shared";
 import type { VisualPalette } from "./paletteShade.ts";
+import { renderLevelTransition16Bit } from "./levelTransition.ts";
+import { renderVictoryScreen16Bit } from "./victoryScreen.ts";
 import {
   drawPixelSprite,
   HUD_BOSS_MATRIX,
@@ -56,6 +60,10 @@ export function renderPixelGlow16Bit(
 
 export interface HudRenderState {
   score: number;
+  coinsCollected: number;
+  totalGameCoins?: number;
+  elapsed: number;
+  winElapsed?: number;
   levelIndex: number;
   totalLevels: number;
   keysCollected: number;
@@ -68,6 +76,12 @@ export interface HudRenderState {
   toastT: number;
   won: boolean;
   levelTransitionT: number;
+  levelRevealT?: number;
+  levelBannerT?: number;
+  heroScreenX?: number;
+  heroScreenY?: number;
+  levelCoinsGotCount?: number;
+  levelCoinsTotal?: number;
   boss: {
     alive: boolean;
     hp: number;
@@ -198,22 +212,32 @@ export function renderSkyAndParallax16Bit(
     ctx.fillRect(sx, 22, 20, 20);
   }
 
-  // 3. Layer 1 & Layer 2: Modular 2-layer parallax by bgMotif
+  // 3. Layer 1 & Layer 2: Modular 2-layer parallax by bgMotif (with 16-bit 2-tone rim shading)
   if (bgMotif === "trees") {
-    ctx.fillStyle = vp.parallaxFar;
     for (let i = 0; i < 6; i += 1) {
       const hx = ((i * 68 - farShift) % 408 + 408) % 408 - 44;
+      ctx.fillStyle = vp.parallaxFar;
       ctx.fillRect(hx, RENDER_H - 58, 62, 58);
       ctx.fillRect(hx + 8, RENDER_H - 70, 46, 12);
       ctx.fillRect(hx + 18, RENDER_H - 78, 26, 8);
+      ctx.fillStyle = "rgba(255,255,255,0.10)";
+      ctx.fillRect(hx + 18, RENDER_H - 78, 26, 2);
+      ctx.fillRect(hx + 8, RENDER_H - 70, 10, 2);
     }
-    ctx.fillStyle = vp.parallaxMid;
     for (let i = 0; i < 9; i += 1) {
       const tx = ((i * 44 - midShift) % 396 + 396) % 396 - 28;
+      ctx.fillStyle = vp.parallaxMid;
       ctx.fillRect(tx + 9, RENDER_H - 42, 6, 42);
       ctx.fillRect(tx, RENDER_H - 40, 24, 16);
       ctx.fillRect(tx + 4, RENDER_H - 54, 16, 14);
       ctx.fillRect(tx + 8, RENDER_H - 64, 8, 10);
+      ctx.fillStyle = "rgba(255,255,255,0.12)";
+      ctx.fillRect(tx + 8, RENDER_H - 64, 2, 10);
+      ctx.fillRect(tx + 4, RENDER_H - 54, 2, 14);
+      ctx.fillRect(tx, RENDER_H - 40, 2, 16);
+      ctx.fillStyle = "rgba(0,0,0,0.14)";
+      ctx.fillRect(tx + 21, RENDER_H - 40, 3, 16);
+      ctx.fillRect(tx + 17, RENDER_H - 54, 3, 14);
     }
   } else if (bgMotif === "mountains") {
     for (let i = 0; i < 6; i += 1) {
@@ -222,16 +246,25 @@ export function renderSkyAndParallax16Bit(
       ctx.fillRect(mx, RENDER_H - 52, 52, 52);
       ctx.fillRect(mx + 8, RENDER_H - 74, 36, 22);
       ctx.fillRect(mx + 16, RENDER_H - 92, 20, 18);
+      ctx.fillStyle = "rgba(255,255,255,0.14)";
+      ctx.fillRect(mx + 8, RENDER_H - 74, 4, 22);
+      ctx.fillRect(mx, RENDER_H - 52, 4, 52);
+      ctx.fillStyle = "rgba(0,0,0,0.14)";
+      ctx.fillRect(mx + 38, RENDER_H - 74, 6, 22);
+      ctx.fillRect(mx + 44, RENDER_H - 52, 8, 52);
       ctx.fillStyle = vp.platTopLight;
       ctx.fillRect(mx + 16, RENDER_H - 92, 20, 10);
       ctx.fillRect(mx + 12, RENDER_H - 82, 28, 6);
     }
-    ctx.fillStyle = vp.parallaxMid;
     for (let i = 0; i < 9; i += 1) {
       const tx = ((i * 44 - midShift) % 396 + 396) % 396 - 28;
+      ctx.fillStyle = vp.parallaxMid;
       ctx.fillRect(tx + 9, RENDER_H - 42, 6, 42);
       ctx.fillRect(tx, RENDER_H - 40, 24, 16);
       ctx.fillRect(tx + 4, RENDER_H - 54, 16, 14);
+      ctx.fillStyle = "rgba(255,255,255,0.10)";
+      ctx.fillRect(tx + 4, RENDER_H - 54, 2, 14);
+      ctx.fillRect(tx, RENDER_H - 40, 2, 16);
     }
   } else if (bgMotif === "city") {
     // Far skyline
@@ -240,6 +273,8 @@ export function renderSkyAndParallax16Bit(
       const bh = 62 + (i % 3) * 24;
       ctx.fillStyle = vp.parallaxFar;
       ctx.fillRect(bx, RENDER_H - bh, 36, bh);
+      ctx.fillStyle = "rgba(255,255,255,0.12)";
+      ctx.fillRect(bx, RENDER_H - bh, 36, 2);
       ctx.fillStyle = vp.accent;
       for (let wy = RENDER_H - bh + 10; wy < RENDER_H - 22; wy += 16) {
         ctx.fillRect(bx + 7, wy, 6, 8);
@@ -254,6 +289,8 @@ export function renderSkyAndParallax16Bit(
       ctx.fillRect(bx, RENDER_H - bh, 46, bh);
       ctx.fillStyle = vp.platTopLight;
       ctx.fillRect(bx, RENDER_H - bh, 46, 3);
+      ctx.fillStyle = "rgba(0,0,0,0.15)";
+      ctx.fillRect(bx + 42, RENDER_H - bh + 3, 4, bh - 3);
     }
   } else if (bgMotif === "castle") {
     for (let i = 0; i < 7; i += 1) {
@@ -263,6 +300,10 @@ export function renderSkyAndParallax16Bit(
       ctx.fillRect(tx, RENDER_H - h, 34, h);
       ctx.fillRect(tx, RENDER_H - h - 8, 9, 8);
       ctx.fillRect(tx + 25, RENDER_H - h - 8, 9, 8);
+      ctx.fillStyle = "rgba(255,255,255,0.14)";
+      ctx.fillRect(tx, RENDER_H - h - 8, 9, 2);
+      ctx.fillRect(tx + 25, RENDER_H - h - 8, 9, 2);
+      ctx.fillRect(tx, RENDER_H - h, 2, h);
       ctx.fillStyle = vp.accent;
       ctx.fillRect(tx + 14, RENDER_H - h + 16, 6, 8);
     }
@@ -362,6 +403,8 @@ export function renderSkyAndParallax16Bit(
       ctx.fillStyle = vp.parallaxFar;
       ctx.fillRect(hx, RENDER_H - 60, 64, 60);
       ctx.fillRect(hx + 10, RENDER_H - 76, 44, 16);
+      ctx.fillStyle = "rgba(255,255,255,0.16)";
+      ctx.fillRect(hx + 10, RENDER_H - 76, 44, 2);
       ctx.fillStyle = vp.accentLight;
       ctx.fillRect(hx + 22, RENDER_H - 76, 20, 6);
     }
@@ -370,6 +413,8 @@ export function renderSkyAndParallax16Bit(
       ctx.fillStyle = "#FFF4F7";
       ctx.fillRect(cxPos, RENDER_H - 48, 8, 48);
       ctx.fillRect(cxPos, RENDER_H - 54, 16, 6);
+      ctx.fillStyle = "#FFFFFF";
+      ctx.fillRect(cxPos + 1, RENDER_H - 52, 2, 44);
       ctx.fillStyle = vp.accent;
       ctx.fillRect(cxPos, RENDER_H - 42, 8, 6);
       ctx.fillRect(cxPos, RENDER_H - 26, 8, 6);
@@ -381,13 +426,17 @@ export function renderSkyAndParallax16Bit(
       ctx.fillRect(rx, RENDER_H - 70, 14, 70);
       ctx.fillRect(rx + 26, RENDER_H - 58, 14, 58);
       ctx.fillRect(rx, RENDER_H - 74, 40, 10);
+      ctx.fillStyle = "rgba(255,255,255,0.14)";
+      ctx.fillRect(rx, RENDER_H - 74, 40, 2);
     }
-    ctx.fillStyle = vp.parallaxMid;
     for (let i = 0; i < 10; i += 1) {
       const kx = ((i * 38 - midShift) % 380 + 380) % 380 - 16;
       const sway = Math.round(Math.sin(t * 2 + i) * 2);
+      ctx.fillStyle = vp.parallaxMid;
       ctx.fillRect(kx, RENDER_H - 40, 5, 40);
       ctx.fillRect(kx + sway, RENDER_H - 56, 5, 18);
+      ctx.fillStyle = "rgba(255,255,255,0.12)";
+      ctx.fillRect(kx + sway, RENDER_H - 56, 2, 16);
     }
   } else if (bgMotif === "volcano") {
     for (let i = 0; i < 4; i += 1) {
@@ -395,6 +444,8 @@ export function renderSkyAndParallax16Bit(
       ctx.fillStyle = vp.parallaxFar;
       ctx.fillRect(vx, RENDER_H - 54, 66, 54);
       ctx.fillRect(vx + 12, RENDER_H - 82, 42, 28);
+      ctx.fillStyle = "rgba(255,190,110,0.16)";
+      ctx.fillRect(vx + 12, RENDER_H - 82, 42, 2);
       ctx.fillStyle = vp.hazard;
       ctx.fillRect(vx + 24, RENDER_H - 82, 18, 6);
     }
@@ -409,16 +460,24 @@ export function renderSkyAndParallax16Bit(
     for (let i = 0; i < 5; i += 1) {
       const ix = ((i * 80 - farShift) % 400 + 400) % 400 - 40;
       const iy = 86 + (i % 2) * 30;
-      ctx.fillStyle = "rgba(255,255,255,0.28)";
+      ctx.fillStyle = "rgba(255,255,255,0.26)";
       ctx.fillRect(ix, iy, 52, 12);
       ctx.fillRect(ix + 10, iy - 8, 32, 8);
+      ctx.fillStyle = "rgba(255,255,255,0.42)";
+      ctx.fillRect(ix + 10, iy - 8, 32, 2);
+      ctx.fillStyle = "rgba(0,0,0,0.08)";
+      ctx.fillRect(ix + 2, iy + 10, 48, 2);
     }
-    ctx.fillStyle = "rgba(255,255,255,0.34)";
     for (let i = 0; i < 5; i += 1) {
       const sx = ((i * 76 - midShift) % 380 + 380) % 380 - 30;
       const sy = 150 + (i % 2) * 26;
+      ctx.fillStyle = "rgba(255,255,255,0.32)";
       ctx.fillRect(sx, sy, 40, 10);
       ctx.fillRect(sx + 8, sy - 6, 24, 6);
+      ctx.fillStyle = "rgba(255,255,255,0.48)";
+      ctx.fillRect(sx + 8, sy - 6, 24, 2);
+      ctx.fillStyle = "rgba(0,0,0,0.08)";
+      ctx.fillRect(sx + 2, sy + 8, 36, 2);
     }
   } else {
     // stars: asteroids & satellites
@@ -638,6 +697,111 @@ function renderPlatformDecor16Bit(
   }
 }
 
+export interface AnimatedFlagOptions {
+  active: boolean;
+  raiseProgress: number;
+  checkered?: boolean;
+  vp: VisualPalette;
+  nowMs: number;
+}
+
+/**
+ * 16-bit animated flag with stepped pedestal, golden finial, raising progress, and 3-segment waving swallowtail pennant.
+ */
+export function renderAnimatedFlag16Bit(
+  ctx: CanvasRenderingContext2D,
+  rx: number,
+  ry: number,
+  opts: AnimatedFlagOptions
+): void {
+  const { active, raiseProgress, checkered = false, vp, nowMs } = opts;
+  const t = nowMs / 1000;
+  const progress = Math.max(0, Math.min(1, raiseProgress));
+
+  // Stone/metal stepped pedestal at base (ry + 14..18)
+  ctx.fillStyle = vp.platOutline;
+  ctx.fillRect(rx - 1, ry + 13, 10, 5);
+  ctx.fillStyle = "#5D6975";
+  ctx.fillRect(rx, ry + 14, 8, 3);
+  ctx.fillStyle = "#9BA8B4";
+  ctx.fillRect(rx + 1, ry + 14, 6, 1);
+
+  // Shaded flagpole
+  ctx.fillStyle = vp.platOutline;
+  ctx.fillRect(rx + 2, ry - 11, 4, 25);
+  ctx.fillStyle = "#DCEAE5";
+  ctx.fillRect(rx + 3, ry - 10, 2, 23);
+  ctx.fillStyle = "#96A8A2";
+  ctx.fillRect(rx + 4, ry - 10, 1, 23);
+
+  // Golden finial ball + optional active glow
+  if (active) {
+    renderPixelGlow16Bit(ctx, rx + 4, ry - 11, 7, "#F2C94C", 0.24);
+  }
+  ctx.fillStyle = vp.platOutline;
+  ctx.fillRect(rx + 1, ry - 14, 6, 5);
+  ctx.fillStyle = "#F2C94C";
+  ctx.fillRect(rx + 2, ry - 13, 4, 3);
+  ctx.fillStyle = "#FFFFFF";
+  ctx.fillRect(rx + 2, ry - 13, 1, 1);
+
+  // Pennant vertical slide based on raiseProgress (0 = lowered, 1 = top)
+  const flagTopY = Math.round(ry - 10 + (1 - progress) * 8);
+  const mainCol = checkered
+    ? vp.accent
+    : active
+      ? "#6AA332"
+      : vp.hazard;
+  const lightCol = checkered
+    ? vp.accentLight
+    : active
+      ? "#AEE375"
+      : vp.hazardLight;
+  const darkCol = checkered
+    ? vp.accentDark
+    : active
+      ? "#446E1E"
+      : vp.hazardDark;
+
+  const waveSpeed = active || checkered ? 7.5 : 3.2;
+  const waveAmp = active || checkered ? 1.2 : 0.6;
+  const w0 = Math.round(Math.sin(t * waveSpeed) * waveAmp * 0.5);
+  const w1 = Math.round(Math.sin(t * waveSpeed + 1.1) * waveAmp);
+  const w2 = Math.round(Math.sin(t * waveSpeed + 2.2) * waveAmp * 1.2);
+
+  // Segment 0 (attached to pole, 4px wide x 9px tall)
+  ctx.fillStyle = vp.platOutline;
+  ctx.fillRect(rx + 5, flagTopY - 1 + w0, 5, 10);
+  ctx.fillStyle = mainCol;
+  ctx.fillRect(rx + 5, flagTopY + w0, 4, 8);
+  ctx.fillStyle = lightCol;
+  ctx.fillRect(rx + 5, flagTopY + w0, 4, 2);
+  ctx.fillStyle = darkCol;
+  ctx.fillRect(rx + 5, flagTopY + 6 + w0, 4, 2);
+
+  // Segment 1 (middle, 4px wide x 8px tall)
+  ctx.fillStyle = vp.platOutline;
+  ctx.fillRect(rx + 9, flagTopY - 1 + w1, 4, 9);
+  ctx.fillStyle = checkered ? "#FFF4C2" : mainCol;
+  ctx.fillRect(rx + 9, flagTopY + w1, 4, 7);
+  ctx.fillStyle = lightCol;
+  ctx.fillRect(rx + 9, flagTopY + w1, 4, 2);
+  if (checkered) {
+    ctx.fillStyle = mainCol;
+    ctx.fillRect(rx + 9, flagTopY + 3 + w1, 2, 2);
+    ctx.fillRect(rx + 11, flagTopY + 5 + w1, 2, 2);
+  }
+
+  // Segment 2 (swallowtail tip, 4px wide with 2px center notch)
+  ctx.fillStyle = vp.platOutline;
+  ctx.fillRect(rx + 13, flagTopY + w2, 4, 3);
+  ctx.fillRect(rx + 13, flagTopY + 4 + w2, 4, 3);
+  ctx.fillStyle = lightCol;
+  ctx.fillRect(rx + 13, flagTopY + w2, 3, 2);
+  ctx.fillStyle = mainCol;
+  ctx.fillRect(rx + 13, flagTopY + 4 + w2, 3, 2);
+}
+
 function renderHazard16Bit(
   ctx: CanvasRenderingContext2D,
   px: number,
@@ -653,17 +817,64 @@ function renderHazard16Bit(
   ctx.fillRect(px, py + 2, pw, ph - 2);
 
   if (hazardStyle === "lava") {
-    for (let gx = px + 12; gx < px + pw - 8; gx += 28) {
+    for (let gx = px + 14; gx < px + pw - 10; gx += 28) {
       renderPixelGlow16Bit(ctx, gx, py + 2, 10, "#FF8C3B", 0.22);
     }
-    ctx.fillStyle = "#7D2318";
-    ctx.fillRect(px + 1, py + 4, pw - 2, ph - 5);
+    const wallW = pw >= 16 ? 4 : 2;
+    const innerX = px + wallW;
+    const innerW = Math.max(2, pw - wallW * 2);
+    const bodyH = Math.max(4, ph - 4);
+
+    // 3-band glowing magma depth
+    ctx.fillStyle = "#631810";
+    ctx.fillRect(innerX, py + 3, innerW, bodyH);
+    ctx.fillStyle = "#9E2B18";
+    ctx.fillRect(innerX, py + 3, innerW, Math.max(3, Math.floor(bodyH * 0.6)));
     ctx.fillStyle = "#E85A24";
-    ctx.fillRect(px + 1, py + 2, pw - 2, 5);
-    for (let sx = px + 3; sx < px + pw - 5; sx += 10) {
-      const bob = Math.floor(t * 5 + sx * 0.2) % 2;
-      ctx.fillStyle = "#FFD166";
-      ctx.fillRect(sx, py + 1 - bob, 5, 3);
+    ctx.fillRect(innerX, py + 2, innerW, 4);
+
+    // Rolling magma wave & cooled dark crust strips
+    for (let sx = innerX; sx < innerX + innerW - 2; sx += 4) {
+      const segW = Math.min(4, innerX + innerW - sx);
+      const wave = Math.round(Math.sin(t * 3.8 + sx * 0.18));
+      ctx.fillStyle = "#FF9B3D";
+      ctx.fillRect(sx, py + 1 + wave, segW, 3);
+      if ((sx + Math.floor(t * 6)) % 12 < 4) {
+        ctx.fillStyle = "#FFD166";
+        ctx.fillRect(sx, py + 1 + wave, Math.min(3, segW), 1);
+      }
+      if ((sx + Math.floor(t * 2)) % 20 < 4) {
+        ctx.fillStyle = "#3A1D1B";
+        ctx.fillRect(sx, py + 3 + wave, Math.min(3, segW), 1);
+      }
+    }
+
+    // Swelling magma bubbles & rising embers
+    for (let bx = innerX + 6; bx < innerX + innerW - 6; bx += 18) {
+      const cycle = (t * 0.9 + bx * 0.07) % 1;
+      if (cycle < 0.72) {
+        const by = Math.round(py + bodyH - cycle * (bodyH - 2));
+        const bSz = cycle > 0.5 ? 3 : 2;
+        ctx.fillStyle = "#FFD166";
+        ctx.fillRect(bx, by, bSz, bSz);
+      } else {
+        const sparkLift = Math.round((cycle - 0.72) * 28);
+        ctx.fillStyle = "#FFB74D";
+        ctx.fillRect(bx - 1, py - 1 - sparkLift, 2, 2);
+      }
+    }
+
+    // Basalt basin side walls
+    if (pw >= 16) {
+      ctx.fillStyle = vp.platOutline;
+      ctx.fillRect(px, py + 1, wallW, ph - 1);
+      ctx.fillRect(px + pw - wallW, py + 1, wallW, ph - 1);
+      ctx.fillStyle = "#3B2D32";
+      ctx.fillRect(px + 1, py + 2, wallW - 2, ph - 3);
+      ctx.fillRect(px + pw - wallW + 1, py + 2, wallW - 2, ph - 3);
+      ctx.fillStyle = "#6B565E";
+      ctx.fillRect(px + 1, py + 2, wallW - 2, 2);
+      ctx.fillRect(px + pw - wallW + 1, py + 2, wallW - 2, 2);
     }
     return;
   }
@@ -686,17 +897,70 @@ function renderHazard16Bit(
   }
 
   if (hazardStyle === "acid") {
-    for (let gx = px + 12; gx < px + pw - 8; gx += 28) {
+    for (let gx = px + 14; gx < px + pw - 10; gx += 28) {
       renderPixelGlow16Bit(ctx, gx, py + 2, 9, "#5CE65C", 0.2);
     }
-    ctx.fillStyle = "#1E4D2B";
-    ctx.fillRect(px + 1, py + 4, pw - 2, ph - 5);
-    ctx.fillStyle = "#5CE65C";
-    ctx.fillRect(px + 1, py + 2, pw - 2, 4);
-    for (let sx = px + 4; sx < px + pw - 6; sx += 12) {
-      const rise = Math.floor(t * 4 + sx * 0.3) % 3;
+    const wallW = pw >= 16 ? 4 : 2;
+    const innerX = px + wallW;
+    const innerW = Math.max(2, pw - wallW * 2);
+    const bodyH = Math.max(4, ph - 4);
+
+    // 3-band translucent toxic depth
+    ctx.fillStyle = "#163B22";
+    ctx.fillRect(innerX, py + 3, innerW, bodyH);
+    ctx.fillStyle = "#1F542E";
+    ctx.fillRect(innerX, py + 3, innerW, Math.max(3, Math.floor(bodyH * 0.6)));
+    ctx.fillStyle = "#389E42";
+    ctx.fillRect(innerX, py + 2, innerW, 4);
+
+    // Rolling surface wave crest
+    for (let sx = innerX; sx < innerX + innerW - 2; sx += 4) {
+      const segW = Math.min(4, innerX + innerW - sx);
+      const wave = Math.round(Math.sin(t * 4.2 + sx * 0.18));
+      ctx.fillStyle = "#5CE65C";
+      ctx.fillRect(sx, py + 1 + wave, segW, 3);
       ctx.fillStyle = "#B8FF9E";
-      ctx.fillRect(sx, py + 1 - rise, 3, 3);
+      ctx.fillRect(sx, py + 1 + wave, Math.min(3, segW), 1);
+    }
+
+    // Rising bubbles that swell, glint, and pop at surface + faint vapor wisps
+    for (let bx = innerX + 6; bx < innerX + innerW - 6; bx += 16) {
+      const cycle = (t * 1.1 + bx * 0.09) % 1;
+      if (cycle < 0.72) {
+        const by = Math.round(py + bodyH - cycle * (bodyH - 2));
+        const bSz = cycle > 0.5 ? 4 : 2;
+        ctx.fillStyle = "#B8FF9E";
+        ctx.fillRect(bx, by, bSz, bSz);
+        if (bSz >= 4) {
+          ctx.fillStyle = "#FFFFFF";
+          ctx.fillRect(bx, by, 1, 1);
+        }
+      } else {
+        const popLift = Math.round((cycle - 0.72) * 20);
+        ctx.fillStyle = "#B8FF9E";
+        ctx.fillRect(bx - 2, py - popLift, 2, 2);
+        ctx.fillRect(bx + 2, py - popLift - 1, 2, 2);
+      }
+
+      const vaporY = Math.round(py - 2 - ((t * 12 + bx * 0.5) % 10));
+      ctx.fillStyle = "rgba(184, 255, 158, 0.32)";
+      ctx.fillRect(bx + 3, vaporY, 2, 2);
+    }
+
+    // Riveted metal basin side walls
+    if (pw >= 16) {
+      ctx.fillStyle = vp.platOutline;
+      ctx.fillRect(px, py + 1, wallW, ph - 1);
+      ctx.fillRect(px + pw - wallW, py + 1, wallW, ph - 1);
+      ctx.fillStyle = "#2B3640";
+      ctx.fillRect(px + 1, py + 2, wallW - 2, ph - 3);
+      ctx.fillRect(px + pw - wallW + 1, py + 2, wallW - 2, ph - 3);
+      ctx.fillStyle = "#4A5A68";
+      ctx.fillRect(px + 1, py + 2, wallW - 2, 2);
+      ctx.fillRect(px + pw - wallW + 1, py + 2, wallW - 2, 2);
+      ctx.fillStyle = "#7A8B9C";
+      ctx.fillRect(px + 1, py + Math.max(4, ph - 4), 1, 1);
+      ctx.fillRect(px + pw - wallW + 1, py + Math.max(4, ph - 4), 1, 1);
     }
     return;
   }
@@ -788,13 +1052,31 @@ function renderTileBody16Bit(
       }
     }
   } else if (tileStyle === "metal") {
-    // Riveted steel plates
-    for (let mx = px + 16; mx < px + pw - 6; mx += 20) {
-      ctx.fillRect(mx, py + 4, 2, Math.max(2, ph - 7));
+    // Layered 16-bit industrial hull plating with horizontal seam, sheen, and vents
+    const seamY = py + Math.floor(ph * 0.55);
+    if (ph >= 12) {
+      ctx.fillStyle = vp.platBodyDark;
+      ctx.fillRect(px + 1, seamY, pw - 2, 1);
+      ctx.fillStyle = "rgba(255,255,255,0.12)";
+      ctx.fillRect(px + 2, seamY + 1, pw - 4, 1);
     }
-    ctx.fillStyle = vp.platTopLight;
-    for (let rx = px + 4; rx < px + pw - 5; rx += 20) {
-      ctx.fillRect(rx, py + 5, 2, 2);
+    let panelIdx = 0;
+    for (let mx = px + 24; mx < px + pw - 6; mx += 24) {
+      ctx.fillStyle = vp.platBodyDark;
+      ctx.fillRect(mx, py + 4, 1, Math.max(2, ph - 7));
+      ctx.fillStyle = "rgba(255,255,255,0.14)";
+      ctx.fillRect(mx + 1, py + 4, 4, 1);
+      if (ph >= 16 && panelIdx % 2 === 0 && mx - 14 >= px + 4) {
+        // Subtle hull vent slots
+        ctx.fillStyle = vp.platBodyDark;
+        ctx.fillRect(mx - 14, py + 7, 6, 1);
+        ctx.fillRect(mx - 14, py + 9, 6, 1);
+      } else if (ph >= 16) {
+        // Crisp single corner rivet
+        ctx.fillStyle = vp.platTopLight;
+        ctx.fillRect(mx - 4, py + 6, 2, 2);
+      }
+      panelIdx += 1;
     }
   } else if (tileStyle === "candy") {
     // Diagonal wafer stripes
@@ -802,13 +1084,80 @@ function renderTileBody16Bit(
     for (let sx = px + 6; sx < px + pw - 6; sx += 14) {
       ctx.fillRect(sx, py + 6, 4, Math.max(2, ph - 10));
     }
+  } else if (tileStyle === "brick") {
+    // Staggered running-bond brick mortar + subtle brick highlight
+    const rowH = ph >= 14 ? 7 : Math.max(4, Math.floor((ph - 4) / 2));
+    for (let row = 0; row * rowH + 5 < py + ph - 3 - py; row += 1) {
+      const ry = py + 5 + row * rowH;
+      if (row > 0) {
+        ctx.fillStyle = vp.platBodyDark;
+        ctx.fillRect(px + 1, ry, pw - 2, 1);
+      }
+      const offset = row % 2 === 0 ? 0 : 6;
+      for (let mx = px + 6 + offset; mx < px + pw - 4; mx += 12) {
+        ctx.fillStyle = vp.platBodyDark;
+        ctx.fillRect(mx, ry, 1, Math.min(rowH, ph - (ry - py) - 3));
+        if (mx + 2 < px + pw - 4) {
+          ctx.fillStyle = "rgba(255,255,255,0.10)";
+          ctx.fillRect(mx + 2, ry + 1, 3, 1);
+        }
+      }
+    }
+  } else if (tileStyle === "sand") {
+    // Wavy dune striations & scattered pebbles
+    for (let sx = px + 4; sx < px + pw - 8; sx += 14) {
+      ctx.fillStyle = vp.platBodyDark;
+      ctx.fillRect(sx, py + 6 + ((sx >> 2) % 2), 6, 1);
+      if (ph >= 14) {
+        ctx.fillRect(sx + 3, py + Math.floor(ph * 0.65), 3, 2);
+        ctx.fillStyle = vp.platTopLight;
+        ctx.fillRect(sx + 8, py + Math.floor(ph * 0.45), 2, 1);
+      }
+    }
+  } else if (tileStyle === "ice") {
+    // Diagonal crystalline sheen & hairline cracks
+    for (let ix = px + 6; ix < px + pw - 10; ix += 18) {
+      ctx.fillStyle = "rgba(255,255,255,0.28)";
+      ctx.fillRect(ix, py + 5, 3, 2);
+      ctx.fillRect(ix - 2, py + 7, 3, 2);
+      if (ph >= 14) {
+        ctx.fillStyle = vp.platBodyDark;
+        ctx.fillRect(ix + 6, py + 8, 1, 5);
+        ctx.fillRect(ix + 7, py + 11, 3, 1);
+      }
+    }
+  } else if (tileStyle === "dark_rock") {
+    // Jagged volcanic fractures + subtle ember flecks near base
+    for (let dx = px + 8; dx < px + pw - 8; dx += 18) {
+      ctx.fillStyle = vp.platBodyDark;
+      ctx.fillRect(dx, py + 5, 2, Math.max(2, ph - 10));
+      ctx.fillRect(dx + 2, py + 7, 4, 1);
+      if (ph >= 16) {
+        ctx.fillStyle = vp.hazard;
+        ctx.fillRect(dx + 5, py + ph - 5, 2, 1);
+      }
+    }
+  } else if (tileStyle === "grass") {
+    // Organic soil speckles beneath grass trim
+    for (let gx = px + 6; gx < px + pw - 6; gx += 12) {
+      ctx.fillStyle = vp.platBodyDark;
+      ctx.fillRect(gx, py + 7, 2, 2);
+      if (ph >= 14) {
+        ctx.fillRect(gx + 5, py + Math.floor(ph * 0.6), 3, 2);
+        ctx.fillStyle = "rgba(255,255,255,0.08)";
+        ctx.fillRect(gx + 3, py + 9, 2, 1);
+      }
+    }
   } else {
-    // Stone / brick / grass / sand / dark_rock masonry lines
-    const stepX = tileStyle === "brick" ? 12 : 16;
-    for (let mx = px + 10; mx < px + pw - 6; mx += stepX) {
+    // stone: ashlar masonry blocks with 1px inner bevel
+    for (let mx = px + 10; mx < px + pw - 6; mx += 16) {
+      ctx.fillStyle = vp.platBodyDark;
       ctx.fillRect(mx, py + 5, 1, Math.max(2, ph - 8));
+      ctx.fillStyle = "rgba(255,255,255,0.10)";
+      ctx.fillRect(mx + 1, py + 5, 4, 1);
     }
     if (ph >= 12) {
+      ctx.fillStyle = vp.platBodyDark;
       ctx.fillRect(px + 2, py + Math.floor(ph / 2), pw - 4, 1);
     }
   }
@@ -888,10 +1237,129 @@ function renderFloatingUnderside16Bit(
   }
 }
 
+export function renderWindZones16Bit(
+  ctx: CanvasRenderingContext2D,
+  windZones: WindZoneDef[],
+  cx: number,
+  cy: number,
+  animTime: number,
+  vs: ResolvedVisualStyle,
+  biome: BiomeType
+): void {
+  const isSpace = biome === "space" || vs.backdrop === "space";
+  const isWater = biome === "underwater" || vs.backdrop === "underwater";
+  const isLava = biome === "lava" || vs.hazardStyle === "lava";
+
+  const bandRgb = isSpace
+    ? "94, 234, 212"
+    : isWater
+      ? "125, 211, 252"
+      : isLava
+        ? "251, 146, 60"
+        : "226, 241, 255";
+  const particlePrimary = isSpace
+    ? "#5EEAD4"
+    : isWater
+      ? "#7DD3FC"
+      : isLava
+        ? "#FB923C"
+        : "#FFFFFF";
+  const particleSecondary = isSpace
+    ? "#A78BFA"
+    : isWater
+      ? "#E0F2FE"
+      : isLava
+        ? "#FEF08A"
+        : "#BCE8FF";
+
+  for (const wz of windZones) {
+    const wx = Math.round((wz.x - cx) * 2);
+    const wy = Math.round((wz.y - cy) * 2);
+    const ww = Math.round(wz.w * 2);
+    const wh = Math.round(wz.h * 2);
+    if (wx + ww < -8 || wx > RENDER_W + 8 || wy + wh < -8 || wy > RENDER_H + 8) {
+      continue;
+    }
+
+    // Soft stepped column with top/bottom fade & organic horizontal wave sway
+    const fadeTop = Math.min(24, Math.floor(wh * 0.28));
+    const fadeBot = Math.min(16, Math.floor(wh * 0.2));
+    const stripH = 4;
+    let sliceIdx = 0;
+    for (let sy = 0; sy < wh; sy += stripH) {
+      const sh = Math.min(stripH, wh - sy);
+      let edgeFactor = 1;
+      if (sy < fadeTop) {
+        edgeFactor = Math.max(0.18, (sy + stripH * 0.5) / Math.max(1, fadeTop));
+      } else if (sy > wh - fadeBot) {
+        edgeFactor = Math.max(0.22, (wh - sy) / Math.max(1, fadeBot));
+      }
+      const sway = Math.round(Math.sin(animTime * 4 + sliceIdx * 0.7) * 2);
+      const outerPad = Math.max(2, Math.round((1 - edgeFactor) * (ww * 0.28)) + 2);
+      const outerW = Math.max(4, ww - outerPad * 2);
+      ctx.fillStyle = `rgba(${bandRgb}, ${(0.11 * edgeFactor).toFixed(3)})`;
+      ctx.fillRect(wx + outerPad + sway, wy + sy, outerW, sh);
+
+      const coreW = Math.max(4, Math.round(outerW * 0.55));
+      const coreX = wx + Math.floor((ww - coreW) / 2) + Math.round(sway * 0.5);
+      ctx.fillStyle = `rgba(${bandRgb}, ${(0.13 * edgeFactor).toFixed(3)})`;
+      ctx.fillRect(coreX, wy + sy, coreW, sh);
+      sliceIdx += 1;
+    }
+
+    // Compact 16-bit emitter vent/glow at the base
+    const ventW = Math.max(12, Math.round(ww * 0.68));
+    const ventX = wx + Math.floor((ww - ventW) / 2);
+    const ventY = wy + wh - 4;
+    ctx.fillStyle = `rgba(${bandRgb}, 0.28)`;
+    ctx.fillRect(ventX - 2, ventY - 1, ventW + 4, 3);
+    ctx.fillStyle = particlePrimary;
+    ctx.fillRect(ventX + 2, ventY + 1, Math.max(6, ventW - 4), 2);
+    ctx.fillStyle = particleSecondary;
+    ctx.fillRect(ventX + Math.floor(ventW * 0.35), ventY, Math.max(4, Math.floor(ventW * 0.3)), 2);
+
+    // Dual-phase rising particles with smooth edge fade
+    const cols = Math.max(3, Math.floor(ww / 11));
+    for (let c = 0; c < cols; c += 1) {
+      const basePx = wx + 5 + Math.round(((c + 0.5) * (ww - 10)) / cols);
+      for (let p = 0; p < 2; p += 1) {
+        const speed = 36 + ((c + p) % 3) * 14;
+        const cycle = wh + 14;
+        const offset = (animTime * speed + c * 21 + p * Math.floor(cycle * 0.5)) % cycle;
+        const py = wy + wh - Math.round(offset);
+        if (py < wy + 4 || py > wy + wh - 5) continue;
+
+        const px = basePx + Math.round(Math.sin(animTime * 3.5 + c + p * 2) * 1.5);
+        ctx.fillStyle = (c + p) % 2 === 0 ? particlePrimary : particleSecondary;
+        if (isWater) {
+          ctx.fillRect(px, py, 3, 3);
+          ctx.fillStyle = "#FFFFFF";
+          ctx.fillRect(px, py, 1, 1);
+        } else if (isLava) {
+          ctx.fillRect(px, py, 2, 4);
+        } else if (isSpace) {
+          ctx.fillRect(px - 2, py + 1, 2, 2);
+          ctx.fillRect(px, py, 2, 2);
+          ctx.fillRect(px + 2, py + 1, 2, 2);
+        } else {
+          ctx.fillRect(px, py, 2, 6);
+        }
+      }
+    }
+  }
+}
+
 export function renderPlatformsAndDecor16Bit(
   ctx: CanvasRenderingContext2D,
   platforms: Array<
-    PlatformTile & { visible: boolean; blinkT: number; baseX?: number; baseY?: number }
+    PlatformTile & {
+      visible: boolean;
+      blinkT: number;
+      baseX?: number;
+      baseY?: number;
+      used?: boolean;
+      bumpAnim?: number;
+    }
   >,
   switches: SwitchDef[],
   switchesActivated: boolean[],
@@ -954,8 +1422,10 @@ export function renderPlatformsAndDecor16Bit(
 
   for (const p of platforms) {
     if (!p.visible) continue;
+    const bumpOffset =
+      p.bumpAnim && p.bumpAnim > 0 ? Math.round(Math.sin((p.bumpAnim / 0.2) * Math.PI) * 5) : 0;
     const px = Math.round((p.x - cx) * 2);
-    const py = Math.round((p.y - cy) * 2);
+    const py = Math.round((p.y - cy) * 2) - bumpOffset;
     const pw = Math.round(p.w * 2);
     const ph = Math.max(10, Math.round(p.h * 2));
     if (px + pw < -12 || px > RENDER_W + 12 || py + ph < -12 || py > RENDER_H + 12) {
@@ -1018,6 +1488,63 @@ export function renderPlatformsAndDecor16Bit(
       ctx.fillStyle = "#9BA8B4";
       for (let rx = px + 4; rx < px + pw - 4; rx += 12) {
         ctx.fillRect(rx, py + ph - 5, 3, 3);
+      }
+      continue;
+    }
+
+    if (p.kind === "mystery") {
+      if (p.used) {
+        ctx.fillStyle = "#6E655A";
+        ctx.fillRect(px, py, pw, ph);
+        ctx.fillStyle = "#8C8276";
+        ctx.fillRect(px, py, pw, 2);
+        ctx.fillRect(px, py, 2, ph);
+        ctx.fillStyle = "#4A433B";
+        ctx.fillRect(px, py + ph - 3, pw, 3);
+      } else {
+        ctx.fillStyle = "#F4B41B";
+        ctx.fillRect(px, py, pw, ph);
+        ctx.fillStyle = "#FFF3B0";
+        ctx.fillRect(px, py, pw, 2);
+        ctx.fillRect(px, py, 2, ph);
+        ctx.fillStyle = "#9C5A00";
+        ctx.fillRect(px, py + ph - 3, pw, 3);
+        ctx.fillRect(px + pw - 2, py, 2, ph);
+
+        // Pixel "?" glyph centered inside block
+        const qx = px + Math.floor(pw / 2) - 4;
+        const qy = py + Math.floor(ph / 2) - 5;
+        ctx.fillStyle = "#5C2E00";
+        ctx.fillRect(qx + 2, qy, 5, 2);
+        ctx.fillRect(qx + 5, qy + 2, 2, 2);
+        ctx.fillRect(qx + 3, qy + 4, 3, 2);
+        ctx.fillRect(qx + 3, qy + 7, 2, 2);
+        ctx.fillStyle = "#FFF7CC";
+        ctx.fillRect(qx + 2, qy, 2, 1);
+      }
+      // Corner rivets
+      ctx.fillStyle = p.used ? "#3E3831" : "#7A4200";
+      ctx.fillRect(px + 2, py + 2, 2, 2);
+      ctx.fillRect(px + pw - 4, py + 2, 2, 2);
+      ctx.fillRect(px + 2, py + ph - 4, 2, 2);
+      ctx.fillRect(px + pw - 4, py + ph - 4, 2, 2);
+      continue;
+    }
+
+    if (p.kind === "breakable") {
+      ctx.fillStyle = "#8C4E20";
+      ctx.fillRect(px, py, pw, ph);
+      ctx.fillStyle = "#B87333";
+      ctx.fillRect(px + 3, py + 3, Math.max(4, pw - 6), Math.max(4, ph - 6));
+      ctx.fillStyle = "#D49557";
+      ctx.fillRect(px + 3, py + 3, Math.max(4, pw - 6), 2);
+      // Diagonal crate brace
+      ctx.fillStyle = "#6E3A14";
+      const steps = Math.max(4, Math.min(pw, ph) - 6);
+      for (let d = 0; d < steps; d += 2) {
+        const bx = px + 3 + Math.round((d * (pw - 8)) / steps);
+        const by = py + 3 + Math.round((d * (ph - 8)) / steps);
+        ctx.fillRect(bx, by, 3, 3);
       }
       continue;
     }
@@ -1269,64 +1796,40 @@ export function renderHudAndOverlays16Bit(
     ctx.textBaseline = "alphabetic";
   }
 
-  // 5. Level transition overlay
+  // 5. Level transition: Phase 1 (Iris Close) -> Phase 2 (Route Map) -> Phase 3 (Iris Open + Intro Banner)
   const activeLevels: LevelDef[] =
     def.levels && def.levels.length > 0 ? def.levels : [def.level];
-  if (state.levelTransitionT > 0 && !state.won) {
-    const nextNum = Math.min(state.totalLevels, state.levelIndex + 2);
-    const nextLevel = activeLevels[Math.min(activeLevels.length - 1, state.levelIndex + 1)];
-    const boxX = 14 * scaleX;
-    const boxY = 28 * scaleY;
-    const boxW = 132 * scaleX;
-    const boxH = 62 * scaleY;
-    ctx.fillStyle = "rgba(10, 16, 20, 0.9)";
-    ctx.fillRect(boxX, boxY, boxW, boxH);
-    ctx.strokeStyle = vp.accent;
-    ctx.lineWidth = 2 * s;
-    ctx.strokeRect(boxX + 1 * scaleX, boxY + 1 * scaleY, boxW - 2 * scaleX, boxH - 2 * scaleY);
-    ctx.strokeStyle = vp.accentDark;
-    ctx.lineWidth = 1 * s;
-    ctx.strokeRect(boxX + 4 * scaleX, boxY + 4 * scaleY, boxW - 8 * scaleX, boxH - 8 * scaleY);
-
-    ctx.textAlign = "center";
-    ctx.fillStyle = vp.accentLight;
-    ctx.font = `700 ${Math.round(9 * s)}px ${fontStack}`;
-    ctx.fillText(`УРОВЕНЬ ${nextNum}/${state.totalLevels}`, 80 * scaleX, 48 * scaleY);
-
-    ctx.fillStyle = "#F7F4E8";
-    ctx.font = `700 ${Math.round(6.5 * s)}px ${fontStack}`;
-    if (nextLevel?.name) {
-      ctx.fillText(nextLevel.name.slice(0, 20), 80 * scaleX, 62 * scaleY);
-    }
-    ctx.fillText(`ОЧКИ: ${state.score}`, 80 * scaleX, 76 * scaleY);
-    ctx.textAlign = "left";
-  }
+  renderLevelTransition16Bit(ctx, {
+    state,
+    nodes: activeLevels.map((l) => ({ name: l.name, hasBoss: Boolean(l.boss) })),
+    heroSprite: def.hero.sprite,
+    vp,
+    score: state.score,
+    levelCoinsGotCount: state.levelCoinsGotCount,
+    levelCoinsTotal: state.levelCoinsTotal,
+    heroScreenX: state.heroScreenX,
+    heroScreenY: state.heroScreenY,
+    won: state.won,
+    scaleX,
+    scaleY,
+    nowMs,
+    fontStack,
+  });
 
   // 6. Win overlay
   if (state.won) {
-    const pulse = Math.floor(nowMs / 400) % 2 === 0;
-    const boxX = 18 * scaleX;
-    const boxY = 30 * scaleY;
-    const boxW = 124 * scaleX;
-    const boxH = 58 * scaleY;
-    ctx.fillStyle = "rgba(10, 16, 20, 0.88)";
-    ctx.fillRect(boxX, boxY, boxW, boxH);
-    ctx.strokeStyle = pulse ? vp.accentLight : vp.accent;
-    ctx.lineWidth = 2 * s;
-    ctx.strokeRect(boxX + 1 * scaleX, boxY + 1 * scaleY, boxW - 2 * scaleX, boxH - 2 * scaleY);
-    ctx.strokeStyle = vp.accentDark;
-    ctx.lineWidth = 1 * s;
-    ctx.strokeRect(boxX + 4 * scaleX, boxY + 4 * scaleY, boxW - 8 * scaleX, boxH - 8 * scaleY);
-
-    ctx.textAlign = "center";
-    ctx.fillStyle = vp.accentLight;
-    ctx.font = `700 ${Math.round(9 * s)}px ${fontStack}`;
-    ctx.fillText("ПОБЕДА!", 80 * scaleX, 48 * scaleY);
-
-    ctx.fillStyle = "#F7F4E8";
-    ctx.font = `700 ${Math.round(6.5 * s)}px ${fontStack}`;
-    ctx.fillText(`ОЧКИ: ${state.score}`, 80 * scaleX, 62 * scaleY);
-    ctx.fillText("START — ЕЩЁ РАЗ", 80 * scaleX, 76 * scaleY);
-    ctx.textAlign = "left";
+    renderVictoryScreen16Bit(ctx, {
+      vp,
+      score: state.score,
+      coinsCollected: state.coinsCollected,
+      totalCoins: state.totalGameCoins ?? 0,
+      elapsedSec: state.elapsed,
+      winTimeSec: state.winElapsed ?? 1,
+      hero: def.hero,
+      scaleX,
+      scaleY,
+      nowMs,
+      fontStack,
+    });
   }
 }

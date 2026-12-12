@@ -23,7 +23,7 @@
   ],
   "preferredSprites": {
     "enemies": ["slime", "ghost", "spider"],
-    "items": ["key", "crystal", "scroll"],
+    "items": ["mushroom", "crystal", "scroll"],
     "goals": ["portal", "chest", "flag"]
   }
 }

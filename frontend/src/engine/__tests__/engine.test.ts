@@ -2,6 +2,8 @@ import {
   BIOME_TYPES,
   ENEMY_SPRITES,
   HAZARD_STYLE_TYPES,
+  HERO_ACCESSORY_TYPES,
+  HERO_HAT_TYPES,
   HERO_SPRITES,
   ITEM_SPRITES,
   SAMPLE_GAMES,
@@ -10,7 +12,13 @@ import {
 } from "@kids-game/shared";
 import { describe, expect, it } from "vitest";
 import { renderPixelGlow16Bit } from "../pixelRenderer16Bit.ts";
-import { ENEMY_MATRICES, HERO_MATRICES, ITEM_MATRICES } from "../pixelSprites.ts";
+import { computeVictoryStars } from "../victoryScreen.ts";
+import {
+  ENEMY_MATRICES,
+  HERO_HEAD_Y_OFFSET,
+  HERO_MATRICES,
+  ITEM_MATRICES,
+} from "../pixelSprites.ts";
 import {
   createPlatformerState,
   RENDER_SCALE,
@@ -32,8 +40,8 @@ const IDLE_INPUT: PlatformerInput = {
 };
 
 describe("Modular 2D Pixel-Art Platformer Engine", () => {
-  it("validates all 4 SAMPLE_GAMES initialize and step cleanly without emojis", () => {
-    expect(SAMPLE_GAMES).toHaveLength(4);
+  it("validates all 7 SAMPLE_GAMES initialize and step cleanly without emojis", () => {
+    expect(SAMPLE_GAMES).toHaveLength(7);
     for (const game of SAMPLE_GAMES) {
       expect(EMOJI_REGEX.test(JSON.stringify(game))).toBe(false);
       const state = createPlatformerState(game);
@@ -388,6 +396,7 @@ describe("Modular 2D Pixel-Art Platformer Engine", () => {
     const drawCalls: Array<{ x: number; y: number; w: number; h: number }> = [];
     const textCalls: string[] = [];
     const mockCtx = {
+      canvas: { width: 640, height: 480 },
       fillStyle: "",
       strokeStyle: "",
       lineWidth: 1,
@@ -753,5 +762,271 @@ describe("Modular 2D Pixel-Art Platformer Engine", () => {
     base.level = base.levels![0];
     const stWithOverlap = createPlatformerState(base, 0);
     expect(() => renderPlatformerFrame(mockCtx, stWithOverlap, base, 2100)).not.toThrow();
+  });
+
+  it("supports GBA iris-close, animated route map skip via jumpPressed, and iris-open + intro banner", () => {
+    const game = SAMPLE_GAMES[0];
+    const st = createPlatformerState(game, 0);
+    st.levelTransitionT = 1.2;
+
+    // Pressing jumpPressed during route map phase skips straight to next level
+    stepPlatformer(
+      st,
+      game,
+      { left: false, right: false, jumpPressed: true, jumpHeld: false, dashPressed: false },
+      0.016
+    );
+    expect(st.levelIndex).toBe(1);
+    expect(st.levelTransitionT).toBe(0);
+    expect(st.levelRevealT).toBeGreaterThan(0);
+    expect(st.levelBannerT).toBeGreaterThan(0);
+
+    let saveCount = 0;
+    let restoreCount = 0;
+    const drawCalls: Array<{ x: number; y: number; w: number; h: number }> = [];
+    const mockCtx = {
+      canvas: { width: VIEW_W * RENDER_SCALE, height: VIEW_H * RENDER_SCALE },
+      fillStyle: "#000000",
+      strokeStyle: "#000000",
+      lineWidth: 1,
+      globalAlpha: 1,
+      font: "10px monospace",
+      textAlign: "left",
+      textBaseline: "alphabetic",
+      save() {
+        saveCount += 1;
+      },
+      restore() {
+        restoreCount += 1;
+      },
+      scale() {},
+      fillRect(x: number, y: number, w: number, h: number) {
+        drawCalls.push({ x, y, w, h });
+      },
+      strokeRect(x: number, y: number, w: number, h: number) {
+        drawCalls.push({ x, y, w, h });
+      },
+      fillText() {},
+      measureText(t: string) {
+        return { width: t.length * 6 };
+      },
+    } as unknown as CanvasRenderingContext2D;
+
+    // Phase 1: Iris close
+    const stClose = createPlatformerState(game, 0);
+    stClose.levelTransitionT = 1.65;
+    renderPlatformerFrame(mockCtx, stClose, game, 1000);
+
+    // Phase 2: Route map interlude
+    const stMap = createPlatformerState(game, 0);
+    stMap.levelTransitionT = 0.8;
+    stMap.levelCoinsGotCount = 3;
+    stMap.levelCoinsTotal = 7;
+    renderPlatformerFrame(mockCtx, stMap, game, 1500);
+
+    // Phase 3: Iris open + intro banner
+    const stReveal = createPlatformerState(game, 1);
+    stReveal.levelRevealT = 0.2;
+    stReveal.levelBannerT = 1.0;
+    renderPlatformerFrame(mockCtx, stReveal, game, 2000);
+
+    expect(saveCount).toBe(3);
+    expect(restoreCount).toBe(3);
+    expect(
+      drawCalls.every(
+        (c) =>
+          Number.isFinite(c.x) &&
+          Number.isFinite(c.y) &&
+          Number.isFinite(c.w) &&
+          Number.isFinite(c.h)
+      )
+    ).toBe(true);
+  });
+
+  it("renders all expanded sprites, paper-doll hats/accessories, and customSpriteHalf cleanly", () => {
+    for (const h of HERO_SPRITES) {
+      expect(HERO_MATRICES[h]).toHaveLength(12);
+      expect(typeof HERO_HEAD_Y_OFFSET[h]).toBe("number");
+    }
+    for (const e of ENEMY_SPRITES) {
+      expect(ENEMY_MATRICES[e]).toHaveLength(12);
+    }
+    for (const itId of ITEM_SPRITES) {
+      expect(ITEM_MATRICES[itId]).toHaveLength(8);
+    }
+
+    const drawCalls: Array<{ x: number; y: number; w: number; h: number }> = [];
+    const mockCtx = {
+      canvas: { width: VIEW_W * RENDER_SCALE, height: VIEW_H * RENDER_SCALE },
+      fillStyle: "#000000",
+      strokeStyle: "#000000",
+      lineWidth: 1,
+      globalAlpha: 1,
+      font: "10px monospace",
+      textAlign: "left",
+      textBaseline: "alphabetic",
+      save() {},
+      restore() {},
+      translate() {},
+      scale() {},
+      fillRect(x: number, y: number, w: number, h: number) {
+        drawCalls.push({ x, y, w, h });
+      },
+      strokeRect(x: number, y: number, w: number, h: number) {
+        drawCalls.push({ x, y, w, h });
+      },
+      fillText() {},
+      measureText(t: string) {
+        return { width: t.length * 6 };
+      },
+    } as unknown as CanvasRenderingContext2D;
+
+    const customHalf = [
+      "...222",
+      "..1111",
+      ".11134",
+      ".11111",
+      "..1122",
+      "..1111",
+      ".11111",
+      ".11111",
+      "..1111",
+      "...11.",
+      "...11.",
+      "..111.",
+    ];
+
+    for (let i = 0; i < HERO_HAT_TYPES.length; i += 1) {
+      const game = structuredClone(SAMPLE_GAMES[0]);
+      game.hero.sprite = HERO_SPRITES[i % HERO_SPRITES.length];
+      game.hero.hat = HERO_HAT_TYPES[i];
+      game.hero.accessory = HERO_ACCESSORY_TYPES[i % HERO_ACCESSORY_TYPES.length];
+      game.hero.accessoryColor = "#50B7F9";
+      if (i === 0) {
+        game.hero.customSpriteHalf = customHalf;
+      }
+      const st = createPlatformerState(game, 0);
+      st.grounded = false;
+      st.vy = -80;
+      st.vx = 50;
+      renderPlatformerFrame(mockCtx, st, game, 1200 + i * 100);
+    }
+
+    expect(drawCalls.length).toBeGreaterThan(400);
+    expect(
+      drawCalls.every(
+        (c) =>
+          Number.isFinite(c.x) &&
+          Number.isFinite(c.y) &&
+          Number.isFinite(c.w) &&
+          Number.isFinite(c.h)
+      )
+    ).toBe(true);
+  });
+
+  it("activates mystery blocks, destroys breakable crates, and lifts hero inside windZones", () => {
+    const game = structuredClone(SAMPLE_GAMES[0]);
+    const lvl = structuredClone(game.levels![0]);
+    lvl.platforms = [
+      { x: 0, y: 114, w: 220, h: 16, kind: "solid" },
+      { x: 30, y: 86, w: 12, h: 12, kind: "mystery", reward: "coin" },
+      { x: 52, y: 86, w: 12, h: 12, kind: "mystery", reward: "powerUp" },
+      { x: 76, y: 102, w: 12, h: 12, kind: "breakable" },
+    ];
+    lvl.windZones = [{ x: 120, y: 40, w: 34, h: 80, force: 260 }];
+    game.level = lvl;
+    game.levels = [lvl];
+
+    const st = createPlatformerState(game, 0);
+
+    // 1. Head-bonk coin mystery block
+    st.px = 32;
+    st.py = 99;
+    st.vy = -80;
+    const sfxCoin = stepPlatformer(st, game, IDLE_INPUT, 0.03);
+    expect(st.platforms[1].used).toBe(true);
+    expect(st.platforms[1].bumpAnim).toBeGreaterThan(0);
+    expect(st.score).toBeGreaterThanOrEqual(10);
+    expect(sfxCoin).toContain("coin");
+
+    // 2. Head-bonk powerUp mystery block
+    st.px = 54;
+    st.py = 99;
+    st.vy = -80;
+    const sfxPu = stepPlatformer(st, game, IDLE_INPUT, 0.03);
+    expect(st.platforms[2].used).toBe(true);
+    expect(st.spawnedPowerUps.length).toBe(1);
+    expect(sfxPu).toContain("powerup");
+
+    // 3. Dash into breakable crate
+    st.px = 68;
+    st.py = 104;
+    st.vy = 0;
+    st.dashT = 0.1;
+    st.vx = 140;
+    stepPlatformer(st, game, { ...IDLE_INPUT, right: true }, 0.03);
+    expect(st.platforms[3].broken).toBe(true);
+
+    // 4. Updraft lift in windZone
+    st.px = 132;
+    st.py = 100;
+    st.vy = 0;
+    st.grounded = false;
+    const startPy = st.py;
+    for (let i = 0; i < 6; i += 1) {
+      stepPlatformer(st, game, IDLE_INPUT, 0.03);
+    }
+    expect(st.vy).toBeLessThan(0);
+    expect(st.py).toBeLessThan(startPy);
+  });
+
+  it("computes 1-3 victory stars and renders 16-bit victory screen without extra ctx.save calls", () => {
+    expect(computeVictoryStars(80, 1, 10)).toBe(1);
+    expect(computeVictoryStars(260, 2, 10)).toBe(2);
+    expect(computeVictoryStars(120, 5, 10)).toBe(2);
+    expect(computeVictoryStars(520, 2, 10)).toBe(3);
+    expect(computeVictoryStars(140, 8, 10)).toBe(3);
+
+    let saveCount = 0;
+    let restoreCount = 0;
+    const textCalls: string[] = [];
+    const mockCtx = {
+      canvas: { width: 640, height: 480 },
+      fillStyle: "",
+      strokeStyle: "",
+      lineWidth: 1,
+      font: "",
+      textAlign: "left",
+      textBaseline: "alphabetic",
+      save() {
+        saveCount += 1;
+      },
+      restore() {
+        restoreCount += 1;
+      },
+      scale() {},
+      translate() {},
+      fillRect() {},
+      strokeRect() {},
+      fillText(t: string) {
+        textCalls.push(t);
+      },
+    } as unknown as CanvasRenderingContext2D;
+
+    const game = structuredClone(SAMPLE_GAMES[0]);
+    game.hero.hat = "crown";
+    game.hero.accessory = "cape";
+    game.hero.accessoryColor = "#EF4444";
+    const st = createPlatformerState(game, 0);
+    st.won = true;
+    st.winElapsed = 1.1;
+    st.score = 640;
+    st.coinsCollected = 12;
+
+    renderPlatformerFrame(mockCtx, st, game, 2500);
+    expect(saveCount).toBe(1);
+    expect(restoreCount).toBe(1);
+    expect(textCalls.some((t) => t.includes("ПОБЕДА"))).toBe(true);
+    expect(textCalls.some((t) => t.includes("ОЧКИ: 640"))).toBe(true);
   });
 });

@@ -1,4 +1,10 @@
-import type { BiomeType, WorldPalette } from "@kids-game/shared";
+import type {
+  BackdropType,
+  BiomeType,
+  ResolvedVisualStyle,
+  TileStyleType,
+  WorldPalette,
+} from "@kids-game/shared";
 
 export interface VisualPalette {
   skyTop: string;
@@ -139,19 +145,53 @@ const BIOME_TINTS: Record<
   },
 };
 
+const BACKDROP_HORIZON_TINTS: Partial<Record<BackdropType, string>> = {
+  indoor_wall: "#8C7E6E",
+  cave: "#5E2822",
+  space: "#1A2244",
+  sky_night: "#242B4A",
+  sky_sunset: "#D9885B",
+  underwater: "#1B6C7A",
+};
+
+const TILE_TOP_TINTS: Partial<Record<TileStyleType, string>> = {
+  wood_desk: "#B58452",
+  metal: "#7A8B9C",
+  candy: "#F5B8CC",
+  brick: "#B86B54",
+  ice: "#D8F0F8",
+  sand: "#DEC07C",
+  stone: "#88909E",
+  dark_rock: "#5C4A4E",
+  grass: "#579C42",
+};
+
 export function deriveVisualPalette(
   palette: WorldPalette,
   biome: BiomeType,
-  heroColor: string
+  heroColor: string,
+  visualStyle?: ResolvedVisualStyle
 ): VisualPalette {
   const tint = BIOME_TINTS[biome] ?? BIOME_TINTS.forest;
+  const horizonTint =
+    (visualStyle ? BACKDROP_HORIZON_TINTS[visualStyle.backdrop] : undefined) ??
+    tint.horizon;
+  const topTrimTint =
+    (visualStyle ? TILE_TOP_TINTS[visualStyle.tileStyle] : undefined) ??
+    tint.topTrim;
   const skyLum = relativeLuminance(palette.sky);
   const platLum = relativeLuminance(palette.platform);
 
-  // Sky 3-band gradient tailored to biome
+  // Sky 3-band gradient tailored to backdrop / biome
   const skyTop = shadeHex(palette.sky, skyLum < 0.25 ? -0.18 : -0.12);
   const skyMid = palette.sky;
-  const skyBottom = mixHex(palette.sky, tint.horizon, skyLum < 0.15 ? 0.34 : 0.42);
+  const horizonMix =
+    visualStyle?.backdrop === "indoor_wall"
+      ? 0.22
+      : skyLum < 0.15
+        ? 0.34
+        : 0.42;
+  const skyBottom = mixHex(palette.sky, horizonTint, horizonMix);
 
   // Auto-contrast: guarantee clear separation between sky and platforms
   let platBody = palette.platform;
@@ -160,15 +200,15 @@ export function deriveVisualPalette(
   }
   const platBodyDark = shadeHex(platBody, -0.32);
 
-  // Top trim blends game's ground color with biome surface character
-  const baseTop = mixHex(palette.ground, tint.topTrim, 0.52);
+  // Top trim blends game's ground color with tileStyle / biome surface character
+  const baseTop = mixHex(palette.ground, topTrimTint, 0.52);
   const platTop =
     Math.abs(relativeLuminance(baseTop) - relativeLuminance(skyBottom)) < 0.14
       ? shadeHex(baseTop, skyLum < 0.45 ? 0.24 : -0.26)
       : baseTop;
   const platTopLight = shadeHex(platTop, 0.28);
 
-  const parallaxFar = mixHex(skyMid, tint.horizon, 0.48);
+  const parallaxFar = mixHex(skyMid, horizonTint, 0.48);
   const parallaxMid = shadeHex(mixHex(skyBottom, platBodyDark, 0.46), -0.1);
 
   return {

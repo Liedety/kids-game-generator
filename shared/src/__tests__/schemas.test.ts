@@ -6,12 +6,17 @@ import {
   BIOME_TYPES,
   BOSS_PATTERNS,
   ENEMY_SPRITES,
+  expandCustomSpriteHalf,
   GameDefinitionSchema,
   getGameLevels,
   GOAL_SPRITES,
+  HERO_ACCESSORY_TYPES,
   HERO_ACTIONS,
+  HERO_HAT_TYPES,
   HERO_SPRITES,
+  HeroDefSchema,
   ITEM_SPRITES,
+  normalizeCustomSpriteHalf,
   PLATFORMER_SUBGENRES,
   POWERUP_TYPES,
   PROJECTILE_KINDS,
@@ -28,8 +33,8 @@ const THEMES_DIR = path.resolve(__dirname, "../../../config/themes");
 const EMOJI_REGEX = /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u;
 
 describe("@kids-game/shared schemas & fixtures", () => {
-  it("validates all 4 platformer SAMPLE_GAMES covering all subgenres without emojis", () => {
-    expect(SAMPLE_GAMES).toHaveLength(4);
+  it("validates all 7 platformer SAMPLE_GAMES covering all subgenres without emojis", () => {
+    expect(SAMPLE_GAMES).toHaveLength(7);
     const coverArts = new Set<string>();
     const subgenres = new Set<string>();
 
@@ -111,12 +116,12 @@ describe("@kids-game/shared schemas & fixtures", () => {
     }
 
     expect(biomes.size).toBe(BIOME_TYPES.length);
-    expect(weathers).toEqual(new Set(["clouds", "rain", "stars", "embers", "snow"]));
+    expect(weathers).toEqual(new Set(["clouds", "rain", "stars", "embers", "snow", "none"]));
     expect(powerUps).toEqual(new Set(POWERUP_TYPES));
     expect(actions).toEqual(new Set(HERO_ACTIONS));
     expect(totalKeys).toBeGreaterThanOrEqual(4);
     expect(totalSwitches).toBeGreaterThanOrEqual(4);
-    expect(totalBosses).toBe(4);
+    expect(totalBosses).toBe(7);
   });
 
   it("supports legacy single-level games and levels-only multi-level input via getGameLevels", () => {
@@ -177,5 +182,58 @@ describe("@kids-game/shared schemas & fixtures", () => {
     expect(partial.backdrop).toBe("sky_night");
     expect(partial.bgMotif).toBe("bookshelves");
     expect(partial.tileStyle).toBe("stone");
+  });
+
+  it("validates expanded sprite catalog, hero gear fields, and customSpriteHalf normalization", () => {
+    expect(HERO_SPRITES).toEqual(
+      expect.arrayContaining(["capybara", "unicorn", "panda", "dog", "frog", "shark"])
+    );
+    expect(ENEMY_SPRITES).toEqual(
+      expect.arrayContaining(["alien", "skeleton", "pumpkin", "shark_bot"])
+    );
+    expect(ITEM_SPRITES).toEqual(
+      expect.arrayContaining(["burger", "donut", "backpack"])
+    );
+    expect(HERO_HAT_TYPES).toHaveLength(9);
+    expect(HERO_ACCESSORY_TYPES).toHaveLength(7);
+
+    const validHalf = [
+      "...222",
+      "..1111",
+      ".11134",
+      ".11111",
+      "..1122",
+      "..1111",
+      ".11111",
+      ".11111",
+      "..1111",
+      "...11.",
+      "...11.",
+      "..111.",
+    ];
+    const normalized = normalizeCustomSpriteHalf(validHalf);
+    expect(normalized).toEqual(validHalf);
+    const expanded = expandCustomSpriteHalf(normalized!);
+    expect(expanded).toHaveLength(12);
+    expect(expanded.every((row) => row.length === 12)).toBe(true);
+    expect(expanded[2]).toBe(".###EWWE###.");
+
+    // Rejects wrong row count, wrong length, bad chars, too sparse (<20%), too dense (>80%)
+    expect(normalizeCustomSpriteHalf(validHalf.slice(0, 11))).toBeUndefined();
+    expect(normalizeCustomSpriteHalf(["12345", ...validHalf.slice(1)])).toBeUndefined();
+    expect(normalizeCustomSpriteHalf(["12345X", ...validHalf.slice(1)])).toBeUndefined();
+    expect(normalizeCustomSpriteHalf(Array(12).fill("......"))).toBeUndefined();
+    expect(normalizeCustomSpriteHalf(Array(12).fill("111111"))).toBeUndefined();
+
+    const parsedHero = HeroDefSchema.parse({
+      name: "Капи",
+      sprite: "capybara",
+      hat: "crown",
+      accessory: "cape",
+      accessoryColor: "#C9483B",
+      customSpriteHalf: validHalf,
+    });
+    expect(parsedHero.hat).toBe("crown");
+    expect(parsedHero.accessory).toBe("cape");
   });
 });

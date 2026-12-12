@@ -1,11 +1,14 @@
 import type {
   EnemySpriteId,
   GoalSpriteId,
+  HeroAccessoryType,
+  HeroHatType,
   HeroSpriteId,
   ItemSpriteId,
   PowerUpType,
   ProjectileKind,
 } from "@kids-game/shared";
+import { shadeHex } from "./paletteShade.ts";
 
 /**
  * 8x8 pixel sprite bitmaps:
@@ -184,6 +187,90 @@ export const HERO_MATRICES: Record<HeroSpriteId, string[]> = {
     "...##..##...",
     "..###..###..",
   ],
+  capybara: [
+    "............",
+    "..##....##..",
+    ".##########.",
+    ".###EW##EW#.",
+    ".##########.",
+    "..##AAAA##..",
+    ".##########.",
+    ".##########.",
+    "..########..",
+    "...##..##...",
+    "...##..##...",
+    "..###..###..",
+  ],
+  unicorn: [
+    ".....WW.....",
+    "....#AA#....",
+    "..########..",
+    ".A##EW##EW#.",
+    ".A########..",
+    "..###AA###..",
+    "..########..",
+    ".A########..",
+    "..########..",
+    "...##..##...",
+    "...##..##...",
+    "..###..###..",
+  ],
+  panda: [
+    ".EE......EE.",
+    ".EEE....EEE.",
+    ".WWWWWWWWWW.",
+    ".WEWE##WEWE.",
+    ".WEEEWWEEEW.",
+    "..WWWWWWWW..",
+    "..EEEEEEEE..",
+    ".EEWWWWWWEE.",
+    "..EEEEEEEE..",
+    "...EE..EE...",
+    "...EE..EE...",
+    "..EEE..EEE..",
+  ],
+  dog: [
+    ".AA......AA.",
+    "AAA......AAA",
+    "A.########.A",
+    "..##EW##EW..",
+    "..########..",
+    "..##AAEE##..",
+    "..########..",
+    ".A########..",
+    "..########..",
+    "...##..##...",
+    "...##..##...",
+    "..###..###..",
+  ],
+  frog: [
+    "............",
+    "..WW....WW..",
+    ".#EW#..#EW#.",
+    ".##########.",
+    ".###AAAA###.",
+    "..########..",
+    ".##WWWWWW##.",
+    ".##WWWWWW##.",
+    "..########..",
+    "..##....##..",
+    ".###....###.",
+    "............",
+  ],
+  shark: [
+    ".....##.....",
+    "....####....",
+    "..########..",
+    ".###EW##EW#.",
+    ".##WWWWWW##.",
+    ".##EEWWEE##.",
+    "..########..",
+    "A.########..",
+    "..########..",
+    "...##..##...",
+    "...##..##...",
+    "..###..###..",
+  ],
 };
 
 export const ENEMY_MATRICES: Record<EnemySpriteId, string[]> = {
@@ -353,6 +440,62 @@ export const ENEMY_MATRICES: Record<EnemySpriteId, string[]> = {
     ".##########.",
     "...##..##...",
     "............",
+    "............",
+  ],
+  alien: [
+    "...A....A...",
+    "....#..#....",
+    "..########..",
+    ".##EE##EE##.",
+    ".##EW##EW##.",
+    "..########..",
+    "...##AA##...",
+    "..########..",
+    ".#..####..#.",
+    "....#..#....",
+    "...##..##...",
+    "............",
+  ],
+  skeleton: [
+    "...WWWWWW...",
+    "..WWWWWWWW..",
+    "..WWEWWEWW..",
+    "..WWWWWWWW..",
+    "...WEWEWE...",
+    "....WWWW....",
+    "..W.WWWW.W..",
+    "..WWWWWWWW..",
+    "....WWWW....",
+    "...WW..WW...",
+    "...WW..WW...",
+    "..WWW..WWW..",
+  ],
+  pumpkin: [
+    ".....AA.....",
+    "....#AA#....",
+    "..########..",
+    ".##########.",
+    ".##EE##EE##.",
+    ".####AA####.",
+    ".##EEEEEE##.",
+    ".##########.",
+    "..########..",
+    "...##..##...",
+    "............",
+    "............",
+  ],
+  shark_bot: [
+    ".....AA.....",
+    "....####....",
+    "..########..",
+    ".##EE##EE##.",
+    ".##WWAAWW##.",
+    ".##########.",
+    "..##WWWW##..",
+    ".A########A.",
+    "..########..",
+    "...##..##...",
+    "..###..###..",
     "............",
   ],
 };
@@ -527,6 +670,66 @@ export const ITEM_MATRICES: Record<ItemSpriteId, string[]> = {
     "##.##.##",
     "#......#",
     "........",
+  ],
+  burger: [
+    "..####..",
+    ".#WWWW#.",
+    "AAAAAAAA",
+    "########",
+    ".EEEEEE.",
+    ".######.",
+    "..####..",
+    "........",
+  ],
+  donut: [
+    "..####..",
+    ".#AWWA#.",
+    "#AA..AA#",
+    "#A....A#",
+    "#######.",
+    ".#AAAA#.",
+    "..####..",
+    "........",
+  ],
+  backpack: [
+    "..####..",
+    ".#....#.",
+    ".######.",
+    ".#AAAA#.",
+    ".######.",
+    ".#WWWW#.",
+    ".######.",
+    "........",
+  ],
+  berry: [
+    "...AA...",
+    "..AAAA..",
+    ".######.",
+    "##W#####",
+    "########",
+    ".######.",
+    "..####..",
+    "...##...",
+  ],
+  feather: [
+    ".....##.",
+    "....#W#.",
+    "...#WW#.",
+    "..#W##..",
+    ".#W##...",
+    ".###....",
+    "#A#.....",
+    "##......",
+  ],
+  mushroom: [
+    "..####..",
+    ".##WW##.",
+    "#W####W#",
+    "########",
+    "..#AA#..",
+    "..#AA#..",
+    "..#AA#..",
+    "..####..",
   ],
 };
 
@@ -958,5 +1161,278 @@ export function drawPixelSprite16Bit(
   }
   if (opts.alpha !== undefined && opts.alpha < 1) {
     ctx.globalAlpha = prevAlpha;
+  }
+}
+
+/**
+ * Top head row index (0..11) for aligning paper-doll hats on each 12x12 catalog hero.
+ */
+export const HERO_HEAD_Y_OFFSET: Record<HeroSpriteId, number> = {
+  robot: 2,
+  cat: 1,
+  astronaut: 0,
+  knight: 1,
+  fox: 1,
+  dino: 0,
+  pirate: 1,
+  wizard: 1,
+  ninja: 0,
+  penguin: 0,
+  bunny: 2,
+  dragon_kid: 1,
+  capybara: 1,
+  unicorn: 2,
+  panda: 1,
+  dog: 1,
+  frog: 2,
+  shark: 2,
+};
+
+/**
+ * Finds the first non-transparent row in a 12x12 matrix (used for customSpriteHalf hat placement).
+ */
+export function detectMatrixHeadRow(matrix: string[]): number {
+  for (let r = 0; r < matrix.length; r += 1) {
+    if (/[^.]/.test(matrix[r])) {
+      return Math.min(4, r);
+    }
+  }
+  return 0;
+}
+
+export const HAT_MATRICES: Record<Exclude<HeroHatType, "none">, string[]> = {
+  crown: [
+    "............",
+    "..#..##..#..",
+    "..########..",
+    "..#A####A#..",
+    "..########..",
+  ],
+  wizard_hat: [
+    ".....##.....",
+    "....####....",
+    "...######...",
+    "..##AAAA##..",
+    ".##########.",
+  ],
+  pirate_hat: [
+    "....####....",
+    "..########..",
+    ".###WWWW###.",
+    ".##########.",
+    "..#AAAAAA#..",
+  ],
+  cap: [
+    "............",
+    "...######...",
+    "..########..",
+    "..########AA",
+    "..########..",
+  ],
+  headphones: [
+    "...######...",
+    "..#......#..",
+    ".##......##.",
+    ".#A......A#.",
+    ".##......##.",
+  ],
+  helmet: [
+    "...######...",
+    "..########..",
+    ".##AAAAAA##.",
+    ".##......##.",
+    "............",
+  ],
+  bow: [
+    "............",
+    "..##....##..",
+    "..###AA###..",
+    "..##....##..",
+    "............",
+  ],
+  horns: [
+    ".W........W.",
+    ".##......##.",
+    "..##....##..",
+    "............",
+    "............",
+  ],
+};
+
+export interface HeroGearRenderOptions extends Sprite16BitOptions {
+  hat?: HeroHatType;
+  accessory?: HeroAccessoryType;
+  accessoryColor?: string;
+  headRowOffset?: number;
+  grounded?: boolean;
+  vx?: number;
+  vy?: number;
+  nowMs?: number;
+}
+
+/**
+ * Genre-agnostic 16-bit paper-doll hero renderer:
+ * 1) Back gear (cape / jetpack / wings / backpack)
+ * 2) Base 12x12 hero sprite
+ * 3) Front gear (hat / glasses / scarf)
+ */
+export function renderHeroWithGear16Bit(
+  ctx: CanvasRenderingContext2D,
+  matrix: string[],
+  x: number,
+  y: number,
+  opts: HeroGearRenderOptions
+): void {
+  const scale = opts.scale ?? 2;
+  const rows = matrix.length || 12;
+  const cols = matrix[0]?.length || 12;
+  const totalW = cols * scale;
+  const totalH = rows * scale;
+  const rx = Math.round(x);
+  const ry = Math.round(y);
+  const flipX = Boolean(opts.flipX);
+  const squashX = opts.squashX ?? 1;
+  const squashY = opts.squashY ?? 1;
+  const idleY = (opts.idleOffsetY ?? 0) * scale;
+  const grounded = opts.grounded ?? true;
+  const vx = opts.vx ?? 0;
+  const vy = opts.vy ?? 0;
+  const nowMs = opts.nowMs ?? 0;
+
+  const gearColor = opts.accessoryColor ?? opts.accent;
+  const gearLight = shadeHex(gearColor, 0.28);
+  const gearDark = shadeHex(gearColor, -0.28);
+  const outlineColor = opts.outline ?? "#121820";
+
+  const canTransform =
+    (squashX !== 1 || squashY !== 1) &&
+    typeof ctx.save === "function" &&
+    typeof ctx.translate === "function" &&
+    typeof ctx.scale === "function" &&
+    typeof ctx.restore === "function";
+
+  let drawX = rx;
+  let drawY = ry;
+  if (canTransform) {
+    ctx.save();
+    ctx.translate(rx + totalW / 2, ry + totalH);
+    ctx.scale(squashX, squashY);
+    drawX = -totalW / 2;
+    drawY = -totalH;
+  }
+
+  const backDir = flipX ? 1 : -1;
+  const backEdgeX = flipX ? drawX + totalW - scale : drawX;
+  const accessory = opts.accessory ?? "none";
+  const hat = opts.hat ?? "none";
+  const headRow = opts.headRowOffset ?? 1;
+
+  // 1. Back layer (rendered BEFORE hero)
+  if (accessory === "cape") {
+    const moving = Math.abs(vx) > 8 || !grounded;
+    const flutter = moving ? (Math.floor(nowMs / 110) % 2 === 0 ? 1 : 2) : 0;
+    const cx0 = backEdgeX + backDir * scale * (1 + flutter);
+    const cy0 = drawY + 5 * scale + idleY;
+    ctx.fillStyle = outlineColor;
+    ctx.fillRect(cx0 - 1, cy0 - 1, scale * 3 + 2, scale * 6 + 2);
+    ctx.fillStyle = gearDark;
+    ctx.fillRect(cx0, cy0, scale * 3, scale * 6);
+    ctx.fillStyle = gearColor;
+    ctx.fillRect(cx0 + (backDir < 0 ? scale : 0), cy0, scale * 2, scale * 5);
+  } else if (accessory === "jetpack") {
+    const jx = backEdgeX + backDir * scale;
+    const jy = drawY + 5 * scale + idleY;
+    ctx.fillStyle = outlineColor;
+    ctx.fillRect(jx - 1, jy - 1, scale * 2 + 2, scale * 5 + 2);
+    ctx.fillStyle = "#8C9AA6";
+    ctx.fillRect(jx, jy, scale * 2, scale * 5);
+    ctx.fillStyle = gearColor;
+    ctx.fillRect(jx, jy + scale, scale * 2, scale * 2);
+    if (!grounded && vy < -15) {
+      const flicker = Math.floor(nowMs / 70) % 2 === 0;
+      ctx.fillStyle = flicker ? "#FFD166" : "#FF7B29";
+      ctx.fillRect(jx, jy + scale * 5, scale * 2, scale * (flicker ? 3 : 2));
+      ctx.fillStyle = "#FFFFFF";
+      ctx.fillRect(jx + Math.floor(scale * 0.5), jy + scale * 5, scale, scale);
+    }
+  } else if (accessory === "wings") {
+    const flap = !grounded
+      ? Math.floor(nowMs / 95) % 2 === 0
+        ? -2
+        : 1
+      : Math.floor(nowMs / 360) % 2 === 0
+        ? 0
+        : 1;
+    const wx = backEdgeX + backDir * scale * 2;
+    const wy = drawY + (4 + flap) * scale + idleY;
+    ctx.fillStyle = outlineColor;
+    ctx.fillRect(wx - 1, wy - 1, scale * 3 + 2, scale * 4 + 2);
+    ctx.fillStyle = gearLight;
+    ctx.fillRect(wx, wy, scale * 3, scale * 2);
+    ctx.fillStyle = gearColor;
+    ctx.fillRect(wx + (backDir < 0 ? scale : 0), wy + scale * 2, scale * 2, scale * 2);
+  } else if (accessory === "backpack") {
+    const bx = backEdgeX + backDir * scale;
+    const by = drawY + 5 * scale + idleY;
+    ctx.fillStyle = outlineColor;
+    ctx.fillRect(bx - 1, by - 1, scale * 2 + 2, scale * 5 + 2);
+    ctx.fillStyle = gearColor;
+    ctx.fillRect(bx, by, scale * 2, scale * 5);
+    ctx.fillStyle = gearLight;
+    ctx.fillRect(bx, by + scale, scale * 2, scale);
+  }
+
+  // 2. Base hero 12x12 sprite (pass squash=1 since outer transform already applies squash)
+  drawPixelSprite16Bit(ctx, matrix, drawX, drawY, {
+    ...opts,
+    squashX: 1,
+    squashY: 1,
+  });
+
+  // 3. Front layer (rendered AFTER hero)
+  if (hat !== "none") {
+    const hatMat = HAT_MATRICES[hat];
+    if (hatMat) {
+      const hatTopY = drawY + (headRow - 3) * scale + idleY;
+      drawPixelSprite16Bit(ctx, hatMat, drawX, hatTopY, {
+        primary: gearColor,
+        primaryLight: gearLight,
+        primaryDark: gearDark,
+        accent: opts.accent,
+        outline: outlineColor,
+        flipX,
+        scale,
+        squashX: 1,
+        squashY: 1,
+        alpha: opts.alpha,
+      });
+    }
+  }
+
+  if (accessory === "glasses") {
+    const gy = drawY + (headRow + 2) * scale + idleY;
+    const gx = drawX + 2 * scale;
+    ctx.fillStyle = outlineColor;
+    ctx.fillRect(gx, gy, scale * 8, scale * 2);
+    ctx.fillStyle = gearLight;
+    ctx.fillRect(gx + scale, gy, scale * 2, scale);
+    ctx.fillRect(gx + scale * 5, gy, scale * 2, scale);
+  } else if (accessory === "scarf") {
+    const sy = drawY + (headRow + 4) * scale + idleY;
+    const sx = drawX + 2 * scale;
+    ctx.fillStyle = outlineColor;
+    ctx.fillRect(sx - 1, sy - 1, scale * 8 + 2, scale * 2 + 2);
+    ctx.fillStyle = gearColor;
+    ctx.fillRect(sx, sy, scale * 8, scale * 2);
+    ctx.fillStyle = gearLight;
+    ctx.fillRect(sx + scale, sy, scale * 6, scale);
+    // Fluttering scarf tail
+    const tailX = backEdgeX + backDir * scale;
+    ctx.fillStyle = gearDark;
+    ctx.fillRect(tailX, sy + scale, scale * 2, scale * 2);
+  }
+
+  if (canTransform) {
+    ctx.restore();
   }
 }

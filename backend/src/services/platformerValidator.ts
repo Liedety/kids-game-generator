@@ -1,5 +1,6 @@
 import {
   getGameLevels,
+  normalizeCustomSpriteHalf,
   type BossDef,
   type GameDefinition,
   type HeroDef,
@@ -43,6 +44,11 @@ const PRESERVED_KEYS = new Set([
   "tileStyle",
   "propStyle",
   "hazardStyle",
+  "hat",
+  "accessory",
+  "accessoryColor",
+  "customSpriteHalf",
+  "reward",
 ]);
 
 export function stripEmojisDeep<T>(value: T): T {
@@ -312,7 +318,7 @@ function canReachPointFromPlatform(
 
 function runReachabilityBfs(
   platforms: PlatformTile[],
-  level: Pick<LevelDef, "spawn" | "teleports" | "switches" | "width">,
+  level: Pick<LevelDef, "spawn" | "teleports" | "switches" | "windZones" | "width">,
   hero: HeroDef,
   subgenre: PlatformerSubgenre
 ): { visitedIndices: Set<number>; bounds: EffectiveBounds[] } {
@@ -375,6 +381,30 @@ function runReachabilityBfs(
       if (canJumpBetween(curr, solidMap[j].bounds, phys, wrapWidth)) {
         visited.add(j);
         queue.push(j);
+      }
+    }
+
+    // 1b. Updraft wind zones lifting hero from curr to elevated platforms
+    for (const wz of level.windZones ?? []) {
+      const horizReach = (phys.speed * phys.baseAirTime + phys.dashBonus) * 0.9;
+      if (
+        horizGap(curr.minX, curr.maxX, wz.x, wz.x + wz.w, wrapWidth) <= horizReach &&
+        wz.y + wz.h >= curr.minY - 24
+      ) {
+        const windTopBounds: EffectiveBounds = {
+          minX: wz.x,
+          maxX: wz.x + wz.w,
+          minY: wz.y - 14,
+          maxY: wz.y,
+          kind: "solid",
+        };
+        for (let j = 0; j < solidMap.length; j += 1) {
+          if (visited.has(j)) continue;
+          if (canJumpBetween(windTopBounds, solidMap[j].bounds, phys, wrapWidth)) {
+            visited.add(j);
+            queue.push(j);
+          }
+        }
       }
     }
 
@@ -478,7 +508,10 @@ function makeRoomForPlatform(
 /** Ensures spawn -> all keys, switches, and goal are reachable via BFS; inserts stepping stones if needed. */
 function ensureReachability(
   platforms: PlatformTile[],
-  level: Pick<LevelDef, "spawn" | "goal" | "teleports" | "switches" | "keys" | "width" | "height">,
+  level: Pick<
+    LevelDef,
+    "spawn" | "goal" | "teleports" | "switches" | "windZones" | "keys" | "width" | "height"
+  >,
   hero: HeroDef,
   subgenre: PlatformerSubgenre
 ): void {
@@ -722,8 +755,8 @@ function sanitizeLevel(
     };
   });
 
-  // Snap checkpoints onto supporting platforms
-  const checkpoints = level.checkpoints.map((cp) => {
+  // Snap checkpoints onto supporting platforms & enforce safe spacing
+  const rawCheckpoints = level.checkpoints.map((cp) => {
     const snapped = snapEntityToPlatform(
       platforms,
       clamp(cp.x, 8, width - 16),
@@ -735,6 +768,15 @@ function sanitizeLevel(
     );
     return { x: snapped.x, y: snapped.y };
   });
+  const checkpoints: Array<{ x: number; y: number }> = [];
+  for (const cp of rawCheckpoints) {
+    const tooCloseToOther = checkpoints.some(
+      (kept) => Math.hypot(kept.x - cp.x, kept.y - cp.y) < 120
+    );
+    if (!tooCloseToOther) {
+      checkpoints.push(cp);
+    }
+  }
 
   const teleports = level.teleports.map((tp) => ({
     ...tp,
@@ -743,6 +785,21 @@ function sanitizeLevel(
     targetX: clamp(tp.targetX, 8, width - 16),
     targetY: clamp(tp.targetY, 10, height - 20),
   }));
+
+  // Remove enemies patrolling right on top of a teleport destination
+  const safeEnemies =
+    teleports.length === 0
+      ? enemies
+      : enemies.filter((en) => {
+          const enMinX = en.x - en.range;
+          const enMaxX = en.x + en.range;
+          return !teleports.some(
+            (tp) =>
+              enMaxX >= tp.targetX - 28 &&
+              enMinX <= tp.targetX + 28 &&
+              Math.abs(en.y - tp.targetY) <= 26
+          );
+        });
 
   const keys = level.keys
     ? level.keys.map((k) => {
@@ -834,6 +891,16 @@ function sanitizeLevel(
   }
 
   // BFS reachability verification + automatic stepping-stone insertion
+  const windZones = level.windZones
+    ? level.windZones.slice(0, 8).map((wz) => ({
+        x: clamp(wz.x, 0, Math.max(0, width - wz.w)),
+        y: clamp(wz.y, 0, Math.max(0, height - 16)),
+        w: clamp(wz.w, 8, Math.min(200, width)),
+        h: clamp(wz.h, 16, Math.min(400, height)),
+        force: clamp(wz.force ?? 240, 80, 520),
+      }))
+    : undefined;
+
   ensureReachability(
     platforms,
     {
@@ -843,6 +910,7 @@ function sanitizeLevel(
       goal: { ...level.goal, x: goalX, y: goalY },
       teleports,
       switches,
+      windZones,
       keys,
     },
     hero,
@@ -864,13 +932,14 @@ function sanitizeLevel(
       y: goalY,
     },
     platforms: platforms.slice(0, 60),
-    enemies,
+    enemies: safeEnemies,
     coins: dedupedCoins,
     checkpoints,
     teleports,
     ...(keys !== undefined ? { keys } : {}),
     ...(switches !== undefined ? { switches } : {}),
     ...(powerUps !== undefined ? { powerUps } : {}),
+    ...(windZones !== undefined && windZones.length > 0 ? { windZones } : {}),
     ...(boss !== undefined ? { boss } : {}),
   };
 }
@@ -879,10 +948,16 @@ function sanitizeLevel(
 export function validateAndSanitizePlatformerGame(
   definition: GameDefinition
 ): GameDefinition {
+  const validCustomHalf = normalizeCustomSpriteHalf(definition.hero.customSpriteHalf);
   const cleanHero: HeroDef = {
     ...definition.hero,
     name: stripEmojis(definition.hero.name) || "Герой",
   };
+  if (validCustomHalf) {
+    cleanHero.customSpriteHalf = validCustomHalf;
+  } else {
+    delete cleanHero.customSpriteHalf;
+  }
 
   const rawLevels = getGameLevels(definition).slice(0, 5);
   const sanitizedLevels = rawLevels.map((lvl) =>

@@ -13,6 +13,12 @@ export const HERO_SPRITES = [
   "penguin",
   "bunny",
   "dragon_kid",
+  "capybara",
+  "unicorn",
+  "panda",
+  "dog",
+  "frog",
+  "shark",
 ] as const;
 
 export const ENEMY_SPRITES = [
@@ -28,6 +34,10 @@ export const ENEMY_SPRITES = [
   "snowman",
   "golem",
   "bee",
+  "alien",
+  "skeleton",
+  "pumpkin",
+  "shark_bot",
 ] as const;
 
 export const ITEM_SPRITES = [
@@ -48,6 +58,34 @@ export const ITEM_SPRITES = [
   "potion",
   "gear",
   "candy",
+  "burger",
+  "donut",
+  "backpack",
+  "berry",
+  "feather",
+  "mushroom",
+] as const;
+
+export const HERO_HAT_TYPES = [
+  "none",
+  "crown",
+  "wizard_hat",
+  "pirate_hat",
+  "cap",
+  "headphones",
+  "helmet",
+  "bow",
+  "horns",
+] as const;
+
+export const HERO_ACCESSORY_TYPES = [
+  "none",
+  "cape",
+  "jetpack",
+  "wings",
+  "backpack",
+  "scarf",
+  "glasses",
 ] as const;
 
 export const GOAL_SPRITES = [
@@ -112,6 +150,8 @@ export const PowerUpTypeSchema = z.enum(POWERUP_TYPES);
 export const HeroActionSchema = z.enum(HERO_ACTIONS);
 export const ProjectileKindSchema = z.enum(PROJECTILE_KINDS);
 export const BossPatternSchema = z.enum(BOSS_PATTERNS);
+export const HeroHatTypeSchema = z.enum(HERO_HAT_TYPES);
+export const HeroAccessoryTypeSchema = z.enum(HERO_ACCESSORY_TYPES);
 
 export type HeroSpriteId = z.infer<typeof HeroSpriteSchema>;
 export type EnemySpriteId = z.infer<typeof EnemySpriteSchema>;
@@ -124,6 +164,61 @@ export type PowerUpType = z.infer<typeof PowerUpTypeSchema>;
 export type HeroAction = z.infer<typeof HeroActionSchema>;
 export type ProjectileKind = z.infer<typeof ProjectileKindSchema>;
 export type BossPattern = z.infer<typeof BossPatternSchema>;
+export type HeroHatType = z.infer<typeof HeroHatTypeSchema>;
+export type HeroAccessoryType = z.infer<typeof HeroAccessoryTypeSchema>;
+
+const CUSTOM_HALF_ROW_RE = /^[.1234]{6}$/;
+
+/**
+ * Validates an experimental 12x6 left-half hero sprite from LLM (.1234 alphabet, 20%-80% density).
+ * Returns a clean 12-row copy or undefined on any defect for silent fallback to hero.sprite.
+ */
+export function normalizeCustomSpriteHalf(raw: unknown): string[] | undefined {
+  if (!Array.isArray(raw) || raw.length !== 12) return undefined;
+  let filled = 0;
+  const rows: string[] = [];
+  for (const item of raw) {
+    if (typeof item !== "string" || !CUSTOM_HALF_ROW_RE.test(item)) {
+      return undefined;
+    }
+    for (let i = 0; i < 6; i += 1) {
+      if (item[i] !== ".") filled += 1;
+    }
+    rows.push(item);
+  }
+  const density = filled / 72;
+  if (density < 0.2 || density > 0.8) {
+    return undefined;
+  }
+  return rows;
+}
+
+const CUSTOM_PIXEL_MAP: Record<string, string> = {
+  ".": ".",
+  "1": "#",
+  "2": "A",
+  "3": "E",
+  "4": "W",
+};
+
+/**
+ * Mirrors a validated 12x6 half-sprite horizontally into a 12x12 drawPixelSprite16Bit matrix.
+ */
+export function expandCustomSpriteHalf(half: string[]): string[] {
+  return half.map((row) => {
+    let left = "";
+    let right = "";
+    for (let i = 0; i < 6; i += 1) {
+      const ch = CUSTOM_PIXEL_MAP[row[i]] ?? ".";
+      left += ch;
+    }
+    for (let i = 5; i >= 0; i -= 1) {
+      const ch = CUSTOM_PIXEL_MAP[row[i]] ?? ".";
+      right += ch;
+    }
+    return left + right;
+  });
+}
 
 export const HexColorSchema = z
   .string()
