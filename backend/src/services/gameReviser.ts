@@ -34,6 +34,7 @@ export interface ReviseGameOptions {
   maxRetries?: number;
   simulateError?: string;
   headers?: Record<string, string | string[] | undefined>;
+  freeModeEnabled?: boolean;
 }
 
 const ReviseEnvelopeSchema = z.object({
@@ -117,9 +118,10 @@ export async function reviseGame(
       {
         headers: options?.headers,
         simulateError: options?.simulateError,
+        freeModeEnabled: false,
       }
     );
-    if (classified.mode !== snapshot.mode) {
+    if (classified.mode !== snapshot.mode && classified.mode !== "free") {
       targetMode = classified.mode;
     } else if (
       /поменя\w*\s+жанр|смен\w*\s+жанр|другой\s+жанр|измени\s+жанр/i.test(
@@ -142,6 +144,7 @@ export async function reviseGame(
       maxRetries,
       simulateError: options?.simulateError,
       headers: options?.headers,
+      freeModeEnabled: options?.freeModeEnabled ?? false,
     });
     const cleanInstruction = stripEmojis(input.instruction).slice(0, 140);
     return {

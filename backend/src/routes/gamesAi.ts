@@ -97,6 +97,22 @@ export const gamesAiRoutes: FastifyPluginAsync = async (app) => {
         });
       }
 
+      const rawBody =
+        request.body && typeof request.body === "object" && !Array.isArray(request.body)
+          ? (request.body as Record<string, unknown>)
+          : undefined;
+      if (
+        typeof rawBody?.mode === "string" &&
+        rawBody.mode.trim().toLowerCase() === "free" &&
+        !app.ctx.config.freeModeEnabled
+      ) {
+        throw new AppError({
+          statusCode: 403,
+          code: "FREE_MODE_DISABLED",
+          message: "Свободный режим сейчас отключён.",
+        });
+      }
+
       const parsed = GenerateGameRequestSchema.safeParse(request.body ?? {});
       if (!parsed.success) {
         throw new AppError({
@@ -132,7 +148,11 @@ export const gamesAiRoutes: FastifyPluginAsync = async (app) => {
       const definition: GameDefinition = await generateGame(
         parsed.data,
         app.ctx.llmClient,
-        { headers: request.headers, themeConfig }
+        {
+          headers: request.headers,
+          themeConfig,
+          freeModeEnabled: app.ctx.config.freeModeEnabled,
+        }
       );
 
       const outputModeration =
@@ -292,7 +312,10 @@ export const gamesAiRoutes: FastifyPluginAsync = async (app) => {
         currentDefinition,
         parsed.data,
         app.ctx.llmClient,
-        { headers: request.headers }
+        {
+          headers: request.headers,
+          freeModeEnabled: app.ctx.config.freeModeEnabled,
+        }
       );
 
       const outputDefModeration =

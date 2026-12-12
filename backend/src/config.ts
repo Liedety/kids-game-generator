@@ -48,6 +48,7 @@ export interface AppConfig {
   corsOrigins: string[];
   trustProxy: boolean;
   allowTestHeaders: boolean;
+  freeModeEnabled: boolean;
   themesDir: string;
   bannedWordsPath: string;
   llm: LlmConfig;
@@ -114,6 +115,8 @@ export function loadConfig(env?: NodeJS.ProcessEnv): AppConfig {
       (source.TRUST_PROXY ?? "false").trim().toLowerCase() === "true",
     allowTestHeaders:
       (source.ALLOW_TEST_HEADERS ?? "false").trim().toLowerCase() === "true",
+    freeModeEnabled:
+      (source.FREE_MODE_ENABLED ?? "false").trim().toLowerCase() === "true",
     themesDir: resolveOptionalPath(
       source.THEMES_DIR,
       path.join(REPO_ROOT, "config", "themes")

@@ -57,6 +57,55 @@ export {
 export const GameModeSchema = z.enum(["platformer", "shooter", "puzzle"]);
 export type GameMode = z.infer<typeof GameModeSchema>;
 
+export const ROUTED_GAME_MODES = [
+  "platformer",
+  "shooter",
+  "puzzle",
+  "free",
+] as const;
+export const RoutedGameModeSchema = z.enum(ROUTED_GAME_MODES);
+export type RoutedGameMode = z.infer<typeof RoutedGameModeSchema>;
+
+export const GENERATION_ROUTE_SOURCES = [
+  "explicit",
+  "llm",
+  "llm_low_confidence",
+  "keyword",
+  "default",
+] as const;
+export const GenerationRouteSourceSchema = z.enum(GENERATION_ROUTE_SOURCES);
+export type GenerationRouteSource = z.infer<typeof GenerationRouteSourceSchema>;
+
+export const GenerationRouteMetaSchema = z.object({
+  mode: RoutedGameModeSchema,
+  source: GenerationRouteSourceSchema,
+  confidence: z.number().min(0).max(1),
+  reason: z.string().trim().max(160).optional(),
+  rawMode: RoutedGameModeSchema.optional(),
+  freeModeEnabled: z.boolean(),
+});
+export type GenerationRouteMeta = z.infer<typeof GenerationRouteMetaSchema>;
+
+export const GENERATION_STATUSES = [
+  "llm",
+  "repaired",
+  "autofixed",
+  "archetype_fallback",
+] as const;
+export const GenerationStatusSchema = z.enum(GENERATION_STATUSES);
+export type GenerationStatus = z.infer<typeof GenerationStatusSchema>;
+
+export const GenerationMetaSchema = z.object({
+  route: GenerationRouteMetaSchema.optional(),
+  status: GenerationStatusSchema.default("llm"),
+  retries: z.number().int().min(0).max(10).default(0),
+  lintCodes: z.array(z.string().max(48)).max(20).optional(),
+  autofixApplied: z.boolean().optional(),
+  archetypeId: z.string().max(48).optional(),
+  validationMs: z.number().min(0).optional(),
+});
+export type GenerationMeta = z.infer<typeof GenerationMetaSchema>;
+
 export const PLATFORM_KINDS = [
   "solid",
   "bounce",
@@ -225,6 +274,7 @@ const BaseGameDefinitionSchema = z.object({
   shooterBlueprint: ShooterBlueprintSchema.optional(),
   puzzle: PuzzleDefSchema.optional(),
   puzzleBlueprint: PuzzleBlueprintSchema.optional(),
+  generationMeta: GenerationMetaSchema.optional(),
 }).superRefine((data, ctx) => {
   if (data.mode === "platformer") {
     const hasLevels = Array.isArray(data.levels) && data.levels.length > 0;

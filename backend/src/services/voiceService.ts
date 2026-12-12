@@ -44,6 +44,7 @@ export interface CreateVoiceServiceDeps {
   llmClient: LlmClient;
   themeLoader: ThemeLoader;
   moderationService: ModerationService;
+  freeModeEnabled?: boolean;
   fetchImpl?: typeof fetch;
 }
 
@@ -312,7 +313,11 @@ export function createVoiceService(deps: CreateVoiceServiceDeps): VoiceService {
         ? extracted.mode.trim().toLowerCase()
         : extracted.mode;
     const parsedMode = GameModeSchema.safeParse(rawMode);
-    const mode: GameMode | null = parsedMode.success ? parsedMode.data : null;
+    const mode: GameMode | null =
+      parsedMode.success &&
+      ((parsedMode.data as string) !== "free" || Boolean(deps.freeModeEnabled))
+        ? parsedMode.data
+        : null;
 
     const rawThemeId = normalizeNullableString(extracted.themeId, 40);
     let themeId: string | null = null;

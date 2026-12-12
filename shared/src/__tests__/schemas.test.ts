@@ -9,6 +9,7 @@ import {
   ENEMY_SPRITES,
   expandCustomSpriteHalf,
   GameDefinitionSchema,
+  GenerationMetaSchema,
   getGameLevels,
   GOAL_SPRITES,
   hasEmoji,
@@ -335,5 +336,32 @@ describe("@kids-game/shared schemas & fixtures", () => {
       ],
     });
     expect(bpSample.success).toBe(true);
+  });
+
+  it("validates GenerationMetaSchema and optional generationMeta on GameDefinitionSchema", () => {
+    const meta = GenerationMetaSchema.parse({
+      route: {
+        mode: "free",
+        source: "llm_low_confidence",
+        confidence: 0.52,
+        reason: "Необычная идея с видом сверху",
+        rawMode: "platformer",
+        freeModeEnabled: true,
+      },
+      status: "autofixed",
+      retries: 1,
+      lintCodes: ["CHASER_TOO_FAST"],
+      autofixApplied: true,
+      validationMs: 42,
+    });
+    expect(meta.route?.mode).toBe("free");
+    expect(meta.status).toBe("autofixed");
+
+    const sampleWithMeta = {
+      ...structuredClone(SAMPLE_GAMES[0]),
+      generationMeta: meta,
+    };
+    const parsed = GameDefinitionSchema.parse(sampleWithMeta);
+    expect(parsed.generationMeta?.route?.source).toBe("llm_low_confidence");
   });
 });

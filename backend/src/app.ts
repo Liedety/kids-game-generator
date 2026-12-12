@@ -127,6 +127,7 @@ export async function buildApp(
         llmClient,
         themeLoader,
         moderationService,
+        freeModeEnabled: config.freeModeEnabled,
         fetchImpl: options.sttFetch,
       });
 

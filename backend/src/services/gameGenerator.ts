@@ -1,22 +1,25 @@
 import {
   GameDefinitionSchema,
-  GameModeSchema,
   stripEmojisDeep,
   type GameDefinition,
   type GameMode,
   type GenerateGameRequest,
+  type GenerationRouteMeta,
+  type RoutedGameMode,
   type ThemeConfig,
 } from "@kids-game/shared";
+import { AppError } from "../errors.js";
 import {
   buildGameGeneratorSystemPrompt,
   buildShooterGeneratorSystemPrompt,
   formatZodIssues,
-  getGenreHandler,
+  GENRE_REGISTRY,
   normalizeGenerateCoverArt,
   pickSuggestedBlockRhythms,
   pickSuggestedShooterWaveRhythm,
   resolveTargetLevelCount,
 } from "./genres/index.js";
+import { routeGameMode } from "./genreRouter.js";
 import { LlmClient, LlmError, type LlmMessage } from "./llmClient.js";
 
 export {
@@ -25,6 +28,7 @@ export {
   pickSuggestedBlockRhythms,
   pickSuggestedShooterWaveRhythm,
   resolveTargetLevelCount,
+  routeGameMode,
 };
 
 export interface GenerateGameOptions {
@@ -32,109 +36,39 @@ export interface GenerateGameOptions {
   simulateError?: string;
   headers?: Record<string, string | string[] | undefined>;
   themeConfig?: ThemeConfig;
+  freeModeEnabled?: boolean;
 }
-
-function fallbackDetectMode(input: GenerateGameRequest): GameMode {
-  const text = `${input.freeIdea ?? ""} ${input.goal ?? ""} ${input.customTheme ?? ""}`.toLowerCase();
-  if (/шутер|стрел|бластер|волн\w*\s+враг|космобо|лазер.*враг|нло.*атак/.test(text)) {
-    return "shooter";
-  }
-  if (/головоломк|сокобан|ящик|пазл|загадк|двиг.*книг|кристалл.*плит/.test(text)) {
-    return "puzzle";
-  }
-  return "platformer";
-}
-
-function isFullGamePayload(obj: Record<string, unknown>): boolean {
-  return (
-    typeof obj.title === "string" &&
-    (Array.isArray(obj.levels) ||
-      (typeof obj.level === "object" && obj.level !== null) ||
-      Array.isArray(obj.waves) ||
-      Array.isArray(obj.rooms))
-  );
-}
-
-const FATAL_CLASSIFIER_ERRORS = new Set([
-  "LLM_TIMEOUT",
-  "LLM_SIMULATED_ERROR",
-  "LLM_CONFIG_ERROR",
-  "LLM_NETWORK_ERROR",
-]);
 
 export async function classifyGameModeWithLlm(
   input: GenerateGameRequest,
   llmClient: LlmClient,
   options?: GenerateGameOptions
-): Promise<{ mode: GameMode; prebuiltRawJson?: unknown }> {
-  const ideaParts: string[] = [];
-  if (input.freeIdea) ideaParts.push(`Идея: ${input.freeIdea}`);
-  if (input.customTheme) ideaParts.push(`Тема: ${input.customTheme}`);
-  if (input.themeId && input.themeId !== "custom") ideaParts.push(`themeId: ${input.themeId}`);
-  if (input.hero) ideaParts.push(`Герой: ${input.hero}`);
-  if (input.goal) ideaParts.push(`Цель: ${input.goal}`);
+): Promise<{
+  mode: RoutedGameMode;
+  meta: GenerationRouteMeta;
+  prebuiltRawJson?: unknown;
+}> {
+  return routeGameMode(input, llmClient, {
+    freeModeEnabled: options?.freeModeEnabled ?? false,
+    simulateError: options?.simulateError,
+    headers: options?.headers,
+  });
+}
 
-  const messages: LlmMessage[] = [
-    {
-      role: "system",
-      content: [
-        "Выбери наиболее подходящий жанр 2D-игры по идее ребёнка 6–13 лет.",
-        "Доступные жанры:",
-        '- "platformer": бег, прыжки по платформам, полоса препятствий (обби), вертикальный подъём (джампер), автобег (раннер).',
-        '- "shooter": аркадный космический/воздушный волновой шутер, стрельба по волнам врагов и боссу.',
-        '- "puzzle": головоломка / сокобан, двигать ящики/книги/кристаллы на плиты-цели, лёд, ключи и ворота.',
-        'Верни СТРОГО ОДИН JSON-объект вида {"mode":"platformer"|"shooter"|"puzzle"} без пояснений и эмодзи.',
-      ].join("\n"),
+function attachGenerationMeta(
+  definition: GameDefinition,
+  routeMeta: GenerationRouteMeta,
+  retries: number
+): GameDefinition {
+  return {
+    ...definition,
+    generationMeta: {
+      ...definition.generationMeta,
+      route: routeMeta,
+      status: definition.generationMeta?.status ?? "llm",
+      retries: definition.generationMeta?.retries ?? retries,
     },
-    {
-      role: "user",
-      content: ideaParts.join("\n") || "Приключение с героем",
-    },
-  ];
-
-  try {
-    const raw = await llmClient.chatJson<unknown>(messages, {
-      expectJson: true,
-      disableReasoning: true,
-      maxTokens: 32,
-      temperature: 0.1,
-      simulateError: options?.simulateError,
-      headers: options?.headers,
-    });
-    if (raw && typeof raw === "object" && !Array.isArray(raw)) {
-      const obj = raw as Record<string, unknown>;
-      const rawMode =
-        typeof obj.mode === "string" ? obj.mode.trim().toLowerCase() : undefined;
-      const parsedMode = GameModeSchema.safeParse(rawMode);
-      const isFull = isFullGamePayload(obj);
-      if (isFull) {
-        const inferred: GameMode = parsedMode.success
-          ? parsedMode.data
-          : Array.isArray(obj.waves)
-            ? "shooter"
-            : Array.isArray(obj.rooms)
-              ? "puzzle"
-              : "platformer";
-        return { mode: inferred, prebuiltRawJson: raw };
-      }
-      if (parsedMode.success) {
-        return { mode: parsedMode.data };
-      }
-    }
-  } catch (err) {
-    if (
-      err instanceof LlmError &&
-      (FATAL_CLASSIFIER_ERRORS.has(err.code) ||
-        (err.code === "LLM_HTTP_ERROR" &&
-          (err.statusCode === 401 ||
-            err.statusCode === 402 ||
-            err.statusCode === 429)))
-    ) {
-      throw err;
-    }
-  }
-
-  return { mode: fallbackDetectMode(input) };
+  };
 }
 
 export async function generateGame(
@@ -142,16 +76,26 @@ export async function generateGame(
   llmClient: LlmClient,
   options?: GenerateGameOptions
 ): Promise<GameDefinition> {
-  let resolvedMode: GameMode;
-  let prebuiltRawJson: unknown;
-  if (input.mode) {
-    resolvedMode = input.mode;
-  } else {
-    const classified = await classifyGameModeWithLlm(input, llmClient, options);
-    resolvedMode = classified.mode;
-    prebuiltRawJson = classified.prebuiltRawJson;
+  const routed = await routeGameMode(input, llmClient, {
+    freeModeEnabled: options?.freeModeEnabled ?? false,
+    simulateError: options?.simulateError,
+    headers: options?.headers,
+  });
+  const resolvedMode = routed.mode;
+  const prebuiltRawJson = routed.prebuiltRawJson;
+
+  const registryMap = GENRE_REGISTRY as Record<
+    string,
+    (typeof GENRE_REGISTRY)[GameMode] | undefined
+  >;
+  const handler = registryMap[resolvedMode];
+  if (!handler) {
+    throw new AppError({
+      statusCode: 501,
+      code: "FREE_MODE_NOT_IMPLEMENTED",
+      message: "Свободный режим ещё не подключён к генератору.",
+    });
   }
-  const handler = getGenreHandler(resolvedMode);
   const maxRetries = options?.maxRetries ?? llmClient.config.maxRetries;
   const prompts = handler.buildGeneratorPrompts(input, options?.themeConfig);
   const messages: LlmMessage[] = [
@@ -180,7 +124,7 @@ export async function generateGame(
       if (handler.isBlueprintGeneratePayload(sanitized)) {
         const bpResult = handler.parseAndBuildGenerateBlueprint(sanitized, input);
         if (bpResult.ok) {
-          return bpResult.definition;
+          return attachGenerationMeta(bpResult.definition, routed.meta, attempt);
         }
         lastError = new LlmError(
           "LLM_SCHEMA_VALIDATION",
@@ -232,7 +176,11 @@ export async function generateGame(
         throw lastError;
       }
 
-      return handler.validateDefinition(parsed.data);
+      return attachGenerationMeta(
+        handler.validateDefinition(parsed.data),
+        routed.meta,
+        attempt
+      );
     } catch (err) {
       if (
         err instanceof LlmError &&
