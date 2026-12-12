@@ -131,6 +131,8 @@ export function validateAndSanitizePuzzleGame(
   delete out.blueprint;
   delete out.shooter;
   delete out.shooterBlueprint;
+  delete out.free;
+  delete out.freeBlueprint;
 
   return out;
 }

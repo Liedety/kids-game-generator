@@ -47,12 +47,14 @@ const MODE_RU_ACCUSATIVE: Record<GameMode, string> = {
   platformer: "платформер",
   shooter: "шутер",
   puzzle: "головоломку",
+  free: "свободную игру",
 };
 
 const NEXT_MODE_CYCLE: Record<GameMode, GameMode> = {
   platformer: "shooter",
   shooter: "puzzle",
   puzzle: "platformer",
+  free: "platformer",
 };
 
 function detectRequestedGenreSwitch(

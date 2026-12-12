@@ -1,13 +1,18 @@
 import {
   type CatalogCover,
+  ENEMY_SPRITES,
   type GameDefinition,
   GameDefinitionSchema,
   getGameLevels,
+  ITEM_SPRITES,
   type CatalogItem,
   type GameMode,
   type GameRecord,
   type GameStatus,
 } from "@kids-game/shared";
+
+const VALID_ENEMY_SPRITES = new Set<string>(ENEMY_SPRITES);
+const VALID_ITEM_SPRITES = new Set<string>(ITEM_SPRITES);
 import { AppError } from "../errors.js";
 
 export interface GameRowBase {
@@ -97,6 +102,25 @@ function extractCatalogCover(parsed: GameDefinition): CatalogCover {
       itemSprite: "key",
       goalSprite: "portal",
       levelsCount: parsed.puzzle?.rooms.length ?? 4,
+    };
+  }
+  if (parsed.mode === "free") {
+    const firstStage = parsed.free?.stages[0];
+    const firstEnemy = firstStage?.instances.find(
+      (i) => i.role === "enemy" && VALID_ENEMY_SPRITES.has(i.sprite)
+    );
+    const firstItem = firstStage?.instances.find(
+      (i) => i.role === "item" && VALID_ITEM_SPRITES.has(i.sprite)
+    );
+    return {
+      biome: firstStage?.biome ?? "forest",
+      heroColor: parsed.hero.color,
+      palette: firstStage?.palette ?? parsed.palette,
+      enemySprite: (firstEnemy?.sprite as CatalogCover["enemySprite"]) ?? null,
+      enemyFlies: false,
+      itemSprite: (firstItem?.sprite as CatalogCover["itemSprite"]) ?? "star",
+      goalSprite: "portal",
+      levelsCount: parsed.free?.stages.length ?? 3,
     };
   }
   const levels = getGameLevels(parsed);

@@ -1016,6 +1016,8 @@ export function validateAndSanitizePlatformerGame(
   delete out.shooterBlueprint;
   delete out.puzzle;
   delete out.puzzleBlueprint;
+  delete out.free;
+  delete out.freeBlueprint;
 
   return out;
 }

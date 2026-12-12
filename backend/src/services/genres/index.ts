@@ -4,7 +4,8 @@ import { puzzleGenreHandler } from "./puzzleGenre.js";
 import { shooterGenreHandler } from "./shooterGenre.js";
 import type { GenreHandler } from "./types.js";
 
-export const GENRE_REGISTRY: Record<GameMode, GenreHandler> = {
+export const GENRE_REGISTRY: Record<Exclude<GameMode, "free">, GenreHandler> &
+  Partial<Record<"free", GenreHandler>> = {
   platformer: platformerGenreHandler,
   shooter: shooterGenreHandler,
   puzzle: puzzleGenreHandler,

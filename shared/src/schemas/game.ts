@@ -25,6 +25,12 @@ import {
   type PuzzleDef,
 } from "./puzzle.js";
 import {
+  FreeBlueprintSchema,
+  FreeDefSchema,
+  type FreeBlueprint,
+  type FreeDef,
+} from "./free.js";
+import {
   BiomeTypeSchema,
   BossPatternSchema,
   EnemySpriteSchema,
@@ -52,9 +58,11 @@ export {
   type ShooterDef,
   type PuzzleBlueprint,
   type PuzzleDef,
+  type FreeBlueprint,
+  type FreeDef,
 };
 
-export const GameModeSchema = z.enum(["platformer", "shooter", "puzzle"]);
+export const GameModeSchema = z.enum(["platformer", "shooter", "puzzle", "free"]);
 export type GameMode = z.infer<typeof GameModeSchema>;
 
 export const ROUTED_GAME_MODES = [
@@ -274,6 +282,8 @@ const BaseGameDefinitionSchema = z.object({
   shooterBlueprint: ShooterBlueprintSchema.optional(),
   puzzle: PuzzleDefSchema.optional(),
   puzzleBlueprint: PuzzleBlueprintSchema.optional(),
+  free: FreeDefSchema.optional(),
+  freeBlueprint: FreeBlueprintSchema.optional(),
   generationMeta: GenerationMetaSchema.optional(),
 }).superRefine((data, ctx) => {
   if (data.mode === "platformer") {
@@ -301,6 +311,14 @@ const BaseGameDefinitionSchema = z.object({
         message: "Головоломка должна содержать секцию puzzle",
       });
     }
+  } else if (data.mode === "free") {
+    if (!data.free) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["free"],
+        message: "Свободный режим должен содержать секцию free",
+      });
+    }
   }
 });
 
@@ -310,6 +328,7 @@ export const GameDefinitionSchema = z.preprocess((raw) => {
     if (
       obj.mode !== "shooter" &&
       obj.mode !== "puzzle" &&
+      obj.mode !== "free" &&
       obj.level === undefined &&
       Array.isArray(obj.levels) &&
       obj.levels.length > 0
