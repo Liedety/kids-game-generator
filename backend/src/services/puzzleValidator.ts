@@ -11,7 +11,10 @@ import {
   sanitizeRussianLabel,
   sanitizeRussianStoryLine,
 } from "./builders/common.js";
-import { buildGuaranteedPuzzleRoom } from "./builders/puzzleBuilder.js";
+import {
+  buildGuaranteedPuzzleRoom,
+  hashPuzzleGameSeed,
+} from "./builders/puzzleBuilder.js";
 
 function cleanText(raw: string): string {
   return stripEmojis(raw).replace(/[ \t]{2,}/g, " ").trim();
@@ -41,6 +44,13 @@ export function validateAndSanitizePuzzleGame(
 
   const rawRooms = definition.puzzle?.rooms ?? [];
   const rooms: PuzzleRoomDef[] = [];
+  const gameSeed = hashPuzzleGameSeed(
+    definition.puzzleBlueprint?.seed,
+    definition.title,
+    definition.themeId,
+    definition.summary
+  );
+  const usedSignatures = new Set<string>();
 
   for (let i = 0; i < Math.min(6, rawRooms.length); i += 1) {
     const r = rawRooms[i];
@@ -52,6 +62,7 @@ export function validateAndSanitizePuzzleGame(
     };
     const solved = solvePuzzleRoomBfs(candidate);
     if (solved.solvable && solved.parMoves >= 3) {
+      usedSignatures.add(`${candidate.width}x${candidate.height}:${candidate.grid.join("|")}`);
       rooms.push({ ...candidate, parMoves: solved.parMoves });
     } else {
       rooms.push(
@@ -66,7 +77,9 @@ export function validateAndSanitizePuzzleGame(
             gridSize: candidate.width >= 12 ? "12x8" : "10x7",
           },
           i,
-          1000 + i * 73
+          gameSeed,
+          definition.difficulty,
+          usedSignatures
         )
       );
     }
@@ -84,7 +97,9 @@ export function validateAndSanitizePuzzleGame(
           mechanics: idx === 1 ? ["ice"] : idx === 2 ? ["key_door"] : [],
         },
         idx,
-        2026 + idx * 91
+        gameSeed,
+        definition.difficulty,
+        usedSignatures
       )
     );
   }

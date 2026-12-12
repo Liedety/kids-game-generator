@@ -7,6 +7,7 @@ import {
 } from "@kids-game/shared";
 import {
   buildPuzzleFromBlueprint,
+  pickFallbackPuzzleTemplate,
   sanitizeRussianLabel,
   sanitizeRussianStoryLine,
 } from "../services/builders/index.js";
@@ -344,5 +345,53 @@ describe("Puzzle builder, validator, genre registry & Russian-only text sanitize
     const built = buildPuzzleFromBlueprint(bp);
     const grids = built.puzzle!.rooms.map((r) => r.grid.join("\n"));
     expect(new Set(grids).size).toBe(4);
+  });
+
+  it("Phase 0: chooses deterministic fallback puzzle rooms from game seed instead of hardcoded TEMPLATES_10X7_BASE[0]", () => {
+    // 1. Direct fallback template selector is deterministic and varies with seed
+    const t1 = pickFallbackPuzzleTemplate(101, 0, "10x7");
+    const t1Repeat = pickFallbackPuzzleTemplate(101, 0, "10x7");
+    expect(t1).toEqual(t1Repeat);
+
+    const grids10x7 = new Set(
+      [101, 202, 303, 404, 505, 606, 707, 808].map((s) =>
+        pickFallbackPuzzleTemplate(s, 0, "10x7").grid.join("|")
+      )
+    );
+    expect(grids10x7.size).toBeGreaterThanOrEqual(3);
+
+    const grids12x8 = new Set(
+      [101, 202, 303, 404, 505, 606, 707, 808].map((s) =>
+        pickFallbackPuzzleTemplate(s, 0, "12x8").grid.join("|")
+      )
+    );
+    expect(grids12x8.size).toBeGreaterThanOrEqual(3);
+
+    // 2. Validator repairs unsolvable rooms deterministically from game seed, varying across seeds
+    const repairedGrids = new Set<string>();
+    for (const seed of [111, 222, 333, 444, 555, 666, 777, 888]) {
+      const built = buildPuzzleFromBlueprint({ ...BASE_PUZZLE_BP, seed });
+      built.puzzle!.rooms[0] = {
+        ...built.puzzle!.rooms[0],
+        grid: [
+          "##########",
+          "#...##...#",
+          "#..#T.#..#",
+          "#...##...#",
+          "#........#",
+          "#........#",
+          "##########",
+        ],
+        spawn: { x: 1, y: 1 },
+        crates: [{ x: 1, y: 2 }],
+        parMoves: 5,
+      };
+      const fixedA = validateAndSanitizePuzzleGame(structuredClone(built));
+      const fixedB = validateAndSanitizePuzzleGame(structuredClone(built));
+      expect(fixedA.puzzle!.rooms[0]).toEqual(fixedB.puzzle!.rooms[0]);
+      expect(solvePuzzleRoomBfs(fixedA.puzzle!.rooms[0]).solvable).toBe(true);
+      repairedGrids.add(fixedA.puzzle!.rooms[0].grid.join("|"));
+    }
+    expect(repairedGrids.size).toBeGreaterThanOrEqual(3);
   });
 });

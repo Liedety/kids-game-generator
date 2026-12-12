@@ -1,5 +1,10 @@
 import { randomUUID } from "node:crypto";
-import type { FastifyInstance, FastifyPluginAsync, FastifyRequest } from "fastify";
+import type {
+  FastifyInstance,
+  FastifyPluginAsync,
+  FastifyRequest,
+  preHandlerHookHandler,
+} from "fastify";
 import {
   type GameDefinition,
   GameDefinitionSchema,
@@ -12,6 +17,9 @@ import { mapGameRowToRecord, type GameRowBase } from "../db/gameMapper.js";
 import { AppError } from "../errors.js";
 import { generateGame } from "../services/gameGenerator.js";
 import { reviseGame } from "../services/gameReviser.js";
+
+export const AI_IP_RATE_LIMIT_MAX = 60;
+export const AI_IP_RATE_LIMIT_WINDOW_MS = 5 * 60 * 1000;
 
 export function extractAiRateLimitKey(
   app: FastifyInstance,
@@ -36,10 +44,42 @@ export function extractAiRateLimitKey(
 }
 
 export const gamesAiRoutes: FastifyPluginAsync = async (app) => {
+  const ipBuckets = new Map<string, { count: number; resetAt: number }>();
+
+  const enforceAiIpRateLimit: preHandlerHookHandler = async (request) => {
+    const nowMs = app.ctx.now().getTime();
+    if (ipBuckets.size > 1000) {
+      for (const [key, entry] of ipBuckets) {
+        if (nowMs >= entry.resetAt) {
+          ipBuckets.delete(key);
+        }
+      }
+    }
+    const ipKey = request.ip || "unknown";
+    const existing = ipBuckets.get(ipKey);
+    if (!existing || nowMs >= existing.resetAt) {
+      ipBuckets.set(ipKey, {
+        count: 1,
+        resetAt: nowMs + AI_IP_RATE_LIMIT_WINDOW_MS,
+      });
+      return;
+    }
+    if (existing.count >= AI_IP_RATE_LIMIT_MAX) {
+      throw new AppError({
+        statusCode: 429,
+        code: "RATE_LIMITED",
+        message:
+          "Слишком много запросов с этого адреса. Подожди немного и попробуй ещё раз.",
+        retryable: true,
+      });
+    }
+    existing.count += 1;
+  };
+
   app.post(
     "/api/games/generate",
     {
-      preHandler: [app.ctx.requireAuth],
+      preHandler: [app.ctx.requireAuth, enforceAiIpRateLimit],
       config: {
         rateLimit: {
           max: 30,
@@ -158,7 +198,7 @@ export const gamesAiRoutes: FastifyPluginAsync = async (app) => {
   app.post<{ Params: { id: string } }>(
     "/api/games/:id/revise",
     {
-      preHandler: [app.ctx.requireAuth],
+      preHandler: [app.ctx.requireAuth, enforceAiIpRateLimit],
       config: {
         rateLimit: {
           max: 30,

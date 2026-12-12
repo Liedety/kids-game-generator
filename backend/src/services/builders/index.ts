@@ -13,4 +13,6 @@ export { buildShooterFromBlueprint } from "./shooterBuilder.js";
 export {
   buildGuaranteedPuzzleRoom,
   buildPuzzleFromBlueprint,
+  hashPuzzleGameSeed,
+  pickFallbackPuzzleTemplate,
 } from "./puzzleBuilder.js";

@@ -11,7 +11,7 @@ import {
 } from "@kids-game/shared";
 import { mulberry32, sanitizeRussianLabel } from "./common.js";
 
-interface RoomTemplate {
+export interface RoomTemplate {
   width: number;
   height: number;
   grid: string[];
@@ -429,6 +429,30 @@ function hashString32(input: string): number {
   return hash >>> 0;
 }
 
+export function hashPuzzleGameSeed(
+  seed: number | undefined,
+  title: string,
+  themeId: string,
+  summary: string
+): number {
+  const baseSeed = seed ?? 1337;
+  return (baseSeed ^ hashString32(`${title}|${themeId}|${summary}`)) >>> 0;
+}
+
+export function pickFallbackPuzzleTemplate(
+  seed: number,
+  index = 0,
+  gridSize: "10x7" | "12x8" = "10x7"
+): RoomTemplate {
+  const pool = gridSize === "12x8" ? TEMPLATES_12X8 : TEMPLATES_10X7_BASE;
+  const mixed = ((seed >>> 0) ^ Math.imul(index + 1, 0x9e3779b1)) >>> 0;
+  const rng = mulberry32(mixed);
+  let tpl = pool[Math.floor(rng() * pool.length) % pool.length];
+  if (rng() < 0.5) tpl = flipTemplateHoriz(tpl);
+  if (rng() < 0.35) tpl = flipTemplateVert(tpl);
+  return tpl;
+}
+
 function templateSignature(tpl: RoomTemplate): string {
   return `${tpl.width}x${tpl.height}:${tpl.grid.join("|")}`;
 }
@@ -517,10 +541,12 @@ export function buildGuaranteedPuzzleRoom(
     mechanics: meta.mechanics ?? [],
   };
 
+  const fallback10x7 = pickFallbackPuzzleTemplate(seed, index, "10x7");
+  const fallback12x8 = pickFallbackPuzzleTemplate(seed, index, "12x8");
   const candidates: RoomTemplate[] = [
     pickTemplateForRoom(spec, difficulty, index, rng, usedSignatures),
-    TEMPLATES_10X7_BASE[0],
-    TEMPLATES_12X8[0],
+    spec.gridSize === "12x8" ? fallback12x8 : fallback10x7,
+    spec.gridSize === "12x8" ? fallback10x7 : fallback12x8,
   ];
 
   for (const tpl of candidates) {
@@ -549,8 +575,8 @@ export function buildGuaranteedPuzzleRoom(
     }
   }
 
-  // Absolute fallback
-  const fb = TEMPLATES_10X7_BASE[0];
+  // Absolute fallback deterministically derived from seed
+  const fb = spec.gridSize === "12x8" ? fallback12x8 : fallback10x7;
   const fallbackRoom: PuzzleRoomDef = {
     name: spec.name,
     biome: spec.biome,
@@ -595,8 +621,7 @@ export function buildPuzzleFromBlueprint(bp: PuzzleBlueprint): GameDefinition {
     });
   }
 
-  const effectiveSeed =
-    (seed ^ hashString32(`${bp.title}|${bp.themeId}|${bp.summary}`)) >>> 0;
+  const effectiveSeed = hashPuzzleGameSeed(seed, bp.title, bp.themeId, bp.summary);
   const usedSignatures = new Set<string>();
 
   const rooms: PuzzleRoomDef[] = rawRooms.map((spec, idx) =>
