@@ -1,14 +1,14 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
 import type { GameRecord, VoiceParseIdeaResponse } from "@kids-game/shared";
 import {
   AlertCircle,
   ArrowLeft,
   ArrowRight,
   Check,
-  CheckCircle2,
   Globe,
   Mic,
   RefreshCw,
+  Share2,
   Square,
   Trash2,
 } from "lucide-react";
@@ -17,16 +17,34 @@ import { ApiClientError, apiClient } from "../../api/client.ts";
 import { CartridgeCover } from "../../components/CartridgeCover.tsx";
 import { ConfirmDeleteModal } from "../../components/ConfirmDeleteModal.tsx";
 import { TactileButton } from "../../components/TactileButton.tsx";
+import {
+  PIXEL_WIPE_IN_MS,
+  PIXEL_WIPE_OUT_MS,
+  PixelWipe,
+  prefersReducedMotion,
+  type PixelWipePhase,
+} from "../../components/PixelWipe.tsx";
+import { readSelectedHero } from "../../constants/avatars.ts";
 import { PlatformerStage } from "../../engine/PlatformerStage.tsx";
+import { playRetroSfx } from "../../engine/retroAudio.ts";
 import { useVoiceRecorder } from "../../hooks/useVoiceRecorder.ts";
+import { shareGameLink } from "../catalog/shareLink.ts";
 
 type EditorTab = "play" | "edit";
 
-const QUICK_EDITS = [
+const PLATFORMER_QUICK_EDITS = [
+  { label: "Полегче", prompt: "Сделай игру проще и дружелюбнее для ребёнка" },
   { label: "Быстрее", prompt: "Сделай героя и игру немного быстрее" },
   { label: "Больше монет", prompt: "Добавь больше монет и бонусов на уровень" },
   { label: "Батуты", prompt: "Добавь пружинящие платформы батуты" },
   { label: "Сложнее", prompt: "Добавь ещё препятствий и врагов посложнее" },
+];
+
+const SHOOTER_QUICK_EDITS = [
+  { label: "Полегче", prompt: "Сделай врагов медленнее и добавь бонус щита" },
+  { label: "Сложнее", prompt: "Ускорь врагов и добавь больше волн" },
+  { label: "Больше волн", prompt: "Добавь новые волны космических врагов" },
+  { label: "Быстрее", prompt: "Ускорь выстрелы и движение героя" },
 ];
 
 export function EditorScreen() {
@@ -47,15 +65,19 @@ export function EditorScreen() {
   const [loadError, setLoadError] = useState<string | null>(null);
 
   const [instruction, setInstruction] = useState("");
+  const [voiceReady, setVoiceReady] = useState(false);
   const [revising, setRevising] = useState(false);
-  const [reviseSuccess, setReviseSuccess] = useState<string | null>(null);
   const [reviseError, setReviseError] = useState<{
     message: string;
     retryable: boolean;
     violations?: string[];
   } | null>(null);
+  const [editErrorFlash, setEditErrorFlash] = useState(false);
+  const [wipePhase, setWipePhase] = useState<PixelWipePhase | null>(null);
+  const [heroId] = useState(() => readSelectedHero());
 
   const [publishing, setPublishing] = useState(false);
+  const [copiedShare, setCopiedShare] = useState(false);
   const [publishError, setPublishError] = useState<{
     message: string;
     violations?: string[];
@@ -64,8 +86,6 @@ export function EditorScreen() {
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
-
-  const autoApplyVoiceRef = useRef(false);
 
   const fetchGame = useCallback(async () => {
     if (!id) return;
@@ -102,17 +122,31 @@ export function EditorScreen() {
       }
 
       setRevising(true);
+      setVoiceReady(false);
       setReviseError(null);
-      setReviseSuccess(null);
 
       try {
         const res = await apiClient.reviseGame(game.id, {
           instruction: cleaned,
         });
-        setGame(res.game);
-        setInstruction("");
-        setReviseSuccess(res.game.lastChangeSummary ?? "Игра обновлена");
-        setActiveTab("play");
+
+        const showUpdatedGame = () => {
+          setGame(res.game);
+          setInstruction("");
+          setActiveTab("play");
+        };
+
+        if (prefersReducedMotion()) {
+          showUpdatedGame();
+        } else {
+          playRetroSfx("levelClear", false);
+          setWipePhase("in");
+          window.setTimeout(() => {
+            showUpdatedGame();
+            setWipePhase("out");
+            window.setTimeout(() => setWipePhase(null), PIXEL_WIPE_OUT_MS);
+          }, PIXEL_WIPE_IN_MS);
+        }
       } catch (err) {
         if (err instanceof ApiClientError) {
           setReviseError({
@@ -133,21 +167,16 @@ export function EditorScreen() {
     [game]
   );
 
-  const handleVoiceEdit = useCallback(
-    (parsed: VoiceParseIdeaResponse) => {
-      const text = (parsed.rawIdea || parsed.transcript).trim();
-      setInstruction(text);
-      setReviseError(null);
-      if (autoApplyVoiceRef.current && text.length >= 2) {
-        autoApplyVoiceRef.current = false;
-        void applyRevision(text);
-      }
-    },
-    [applyRevision]
-  );
+  const handleVoiceEdit = useCallback((parsed: VoiceParseIdeaResponse) => {
+    const text = (parsed.rawIdea || parsed.transcript).trim();
+    setInstruction(text);
+    setReviseError(null);
+    setVoiceReady(text.length >= 2);
+  }, []);
 
   const voice = useVoiceRecorder({
     themes: [],
+    context: "edit",
     onParsed: handleVoiceEdit,
     onPartial: (text) => {
       if (text.trim()) {
@@ -155,6 +184,18 @@ export function EditorScreen() {
       }
     },
   });
+
+  const editErrorMessage = reviseError?.message ?? voice.error ?? "";
+  const hasEditError = Boolean(editErrorMessage);
+
+  // Silent hardware-style error feedback: input jolts red + short buzz, no text banners
+  useEffect(() => {
+    if (!hasEditError) return;
+    setEditErrorFlash(true);
+    playRetroSfx("hurt", false);
+    const timer = window.setTimeout(() => setEditErrorFlash(false), 1300);
+    return () => window.clearTimeout(timer);
+  }, [hasEditError, editErrorMessage]);
 
   const handleReviseSubmit = (e: FormEvent) => {
     e.preventDefault();
@@ -167,7 +208,6 @@ export function EditorScreen() {
     if (!game) return;
     setPublishing(true);
     setPublishError(null);
-
     try {
       const res = await apiClient.publishGame(game.id);
       setGame(res.game);
@@ -178,12 +218,27 @@ export function EditorScreen() {
           violations: err.violations?.map((v) => v.reason),
         });
       } else {
-        setPublishError({
-          message: "Не удалось выложить игру. Попробуй снова.",
-        });
+        setPublishError({ message: "Не удалось опубликовать игру." });
       }
     } finally {
       setPublishing(false);
+    }
+  };
+
+  const handleShare = async () => {
+    if (!game) return;
+    const url =
+      typeof window !== "undefined"
+        ? `${window.location.origin}/play/${game.id}`
+        : `/play/${game.id}`;
+    const outcome = await shareGameLink({
+      title: game.title,
+      text: game.summary,
+      url,
+    });
+    if (outcome === "shared" || outcome === "copied") {
+      setCopiedShare(true);
+      window.setTimeout(() => setCopiedShare(false), 2200);
     }
   };
 
@@ -193,7 +248,6 @@ export function EditorScreen() {
     setDeleteError(null);
     try {
       await apiClient.deleteGame(game.id);
-      setDeleteOpen(false);
       navigate("/games?tab=mine", { replace: true });
     } catch (err) {
       setDeleteError(
@@ -201,7 +255,6 @@ export function EditorScreen() {
           ? err.message
           : "Не удалось удалить игру. Попробуй снова."
       );
-    } finally {
       setDeleting(false);
     }
   };
@@ -232,23 +285,30 @@ export function EditorScreen() {
   }
 
   const isListening = voice.status === "recording";
-  const isVoiceBusy = voice.status === "processing";
+  const isVoiceBusy = voice.status === "processing" || voice.refining;
+  const quickEdits =
+    (game.definition.mode as string) === "shooter"
+      ? SHOOTER_QUICK_EDITS
+      : PLATFORMER_QUICK_EDITS;
 
   const ridges = (
     <div className="gbc-grip-ridges" aria-hidden="true">
-      <span className="gbc-grip-ridge" />
-      <span className="gbc-grip-ridge" />
-      <span className="gbc-grip-ridge" />
-      <span className="gbc-grip-ridge" />
-      <span className="gbc-grip-ridge" />
+      {[0, 1, 2, 3, 4].map((idx) => (
+        <span
+          key={idx}
+          className={`gbc-grip-ridge ${isListening ? "is-active" : ""}`}
+        />
+      ))}
     </div>
   );
 
+  const barMultipliers = [0.55, 0.85, 1, 0.72, 1, 0.85, 0.55];
+
   return (
-    <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: "12px" }}>
+    <div className="gbc-editor-page">
       {/* Clean Uniform Top Strip */}
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px" }}>
-        <div style={{ display: "flex", alignItems: "center", gap: "8px", minWidth: 0 }}>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px", flexWrap: "nowrap" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: "8px", flex: 1, minWidth: 0 }}>
           <Link to="/games?tab=mine" className="clay-icon-btn" aria-label="Назад к играм">
             <ArrowLeft size={16} />
           </Link>
@@ -267,15 +327,30 @@ export function EditorScreen() {
         </div>
 
         <div style={{ display: "flex", alignItems: "center", gap: "6px", flexShrink: 0 }}>
-          <TactileButton
-            variant={game.status === "published" ? "neutral" : "butter"}
-            size="sm"
-            loading={publishing}
-            onClick={() => void handlePublish()}
-          >
-            {game.status === "published" ? <Check size={14} color="var(--gbc-mint)" /> : <Globe size={14} />}
-            <span>{game.status === "published" ? "В ленте" : "Выложить"}</span>
-          </TactileButton>
+          {game.status === "published" ? (
+            <TactileButton
+              variant="neutral"
+              size="sm"
+              onClick={() => void handleShare()}
+            >
+              {copiedShare ? (
+                <Check size={14} color="var(--gbc-mint)" />
+              ) : (
+                <Share2 size={14} />
+              )}
+              <span>{copiedShare ? "Скопировано" : "Поделиться"}</span>
+            </TactileButton>
+          ) : (
+            <TactileButton
+              variant="butter"
+              size="sm"
+              loading={publishing}
+              onClick={() => void handlePublish()}
+            >
+              <Globe size={14} />
+              <span>Выложить</span>
+            </TactileButton>
+          )}
 
           <button
             type="button"
@@ -314,25 +389,33 @@ export function EditorScreen() {
         </div>
       </div>
 
-      {publishError && <div className="clay-alert clay-alert--error">{publishError.message}</div>}
+      {publishError && (
+        <div className="clay-alert clay-alert--error" style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+            <AlertCircle size={15} color="var(--gbc-danger)" />
+            <span>{publishError.message}</span>
+          </div>
+          {publishError.violations && publishError.violations.length > 0 && (
+            <ul style={{ margin: 0, paddingLeft: "18px", fontSize: "12px" }}>
+              {publishError.violations.map((reason, idx) => (
+                <li key={idx}>{reason}</li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
 
       {activeTab === "play" ? (
-        <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: "10px", minHeight: 0 }}>
-          {reviseSuccess && (
-            <div className="clay-alert clay-alert--success" style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-              <CheckCircle2 size={15} color="var(--gbc-mint)" />
-              <span>{reviseSuccess}</span>
-            </div>
-          )}
-
-          <PlatformerStage game={game.definition} bootKey={`${game.id}-v${game.version}`} />
+        <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: "8px", minHeight: 0 }}>
+          <PlatformerStage compact game={game.definition} bootKey={`${game.id}-v${game.version}`} />
         </div>
       ) : (
-        <div className="gbc-creator" style={{ paddingTop: "2px" }}>
+        <div className="gbc-creator gbc-creator--editor">
           {/* Compact Cartridge Preview Banner */}
-          <div className="gbc-wide-card">
-            <div className="gbc-wide-thumb" style={{ width: "74px" }}>
+          <div className="gbc-wide-card" style={{ padding: "8px" }}>
+            <div className="gbc-wide-thumb" style={{ width: "68px" }}>
               <CartridgeCover
+                mode={game.mode}
                 subgenre={game.definition.subgenre}
                 heroSprite={game.definition.hero.sprite}
                 palette={game.definition.palette}
@@ -345,46 +428,65 @@ export function EditorScreen() {
               <div style={{ fontWeight: 900, fontSize: "14px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                 {game.title}
               </div>
-              <div style={{ fontSize: "11.5px", fontWeight: 700, color: "var(--gbc-muted)", marginTop: "3px" }}>
+              <div style={{ fontSize: "11.5px", fontWeight: 700, color: "var(--gbc-muted)", marginTop: "2px" }}>
                 {revising ? "Обновляю игру..." : "Скажи или выбери изменение"}
               </div>
             </div>
           </div>
 
-          {/* Big Round Tactile Voice-Edit Microphone */}
-          <div className="gbc-mic-deck">
+          {/* Tactile Voice-Edit Microphone */}
+          <div className="gbc-mic-deck" style={{ gap: "10px" }}>
             <div className="gbc-mic-ridge-row">
               {ridges}
               <div className="gbc-mic-wrap">
-                {isListening && <span className="gbc-mic-ring" />}
+                {isListening && (
+                  <>
+                    <span className="gbc-mic-ring" />
+                    <span className="gbc-mic-ring gbc-mic-ring--outer" />
+                  </>
+                )}
                 <button
                   type="button"
-                  disabled={revising || isVoiceBusy}
+                  disabled={revising || voice.status === "processing"}
                   onClick={() => {
                     if (isListening) {
-                      autoApplyVoiceRef.current = true;
                       voice.stopRecording();
                     } else {
                       setReviseError(null);
+                      setVoiceReady(false);
                       void voice.startRecording();
                     }
                   }}
                   aria-label={isListening ? "Остановить запись правки" : "Надиктовать правку"}
-                  className={`big-mic-btn ${isListening ? "is-active" : ""}`}
-                  style={{ width: "112px", height: "112px" }}
+                  className={`big-mic-btn ${isListening ? "is-listening is-active" : ""}`}
                 >
                   {isListening ? (
-                    <Square size={34} fill="currentColor" />
+                    <Square size={50} fill="currentColor" />
                   ) : (
-                    <Mic size={42} strokeWidth={2.2} />
+                    <Mic size={62} strokeWidth={2.2} />
                   )}
                 </button>
               </div>
               {ridges}
             </div>
 
-            <div className="gbc-wave-row">
-              {(isListening || revising || isVoiceBusy) &&
+            <div className="gbc-wave-row" style={{ height: "16px" }}>
+              {isListening &&
+                barMultipliers.map((mult, idx) => {
+                  const dynamicScale = Math.max(
+                    0.28,
+                    Math.min(1.15, (0.35 + voice.audioLevel * 0.85) * mult)
+                  );
+                  return (
+                    <span
+                      key={idx}
+                      className="gbc-wave-bar is-reactive"
+                      style={{ transform: `scaleY(${dynamicScale.toFixed(2)})` }}
+                    />
+                  );
+                })}
+              {!isListening &&
+                (revising || isVoiceBusy) &&
                 [0, 120, 240, 120, 0].map((delay, idx) => (
                   <span
                     key={idx}
@@ -395,9 +497,9 @@ export function EditorScreen() {
             </div>
           </div>
 
-          {/* 4 Quick 1-Tap Improvement Chips */}
+          {/* Mode-Adaptive Quick 1-Tap Improvement Chips */}
           <div style={{ display: "flex", gap: "8px", overflowX: "auto", paddingBottom: "2px", scrollbarWidth: "none" }}>
-            {QUICK_EDITS.map((item) => (
+            {quickEdits.map((item) => (
               <button
                 key={item.label}
                 type="button"
@@ -411,44 +513,30 @@ export function EditorScreen() {
             ))}
           </div>
 
-          {voice.error && <div className="clay-alert clay-alert--error">{voice.error}</div>}
+          <span className="gbc-sr-only" role="alert">
+            {editErrorMessage}
+          </span>
 
-          {reviseError && (
-            <div className="clay-alert clay-alert--error" style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
-              <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                <AlertCircle size={15} color="var(--gbc-danger)" />
-                <span>{reviseError.message}</span>
-              </div>
-              {reviseError.retryable && (
-                <div>
-                  <TactileButton
-                    variant="coral"
-                    size="sm"
-                    loading={revising}
-                    onClick={() => void applyRevision(instruction)}
-                  >
-                    <RefreshCw size={13} />
-                    <span>Повторить</span>
-                  </TactileButton>
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* Clean Text Revision Input + Uniform Gold Send */}
+          {/* Clean Text Revision Input + Highlighted Gold Send */}
           <form onSubmit={handleReviseSubmit} style={{ display: "flex", alignItems: "center", gap: "8px" }}>
             <input
               type="text"
-              className="clay-input"
+              className={`clay-input ${hasEditError ? "is-error" : ""} ${editErrorFlash ? "is-shaking" : ""}`}
               maxLength={280}
               disabled={revising}
               placeholder="Напиши, что поменять..."
               value={instruction}
               onChange={(e) => {
-                setInstruction(e.target.value);
+                const nextVal = e.target.value;
+                setInstruction(nextVal);
+                if (nextVal.trim().length < 2) {
+                  setVoiceReady(false);
+                }
                 if (reviseError) setReviseError(null);
+                if (voice.error) voice.clearError();
               }}
               aria-label="Что поменять в игре"
+              aria-invalid={hasEditError}
               style={{ flex: 1, minHeight: "46px" }}
             />
 
@@ -456,7 +544,7 @@ export function EditorScreen() {
               type="submit"
               disabled={revising}
               aria-label="Применить правку"
-              className="clay-btn clay-btn--butter"
+              className={`clay-btn clay-btn--butter gbc-send-btn ${voiceReady && !revising ? "is-ready" : ""}`}
               style={{ width: "46px", height: "46px", padding: 0, flexShrink: 0 }}
             >
               {revising ? <RefreshCw size={18} /> : <ArrowRight size={20} strokeWidth={2.6} />}
@@ -464,6 +552,8 @@ export function EditorScreen() {
           </form>
         </div>
       )}
+
+      {wipePhase && <PixelWipe phase={wipePhase} heroId={heroId} />}
 
       <ConfirmDeleteModal
         open={deleteOpen}

@@ -6,7 +6,15 @@ import {
   GameModeSchema,
   PlatformerSubgenreSchema,
 } from "./game.js";
-import { HexColorSchema, HeroSpriteSchema, WorldPaletteSchema } from "./sprites.js";
+import {
+  BiomeTypeSchema,
+  EnemySpriteSchema,
+  GoalSpriteSchema,
+  HexColorSchema,
+  HeroSpriteSchema,
+  ItemSpriteSchema,
+  WorldPaletteSchema,
+} from "./sprites.js";
 import { ThemeConfigSchema } from "./theme.js";
 
 // --- Ошибки и модерация ---
@@ -31,6 +39,12 @@ export const ApiErrorResponseSchema = z.object({
 export type ApiErrorResponse = z.infer<typeof ApiErrorResponseSchema>;
 
 // --- Auth (ФТ-1) ---
+export const PinCodeSchema = z
+  .string()
+  .trim()
+  .regex(/^\d{4}$/, "PIN должен состоять из 4 цифр");
+export type PinCode = z.infer<typeof PinCodeSchema>;
+
 export const UserProfileSchema = z.object({
   id: z.string(),
   nickname: z.string(),
@@ -40,8 +54,35 @@ export type UserProfile = z.infer<typeof UserProfileSchema>;
 
 export const RegisterNicknameRequestSchema = z.object({
   nickname: z.string().trim().min(3).max(20),
+  pin: PinCodeSchema.optional(),
 });
 export type RegisterNicknameRequest = z.infer<typeof RegisterNicknameRequestSchema>;
+
+export const LoginPinRequestSchema = z.object({
+  nickname: z.string().trim().min(3).max(20),
+  pin: PinCodeSchema,
+});
+export type LoginPinRequest = z.infer<typeof LoginPinRequestSchema>;
+
+export const CheckNicknameResponseSchema = z.object({
+  valid: z.boolean(),
+  exists: z.boolean(),
+  hasPin: z.boolean(),
+  nickname: z.string(),
+  message: z.string().optional(),
+  violations: z.array(ModerationViolationSchema).optional(),
+});
+export type CheckNicknameResponse = z.infer<typeof CheckNicknameResponseSchema>;
+
+export const UserPinResponseSchema = z.object({
+  pin: PinCodeSchema,
+});
+export type UserPinResponse = z.infer<typeof UserPinResponseSchema>;
+
+export const UpdatePinRequestSchema = z.object({
+  pin: PinCodeSchema,
+});
+export type UpdatePinRequest = z.infer<typeof UpdatePinRequestSchema>;
 
 export const AuthSessionResponseSchema = z.object({
   token: z.string(),
@@ -82,6 +123,19 @@ export const VoiceParseIdeaResponseSchema = z.object({
   rawIdea: z.string(),
 });
 export type VoiceParseIdeaResponse = z.infer<typeof VoiceParseIdeaResponseSchema>;
+
+export const VoiceRefineTextRequestSchema = z.object({
+  transcript: z.string().trim().min(1).max(400),
+  alternatives: z.array(z.string().trim().min(1).max(400)).max(6).optional(),
+  context: z.enum(["create", "edit"]).default("create"),
+});
+export type VoiceRefineTextRequest = z.infer<typeof VoiceRefineTextRequestSchema>;
+
+export const VoiceRefineTextResponseSchema = z.object({
+  refinedText: z.string(),
+  changed: z.boolean(),
+});
+export type VoiceRefineTextResponse = z.infer<typeof VoiceRefineTextResponseSchema>;
 
 // --- Games: генерация, ИИ-правка, публикация (ФТ-2, ФТ-3, ФТ-6) ---
 export const GenerateGameRequestSchema = z
@@ -154,6 +208,19 @@ export const CatalogQuerySchema = z.object({
 });
 export type CatalogQuery = z.infer<typeof CatalogQuerySchema>;
 
+/** Lightweight snapshot of the first level, enough to draw an animated catalog cover. */
+export const CatalogCoverSchema = z.object({
+  biome: BiomeTypeSchema.default("forest"),
+  heroColor: HexColorSchema,
+  palette: WorldPaletteSchema,
+  enemySprite: EnemySpriteSchema.nullable(),
+  enemyFlies: z.boolean().default(false),
+  itemSprite: ItemSpriteSchema,
+  goalSprite: GoalSpriteSchema,
+  levelsCount: z.number().int().min(1),
+});
+export type CatalogCover = z.infer<typeof CatalogCoverSchema>;
+
 export const CatalogItemSchema = z.object({
   id: z.string(),
   authorNickname: z.string(),
@@ -172,6 +239,7 @@ export const CatalogItemSchema = z.object({
   likesCount: z.number().int().min(0),
   likedByMe: z.boolean().default(false),
   publishedAt: z.string(),
+  cover: CatalogCoverSchema.optional(),
 });
 export type CatalogItem = z.infer<typeof CatalogItemSchema>;
 

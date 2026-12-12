@@ -1,9 +1,13 @@
 import crypto from "node:crypto";
 import {
+  LoginPinRequestSchema,
+  PinCodeSchema,
   RedeemTransferRequestSchema,
   RegisterNicknameRequestSchema,
   type AuthSessionResponse,
+  type CheckNicknameResponse,
   type TransferCodeResponse,
+  type UserPinResponse,
   type UserProfile,
 } from "@kids-game/shared";
 import type { SqliteDatabase } from "../db/client.js";
@@ -50,6 +54,7 @@ interface UserRow {
   id: string;
   nickname: string;
   created_at: string;
+  pin_code: string | null;
 }
 
 interface TransferCodeRow {
@@ -67,7 +72,11 @@ export interface AuthServiceOptions {
 }
 
 export interface AuthService {
-  registerNickname(rawNickname: string): AuthSessionResponse;
+  registerNickname(rawNickname: string, rawPin?: string): AuthSessionResponse;
+  checkNickname(rawNickname: string): CheckNicknameResponse;
+  loginWithPin(rawNickname: string, rawPin: string): AuthSessionResponse;
+  getOrCreateUserPin(userId: string): UserPinResponse;
+  updateUserPin(userId: string, rawPin: string): UserPinResponse;
   suggestNickname(): string;
   suggestAvailableNicknames(count?: number): string[];
   authenticateToken(rawToken: string): UserProfile | null;
@@ -77,6 +86,19 @@ export interface AuthService {
 
 export function sha256Hex(value: string): string {
   return crypto.createHash("sha256").update(value, "utf8").digest("hex");
+}
+
+function generatePinCode(): string {
+  return String(crypto.randomInt(1000, 10000));
+}
+
+function safeComparePin(a: string, b: string): boolean {
+  const bufA = Buffer.from(a, "utf8");
+  const bufB = Buffer.from(b, "utf8");
+  if (bufA.length !== bufB.length) {
+    return false;
+  }
+  return crypto.timingSafeEqual(bufA, bufB);
 }
 
 function generateSessionToken(): string {
@@ -132,13 +154,16 @@ export function createAuthService(
   );
 
   const findUserByNicknameStmt = db.prepare<[string], UserRow>(
-    "SELECT id, nickname, created_at FROM users WHERE u_lower(nickname) = ?"
+    "SELECT id, nickname, created_at, pin_code FROM users WHERE u_lower(nickname) = ?"
   );
   const findUserByIdStmt = db.prepare<[string], UserRow>(
-    "SELECT id, nickname, created_at FROM users WHERE id = ?"
+    "SELECT id, nickname, created_at, pin_code FROM users WHERE id = ?"
   );
-  const insertUserStmt = db.prepare<[string, string, string]>(
-    "INSERT INTO users (id, nickname, created_at) VALUES (?, ?, ?)"
+  const insertUserStmt = db.prepare<[string, string, string, string]>(
+    "INSERT INTO users (id, nickname, created_at, pin_code) VALUES (?, ?, ?, ?)"
+  );
+  const updateUserPinStmt = db.prepare<[string, string]>(
+    "UPDATE users SET pin_code = ? WHERE id = ?"
   );
   const insertSessionStmt = db.prepare<[string, string, string, string, string]>(
     "INSERT INTO sessions (id, user_id, token_hash, created_at, last_used_at) VALUES (?, ?, ?, ?, ?)"
@@ -226,9 +251,25 @@ export function createAuthService(
     return suggestAvailableNicknames(1)[0];
   }
 
-  function registerNickname(rawNickname: string): AuthSessionResponse {
+  function registerNickname(rawNickname: string, rawPin?: string): AuthSessionResponse {
+    let resolvedPin: string;
+    if (rawPin !== undefined) {
+      const parsedPin = PinCodeSchema.safeParse(rawPin);
+      if (!parsedPin.success) {
+        throw new AppError({
+          statusCode: 400,
+          code: "INVALID_PIN",
+          message: "PIN должен состоять из 4 цифр.",
+        });
+      }
+      resolvedPin = parsedPin.data;
+    } else {
+      resolvedPin = generatePinCode();
+    }
+
     const parsed = RegisterNicknameRequestSchema.safeParse({
       nickname: rawNickname,
+      pin: resolvedPin,
     });
     if (!parsed.success) {
       throw new AppError({
@@ -272,6 +313,7 @@ export function createAuthService(
       id: crypto.randomUUID(),
       nickname,
       created_at: timestampIso,
+      pin_code: resolvedPin,
     };
 
     try {
@@ -286,7 +328,7 @@ export function createAuthService(
             suggestedNicknames: suggestAvailableNicknames(3),
           });
         }
-        insertUserStmt.run(user.id, user.nickname, user.created_at);
+        insertUserStmt.run(user.id, user.nickname, user.created_at, resolvedPin);
         return createSessionForUser(user, timestampIso);
       });
       return registerTx();
@@ -306,6 +348,135 @@ export function createAuthService(
       }
       throw err;
     }
+  }
+
+  function checkNickname(rawNickname: string): CheckNicknameResponse {
+    const trimmed = rawNickname.trim();
+    if (trimmed.length < 3 || trimmed.length > 20) {
+      return {
+        valid: false,
+        exists: false,
+        hasPin: false,
+        nickname: trimmed,
+        message: "Никнейм должен содержать от 3 до 20 символов.",
+      };
+    }
+
+    if (EMOJI_REGEX.test(trimmed)) {
+      return {
+        valid: false,
+        exists: false,
+        hasPin: false,
+        nickname: trimmed,
+        message: "Используй только буквы и цифры без эмодзи.",
+        violations: [
+          {
+            type: "profanity",
+            field: "nickname",
+            reason: "Эмодзи в никнейме запрещены",
+          },
+        ],
+      };
+    }
+
+    const moderation = moderationService.moderateText(trimmed, "nickname");
+    if (!moderation.ok) {
+      return {
+        valid: false,
+        exists: false,
+        hasPin: false,
+        nickname: trimmed,
+        message: "Выбери другой игровой ник без личных данных и плохих слов.",
+        violations: moderation.violations,
+      };
+    }
+
+    const existing = findUserByNicknameStmt.get(trimmed.toLowerCase());
+    return {
+      valid: true,
+      exists: Boolean(existing),
+      hasPin: Boolean(existing?.pin_code),
+      nickname: existing ? existing.nickname : trimmed,
+    };
+  }
+
+  function loginWithPin(rawNickname: string, rawPin: string): AuthSessionResponse {
+    const parsed = LoginPinRequestSchema.safeParse({
+      nickname: rawNickname,
+      pin: rawPin,
+    });
+    if (!parsed.success) {
+      throw new AppError({
+        statusCode: 400,
+        code: "INVALID_PIN",
+        message: "Введи корректный ник и 4-значный PIN.",
+      });
+    }
+
+    const existing = findUserByNicknameStmt.get(
+      parsed.data.nickname.toLowerCase()
+    );
+    if (!existing) {
+      throw new AppError({
+        statusCode: 404,
+        code: "USER_NOT_FOUND",
+        message: "Игрок с таким ником не найден.",
+      });
+    }
+    if (!existing.pin_code) {
+      throw new AppError({
+        statusCode: 400,
+        code: "PIN_NOT_SET",
+        message: "Для этого профиля ещё не задан PIN.",
+      });
+    }
+    if (!safeComparePin(existing.pin_code, parsed.data.pin)) {
+      throw new AppError({
+        statusCode: 401,
+        code: "INVALID_PIN",
+        message: "Неверный PIN-код. Попробуй ещё раз.",
+      });
+    }
+
+    return createSessionForUser(existing, now().toISOString());
+  }
+
+  function getOrCreateUserPin(userId: string): UserPinResponse {
+    const user = findUserByIdStmt.get(userId);
+    if (!user) {
+      throw new AppError({
+        statusCode: 404,
+        code: "USER_NOT_FOUND",
+        message: "Профиль игрока не найден.",
+      });
+    }
+    if (user.pin_code && PinCodeSchema.safeParse(user.pin_code).success) {
+      return { pin: user.pin_code };
+    }
+    const generated = generatePinCode();
+    updateUserPinStmt.run(generated, user.id);
+    return { pin: generated };
+  }
+
+  function updateUserPin(userId: string, rawPin: string): UserPinResponse {
+    const user = findUserByIdStmt.get(userId);
+    if (!user) {
+      throw new AppError({
+        statusCode: 404,
+        code: "USER_NOT_FOUND",
+        message: "Профиль игрока не найден.",
+      });
+    }
+    const parsed = PinCodeSchema.safeParse(rawPin);
+    if (!parsed.success) {
+      throw new AppError({
+        statusCode: 400,
+        code: "INVALID_PIN",
+        message: "PIN должен состоять из 4 цифр.",
+      });
+    }
+    updateUserPinStmt.run(parsed.data, user.id);
+    return { pin: parsed.data };
   }
 
   function authenticateToken(rawToken: string): UserProfile | null {
@@ -445,6 +616,10 @@ export function createAuthService(
 
   return {
     registerNickname,
+    checkNickname,
+    loginWithPin,
+    getOrCreateUserPin,
+    updateUserPin,
     suggestNickname,
     suggestAvailableNicknames,
     authenticateToken,

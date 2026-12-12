@@ -1,13 +1,31 @@
 import { useCallback, useEffect, useState } from "react";
-import type { CatalogItem, CatalogSort, GameRecord } from "@kids-game/shared";
-import { Check, Clock, Globe, Pencil, RefreshCw, Share2, Star, Trash2 } from "lucide-react";
+import type {
+  CatalogItem,
+  CatalogSort,
+  GameRecord,
+  ThemeConfig,
+} from "@kids-game/shared";
+import {
+  Check,
+  Clock,
+  Flame,
+  Globe,
+  MoreHorizontal,
+  Pencil,
+  Play,
+  RefreshCw,
+  Search,
+  Share2,
+  Star,
+  Trash2,
+  X,
+} from "lucide-react";
 import { Link, useSearchParams } from "react-router-dom";
 import { ApiClientError, apiClient } from "../../api/client.ts";
-import { CartridgeCover } from "../../components/CartridgeCover.tsx";
 import { ConfirmDeleteModal } from "../../components/ConfirmDeleteModal.tsx";
-import { TactileButton } from "../../components/TactileButton.tsx";
+import { LiveCover, definitionToCatalogCover } from "../../components/LiveCover.tsx";
 import { useAuth } from "../auth/AuthContext.tsx";
-import { GameCard } from "./GameCard.tsx";
+import { FeedShowcase } from "./FeedShowcase.tsx";
 import { shareGameLink } from "./shareLink.ts";
 
 type CatalogTab = "feed" | "mine";
@@ -27,6 +45,11 @@ export function CatalogScreen() {
   const [sort, setSort] = useState<CatalogSort>(() =>
     isCatalogSort(initialSort) ? initialSort : "newest"
   );
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [debouncedQuery, setDebouncedQuery] = useState("");
+  const [selectedTheme, setSelectedTheme] = useState<string>("");
+  const [themes, setThemes] = useState<ThemeConfig[]>([]);
 
   const [items, setItems] = useState<CatalogItem[]>([]);
   const [myGames, setMyGames] = useState<GameRecord[]>([]);
@@ -34,10 +57,33 @@ export function CatalogScreen() {
   const [error, setError] = useState<string | null>(null);
   const [publishingId, setPublishingId] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [slideOpenId, setSlideOpenId] = useState<string | null>(null);
 
   const [deleteTarget, setDeleteTarget] = useState<GameRecord | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    void apiClient
+      .getThemes()
+      .then((res) => {
+        if (active) setThemes(res.themes);
+      })
+      .catch(() => {
+        // Non-blocking fallback
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedQuery(searchQuery.trim());
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [searchQuery]);
 
   useEffect(() => {
     const next = new URLSearchParams();
@@ -51,7 +97,12 @@ export function CatalogScreen() {
     setError(null);
     try {
       if (tab === "feed") {
-        const res = await apiClient.getCatalog({ sort, limit: 36 });
+        const res = await apiClient.getCatalog({
+          sort,
+          theme: selectedTheme || undefined,
+          q: debouncedQuery || undefined,
+          limit: 36,
+        });
         setItems(res.items);
       } else if (user) {
         const res = await apiClient.getMyGames();
@@ -68,7 +119,7 @@ export function CatalogScreen() {
     } finally {
       setLoading(false);
     }
-  }, [tab, sort, user]);
+  }, [debouncedQuery, selectedTheme, sort, tab, user]);
 
   useEffect(() => {
     void loadData();
@@ -150,15 +201,53 @@ export function CatalogScreen() {
 
         <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
           {tab === "feed" && (
-            <button
-              type="button"
-              className="clay-chip"
-              onClick={() => setSort((prev) => (prev === "newest" ? "top_rated" : "newest"))}
-              title={sort === "newest" ? "Сначала новые" : "Лучшие по лайкам"}
-            >
-              {sort === "newest" ? <Clock size={13} /> : <Star size={13} />}
-              <span>{sort === "newest" ? "Новые" : "Топ"}</span>
-            </button>
+            <>
+              <button
+                type="button"
+                className={`clay-icon-btn ${searchOpen || debouncedQuery || selectedTheme ? "is-active-filter" : ""}`}
+                aria-label="Поиск и темы"
+                title="Поиск и темы"
+                onClick={() => setSearchOpen((prev) => !prev)}
+              >
+                <Search size={14} />
+              </button>
+
+              <button
+                type="button"
+                className="clay-chip"
+                onClick={() =>
+                  setSort((prev) =>
+                    prev === "newest"
+                      ? "popular"
+                      : prev === "popular"
+                        ? "top_rated"
+                        : "newest"
+                  )
+                }
+                title={
+                  sort === "newest"
+                    ? "Сначала новые"
+                    : sort === "popular"
+                      ? "По запускам"
+                      : "Лучшие по лайкам"
+                }
+              >
+                {sort === "newest" ? (
+                  <Clock size={13} />
+                ) : sort === "popular" ? (
+                  <Flame size={13} />
+                ) : (
+                  <Star size={13} />
+                )}
+                <span>
+                  {sort === "newest"
+                    ? "Новые"
+                    : sort === "popular"
+                      ? "Популярные"
+                      : "Топ"}
+                </span>
+              </button>
+            </>
           )}
 
           <button
@@ -172,6 +261,65 @@ export function CatalogScreen() {
         </div>
       </div>
 
+      {tab === "feed" && searchOpen && (
+        <div className="gbc-filter-drawer">
+          <div style={{ position: "relative", display: "flex", alignItems: "center" }}>
+            <input
+              type="text"
+              className="clay-input"
+              placeholder="Найти игру по названию..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              aria-label="Поиск игр"
+              style={{ minHeight: "38px", padding: "7px 36px 7px 12px", fontSize: "13px" }}
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery("")}
+                aria-label="Очистить поиск"
+                style={{
+                  position: "absolute",
+                  right: "8px",
+                  background: "transparent",
+                  border: "none",
+                  color: "var(--gbc-muted)",
+                  cursor: "pointer",
+                  display: "flex",
+                  padding: "4px",
+                }}
+              >
+                <X size={14} />
+              </button>
+            )}
+          </div>
+
+          {themes.length > 0 && (
+            <div className="gbc-theme-strip">
+              <button
+                type="button"
+                className={`clay-chip gbc-chip-xs ${selectedTheme === "" ? "clay-chip--active" : ""}`}
+                onClick={() => setSelectedTheme("")}
+              >
+                Все
+              </button>
+              {themes.map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  className={`clay-chip gbc-chip-xs ${selectedTheme === t.id ? "clay-chip--active" : ""}`}
+                  onClick={() =>
+                    setSelectedTheme((prev) => (prev === t.id ? "" : t.id))
+                  }
+                >
+                  {t.title}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
       {loading && (
         <div className="clay-card" style={{ textAlign: "center", fontWeight: 700, color: "var(--gbc-muted)" }}>
           Загрузка...
@@ -180,7 +328,7 @@ export function CatalogScreen() {
 
       {error && <div className="clay-alert clay-alert--error">{error}</div>}
 
-      {/* Community Feed (Лента): Wide Horizontal Rows */}
+      {/* Community Feed (Лента): Featured showcase + swipeable strip */}
       {!loading && tab === "feed" && (
         items.length === 0 ? (
           <div className="clay-card" style={{ textAlign: "center", padding: "24px" }}>
@@ -189,15 +337,11 @@ export function CatalogScreen() {
             </Link>
           </div>
         ) : (
-          <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
-            {items.map((item) => (
-              <GameCard key={item.id} item={item} />
-            ))}
-          </div>
+          <FeedShowcase items={items} />
         )
       )}
 
-      {/* My Games (Мои): Wide Horizontal Rows with Play on Cover + Edit / Publish-Share / Delete */}
+      {/* My Games (Мои): Variant 5 Slide-menu rows with LiveCover + inline tools */}
       {!loading && tab === "mine" && (
         !user ? (
           <div className="clay-card" style={{ textAlign: "center", padding: "22px", display: "flex", flexDirection: "column", gap: "10px", alignItems: "center" }}>
@@ -215,105 +359,119 @@ export function CatalogScreen() {
           </div>
         ) : (
           <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
-            {myGames.map((g) => (
-              <div
-                key={g.id}
-                className="gbc-wide-card"
-                style={{
-                  borderColor: g.status === "published" ? "var(--gbc-card-border)" : "var(--gbc-accent)",
-                }}
-              >
-                <Link
-                  to={`/play/${g.id}`}
-                  style={{ display: "flex", alignItems: "center", gap: "11px", flex: 1, minWidth: 0 }}
+            {myGames.map((g) => {
+              const toolsOpen = slideOpenId === g.id;
+              return (
+                <div
+                  key={g.id}
+                  className="gbc-my-row"
+                  style={{
+                    borderColor: g.status === "published" ? "var(--gbc-card-border)" : "var(--gbc-accent)",
+                  }}
                 >
-                  <div className="gbc-wide-thumb">
-                    <CartridgeCover
-                      subgenre={g.definition.subgenre}
+                  <Link
+                    to={`/play/${g.id}`}
+                    className="gbc-my-thumb"
+                    aria-label={`Играть: ${g.title}`}
+                  >
+                    <LiveCover
+                      cover={definitionToCatalogCover(g.definition)}
                       heroSprite={g.definition.hero.sprite}
-                      palette={g.definition.palette}
-                      accentColor={g.definition.accentColor}
+                      width={68}
+                      height={52}
                       title={g.title}
                     />
-                  </div>
-
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div
-                      style={{
-                        fontWeight: 900,
-                        fontSize: "14px",
-                        lineHeight: 1.2,
-                        overflow: "hidden",
-                        textOverflow: "ellipsis",
-                        whiteSpace: "nowrap",
-                      }}
-                    >
-                      {g.title}
-                    </div>
-                    <div
-                      style={{
-                        marginTop: "4px",
-                        fontSize: "11px",
-                        fontWeight: 800,
-                        color: g.status === "published" ? "var(--gbc-mint)" : "var(--gbc-accent)",
-                      }}
-                    >
-                      {g.status === "published" ? "В ленте" : "Черновик"}
-                    </div>
-                  </div>
-                </Link>
-
-                <div style={{ display: "flex", alignItems: "center", gap: "6px", flexShrink: 0 }}>
-                  <Link
-                    to={`/editor/${g.id}`}
-                    state={{ game: g, tab: "edit" }}
-                    className="clay-icon-btn"
-                    aria-label={`Править ${g.title}`}
-                    title="Править"
-                  >
-                    <Pencil size={15} />
+                    <span
+                      className={`gbc-status-dot ${g.status === "published" ? "is-published" : "is-draft"}`}
+                      title={g.status === "published" ? "В ленте" : "Черновик"}
+                    />
                   </Link>
 
-                  {g.status !== "published" ? (
-                    <TactileButton
-                      variant="butter"
-                      size="sm"
-                      loading={publishingId === g.id}
-                      onClick={() => void handlePublish(g.id)}
-                      aria-label={`Выложить ${g.title}`}
-                      title="Выложить в ленту"
-                      style={{ width: "38px", padding: 0 }}
-                    >
-                      <Globe size={15} />
-                    </TactileButton>
-                  ) : (
-                    <TactileButton
-                      variant="neutral"
-                      size="sm"
-                      onClick={() => void handleShare(g)}
-                      aria-label={`Поделиться ${g.title}`}
-                      title="Скопировать ссылку"
-                      style={{ width: "38px", padding: 0 }}
-                    >
-                      {copiedId === g.id ? <Check size={15} /> : <Share2 size={15} />}
-                    </TactileButton>
-                  )}
+                  {toolsOpen ? (
+                    <div className="gbc-my-actions">
+                      <Link
+                        to={`/editor/${g.id}`}
+                        state={{ game: g, tab: "edit" }}
+                        className="gbc-my-tool"
+                        aria-label={`Править ${g.title}`}
+                        title="Править"
+                      >
+                        <Pencil size={16} />
+                      </Link>
 
-                  <button
-                    type="button"
-                    className="clay-icon-btn"
-                    aria-label={`Удалить ${g.title}`}
-                    title="Удалить"
-                    onClick={() => {
-                      setDeleteError(null);
-                      setDeleteTarget(g);
-                    }}
-                  >
-                    <Trash2 size={15} />
-                  </button>
+                      {g.status !== "published" ? (
+                        <button
+                          type="button"
+                          className="gbc-my-tool is-accent"
+                          disabled={publishingId === g.id}
+                          onClick={() => void handlePublish(g.id)}
+                          aria-label={`Выложить ${g.title}`}
+                          title="Выложить в ленту"
+                        >
+                          <Globe size={16} />
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          className="gbc-my-tool"
+                          onClick={() => void handleShare(g)}
+                          aria-label={`Поделиться ${g.title}`}
+                          title="Скопировать ссылку"
+                        >
+                          {copiedId === g.id ? <Check size={16} /> : <Share2 size={16} />}
+                        </button>
+                      )}
+
+                      <button
+                        type="button"
+                        className="gbc-my-tool is-trash"
+                        aria-label={`Удалить ${g.title}`}
+                        title="Удалить"
+                        onClick={() => {
+                          setDeleteError(null);
+                          setDeleteTarget(g);
+                        }}
+                      >
+                        <Trash2 size={16} />
+                      </button>
+
+                      <button
+                        type="button"
+                        className="gbc-my-close"
+                        aria-label="Скрыть кнопки"
+                        onClick={() => setSlideOpenId(null)}
+                      >
+                        <X size={16} />
+                      </button>
+                    </div>
+                  ) : (
+                    <>
+                      <Link to={`/play/${g.id}`} className="gbc-my-title-link">
+                        <div className="gbc-my-title">{g.title}</div>
+                      </Link>
+
+                      <div className="gbc-my-right">
+                        <button
+                          type="button"
+                          className="gbc-my-more"
+                          aria-label={`Действия для ${g.title}`}
+                          onClick={() => setSlideOpenId(g.id)}
+                        >
+                          <MoreHorizontal size={16} />
+                        </button>
+                        <Link
+                          to={`/play/${g.id}`}
+                          className="gbc-my-play"
+                          aria-label={`Играть: ${g.title}`}
+                        >
+                          <Play size={16} fill="currentColor" />
+                        </Link>
+                      </div>
+                    </>
+                  )}
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )
       )}

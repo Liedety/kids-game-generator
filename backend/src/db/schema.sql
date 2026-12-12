@@ -1,7 +1,8 @@
 CREATE TABLE IF NOT EXISTS users (
   id TEXT PRIMARY KEY,
   nickname TEXT NOT NULL UNIQUE COLLATE NOCASE,
-  created_at TEXT NOT NULL
+  created_at TEXT NOT NULL,
+  pin_code TEXT
 );
 
 CREATE TABLE IF NOT EXISTS sessions (

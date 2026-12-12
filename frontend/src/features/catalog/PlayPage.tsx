@@ -1,6 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { GameRecord } from "@kids-game/shared";
-import { ArrowLeft, Check, Globe, Heart, Play, Share2, Sliders } from "lucide-react";
+import {
+  AlertCircle,
+  ArrowLeft,
+  Check,
+  Copy,
+  Globe,
+  Heart,
+  Play,
+  Share2,
+  Sliders,
+} from "lucide-react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { ApiClientError, apiClient } from "../../api/client.ts";
 import { TactileButton } from "../../components/TactileButton.tsx";
@@ -16,8 +26,10 @@ export function PlayPage() {
   const [game, setGame] = useState<GameRecord | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [liking, setLiking] = useState(false);
   const [publishing, setPublishing] = useState(false);
+  const [remixing, setRemixing] = useState(false);
   const [shareFeedback, setShareFeedback] = useState<string | null>(null);
   const playRecordedRef = useRef<string | null>(null);
 
@@ -25,6 +37,7 @@ export function PlayPage() {
     if (!id) return;
     setLoading(true);
     setError(null);
+    setActionError(null);
     try {
       const res = await apiClient.getGame(id);
       setGame(res.game);
@@ -64,6 +77,7 @@ export function PlayPage() {
       return;
     }
     setLiking(true);
+    setActionError(null);
     try {
       const res = await apiClient.toggleLike(game.id);
       setGame((prev) =>
@@ -71,8 +85,12 @@ export function PlayPage() {
           ? { ...prev, likesCount: res.likesCount, likedByMe: res.likedByMe }
           : prev
       );
-    } catch {
-      // Ignore transient like error
+    } catch (err) {
+      setActionError(
+        err instanceof ApiClientError
+          ? err.message
+          : "Не удалось поставить лайк. Проверь связь и попробуй ещё раз."
+      );
     } finally {
       setLiking(false);
     }
@@ -81,13 +99,42 @@ export function PlayPage() {
   const handlePublish = async () => {
     if (!game) return;
     setPublishing(true);
+    setActionError(null);
     try {
       const res = await apiClient.publishGame(game.id);
       setGame(res.game);
-    } catch {
-      // Ignore transient error here; Editor shows full validation feedback
+    } catch (err) {
+      setActionError(
+        err instanceof ApiClientError
+          ? err.message
+          : "Не удалось выложить игру в ленту."
+      );
     } finally {
       setPublishing(false);
+    }
+  };
+
+  const handleRemix = async () => {
+    if (!game) return;
+    if (!user) {
+      navigate("/auth", { state: { from: `/play/${game.id}` } });
+      return;
+    }
+    setRemixing(true);
+    setActionError(null);
+    try {
+      const res = await apiClient.remixGame(game.id);
+      navigate(`/editor/${res.game.id}`, {
+        state: { game: res.game, tab: "edit" },
+      });
+    } catch (err) {
+      setActionError(
+        err instanceof ApiClientError
+          ? err.message
+          : "Не удалось скопировать игру для ремикса."
+      );
+    } finally {
+      setRemixing(false);
     }
   };
 
@@ -135,7 +182,7 @@ export function PlayPage() {
 
   return (
     <div className="gbc-play-page">
-      {/* Clean Top Bar: Back · Title + Author · Like / Share / Edit / Publish */}
+      {/* Compact Single-Row Top Bar */}
       <div
         style={{
           display: "flex",
@@ -151,12 +198,14 @@ export function PlayPage() {
           </Link>
 
           <div style={{ minWidth: 0 }}>
-            <div style={{ fontSize: "15.5px", fontWeight: 900, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+            <div style={{ fontSize: "15px", fontWeight: 900, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
               {game.title}
             </div>
             <div style={{ fontSize: "11px", color: "var(--gbc-muted)", fontWeight: 700, display: "flex", alignItems: "center", gap: "6px" }}>
-              <span>@{game.authorNickname}</span>
-              <span className="gbc-mono" style={{ display: "inline-flex", alignItems: "center", gap: "3px" }}>
+              <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                @{game.authorNickname}
+              </span>
+              <span className="gbc-mono" style={{ display: "inline-flex", alignItems: "center", gap: "3px", flexShrink: 0 }}>
                 <Play size={10} />
                 {game.playsCount}
               </span>
@@ -164,7 +213,7 @@ export function PlayPage() {
           </div>
         </div>
 
-        <div style={{ display: "flex", alignItems: "center", gap: "8px", flexShrink: 0 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: "6px", flexShrink: 0 }}>
           {game.status === "published" && (
             <>
               <TactileButton
@@ -172,16 +221,32 @@ export function PlayPage() {
                 size="sm"
                 loading={liking}
                 onClick={() => void handleToggleLike()}
+                style={{ padding: "0 10px" }}
               >
                 <Heart size={14} fill={game.likedByMe ? "#FFFFFF" : "none"} />
                 <span className="gbc-mono">{game.likesCount}</span>
               </TactileButton>
+
+              {!isAuthor && (
+                <TactileButton
+                  variant="neutral"
+                  size="sm"
+                  loading={remixing}
+                  onClick={() => void handleRemix()}
+                  aria-label="Ремикс"
+                  title="Сделать по-своему"
+                  style={{ width: "38px", padding: 0 }}
+                >
+                  <Copy size={14} />
+                </TactileButton>
+              )}
 
               <TactileButton
                 variant="neutral"
                 size="sm"
                 onClick={() => void handleShare()}
                 aria-label="Поделиться"
+                title="Поделиться"
                 style={{ width: "38px", padding: 0 }}
               >
                 {shareFeedback ? <Check size={14} /> : <Share2 size={14} />}
@@ -194,10 +259,11 @@ export function PlayPage() {
               <Link
                 to={`/editor/${game.id}`}
                 state={{ game, tab: "edit" }}
-                className="clay-btn clay-btn--neutral clay-btn--sm"
+                className="clay-icon-btn"
+                aria-label="Править"
+                title="Править"
               >
-                <Sliders size={14} />
-                <span>Править</span>
+                <Sliders size={15} />
               </Link>
 
               {game.status !== "published" && (
@@ -206,9 +272,11 @@ export function PlayPage() {
                   size="sm"
                   loading={publishing}
                   onClick={() => void handlePublish()}
+                  aria-label="Выложить"
+                  title="Выложить в ленту"
+                  style={{ width: "38px", padding: 0 }}
                 >
                   <Globe size={14} />
-                  <span>Выложить</span>
                 </TactileButton>
               )}
             </>
@@ -216,7 +284,17 @@ export function PlayPage() {
         </div>
       </div>
 
-      {/* Modular 2D Pixel-Art GBC Console */}
+      {actionError && (
+        <div
+          className="clay-alert clay-alert--error"
+          style={{ display: "flex", alignItems: "center", gap: "8px", padding: "7px 10px", fontSize: "12px" }}
+        >
+          <AlertCircle size={14} color="var(--gbc-danger)" style={{ flexShrink: 0 }} />
+          <span>{actionError}</span>
+        </div>
+      )}
+
+      {/* Modular 2D Pixel-Art Console */}
       <PlatformerStage game={game.definition} bootKey={`${game.id}-v${game.version}`} />
     </div>
   );

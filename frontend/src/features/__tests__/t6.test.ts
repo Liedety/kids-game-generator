@@ -10,6 +10,16 @@ import {
   parseTransferCodeFromSearch,
   setAuthToken,
 } from "../../api/client.ts";
+import {
+  cleanChildRussianSpeech,
+  selectBestTranscript,
+} from "../../hooks/childSpeechFix.ts";
+import {
+  loadSavedAccounts,
+  removeSavedAccountById,
+  updateSavedAccountAvatar,
+  upsertSavedAccount,
+} from "../auth/savedAccounts.ts";
 import { parseTranscriptLocally } from "../../hooks/useVoiceRecorder.ts";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -205,5 +215,100 @@ describe("T6 UI, API Client, Auth/QR & Voice Fallback", () => {
     expect(parsed.themeId).toBe("space");
     expect(parsed.hero).toBe("Робот Бип");
     expect(parsed.goal).toContain("Робот в космосе");
+  });
+
+  it("cleans unclear 6-year-old Russian ASR mishearings and picks best game hypothesis", () => {
+    expect(
+      cleanChildRussianSpeech("эээ лабот в космах сабирает манеты про про батуд")
+    ).toBe("робот в космосе сабирает монеты про батут");
+
+    const best = selectBestTranscript(
+      [
+        "там какой то лабод",
+        "капибала в космас прыгает на батуд",
+      ],
+      SAMPLE_THEMES
+    );
+    expect(best).toBe("капибара в космос прыгает на батут");
+  });
+
+  it("calls PIN auth endpoints (checkNickname, loginWithPin, getMyPin) and manages device savedAccounts", async () => {
+    const storage = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (k: string) => storage.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        storage.set(k, v);
+      },
+      removeItem: (k: string) => {
+        storage.delete(k);
+      },
+    });
+    setAuthToken("tok_abc");
+
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            valid: true,
+            exists: true,
+            hasPin: true,
+            nickname: "ЛунныйТигр74",
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        )
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            token: "tok_new_pin",
+            user: { id: "u-1", nickname: "ЛунныйТигр74", createdAt: "2026-12-12T00:00:00Z" },
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        )
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ pin: "4827" }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        })
+      );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const chk = await apiClient.checkNickname("ЛунныйТигр74");
+    expect(chk.exists).toBe(true);
+    expect(String(fetchMock.mock.calls[0][0])).toContain("/api/auth/check-nickname?nickname=");
+
+    const logged = await apiClient.loginWithPin("ЛунныйТигр74", "4827");
+    expect(logged.token).toBe("tok_new_pin");
+    expect(String(fetchMock.mock.calls[1][0])).toBe("/api/auth/login-pin");
+
+    const myPin = await apiClient.getMyPin();
+    expect(myPin.pin).toBe("4827");
+    expect(String(fetchMock.mock.calls[2][0])).toBe("/api/auth/pin");
+
+    upsertSavedAccount({
+      userId: "u-1",
+      nickname: "ЛунныйТигр74",
+      token: "tok_new_pin",
+      avatarId: "ninja",
+      lastUsedAt: "2026-12-12T10:00:00.000Z",
+    });
+    upsertSavedAccount({
+      userId: "u-2",
+      nickname: "КосмоКот42",
+      token: "tok_cat",
+      avatarId: "cat",
+      lastUsedAt: "2026-12-12T11:00:00.000Z",
+    });
+    updateSavedAccountAvatar("u-1", "unicorn");
+    const loaded = loadSavedAccounts();
+    expect(loaded).toHaveLength(2);
+    expect(loaded[0].userId).toBe("u-2");
+    expect(loaded.find((a) => a.userId === "u-1")?.avatarId).toBe("unicorn");
+
+    const remaining = removeSavedAccountById("u-2");
+    expect(remaining).toHaveLength(1);
+    expect(remaining[0].userId).toBe("u-1");
   });
 });

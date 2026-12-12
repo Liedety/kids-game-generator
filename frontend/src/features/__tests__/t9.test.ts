@@ -153,4 +153,60 @@ describe("T9 Roblox Catalog, /play/:id & Profile/My Games", () => {
     expect(apiErr.violations).toHaveLength(1);
     expect(apiErr.violations?.[0].field).toBe("npc.hintText");
   });
+
+  it("calls remixGame and refineVoiceText endpoints with expected payloads", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            refinedText: "Робот прыгает в космосе",
+            changed: true,
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        )
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            game: {
+              id: "remix-1",
+              authorId: "u-2",
+              authorNickname: "Гость",
+              status: "draft",
+              version: 1,
+              themeId: "space",
+              mode: "platformer",
+              title: "Ремикс",
+              summary: "Копия",
+              definition: {},
+              lastChangeSummary: "Ремикс игры @Автор",
+              playsCount: 0,
+              likesCount: 0,
+              likedByMe: false,
+              createdAt: "2026-12-12T00:00:00Z",
+              updatedAt: "2026-12-12T00:00:00Z",
+              publishedAt: null,
+            },
+          }),
+          { status: 201, headers: { "Content-Type": "application/json" } }
+        )
+      );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const refined = await apiClient.refineVoiceText({
+      transcript: "лабот в космасе",
+      alternatives: ["робот в космосе"],
+      context: "create",
+    });
+    expect(refined).toEqual({
+      refinedText: "Робот прыгает в космосе",
+      changed: true,
+    });
+    expect(String(fetchMock.mock.calls[0][0])).toBe("/api/voice/refine-text");
+
+    const remixed = await apiClient.remixGame("pub-1");
+    expect(remixed.game.id).toBe("remix-1");
+    expect(String(fetchMock.mock.calls[1][0])).toBe("/api/games/pub-1/remix");
+  });
 });

@@ -1,50 +1,75 @@
 import {
   useCallback,
   useEffect,
-  useRef,
+  useMemo,
   useState,
   type FormEvent,
 } from "react";
-import type { HeroSpriteId, VoiceParseIdeaResponse } from "@kids-game/shared";
-import { AlertCircle, ArrowRight, Mic, RefreshCw, Square } from "lucide-react";
+import type {
+  HeroSpriteId,
+  ThemeConfig,
+  VoiceParseIdeaResponse,
+} from "@kids-game/shared";
+import {
+  ArrowRight,
+  Dices,
+  Mic,
+  RefreshCw,
+  Square,
+} from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { ApiClientError, apiClient } from "../../api/client.ts";
-import { TactileButton } from "../../components/TactileButton.tsx";
-import { drawPixelSprite, HERO_MATRICES, ITEM_MATRICES } from "../../engine/pixelSprites.ts";
+import { HeroStage, type HeroStageState } from "../../components/HeroStage.tsx";
+import {
+  PIXEL_WIPE_IN_MS,
+  PixelWipe,
+  prefersReducedMotion,
+} from "../../components/PixelWipe.tsx";
+import { readSelectedHero } from "../../constants/avatars.ts";
+import { playRetroSfx } from "../../engine/retroAudio.ts";
 import { useVoiceRecorder } from "../../hooks/useVoiceRecorder.ts";
 import { useAuth } from "../auth/AuthContext.tsx";
 
 const PENDING_IDEA_KEY = "kg_pending_creator_idea";
-const AVATAR_STORAGE_KEY = "kg_player_avatar";
 
-function readSelectedHero(): HeroSpriteId {
+const FALLBACK_RANDOM_IDEAS: readonly string[] = [
+  "Космический кот прыгает по астероидам и собирает звёздные кристаллы",
+  "Капибара в волшебном лесу ищет золотые ягоды и перепрыгивает слизней",
+  "Рыцарь на батутах поднимается в высокий замок и побеждает дракона",
+  "Динозаврик-бегун мчится через огненное обби и собирает древние монеты",
+  "Единорог в конфетном городе открывает секретные блоки с бонусами",
+  "Панда-ниндзя скачет по облакам и ищет ключ от портала",
+];
+
+interface PendingCreatorDraft {
+  idea?: string;
+  mode?: string;
+}
+
+function readPendingDraft(): PendingCreatorDraft {
   try {
-    const val = window.localStorage.getItem(AVATAR_STORAGE_KEY);
-    if (val === "cat" || val === "robot" || val === "dino" || val === "knight") {
-      return val;
+    const saved = sessionStorage.getItem(PENDING_IDEA_KEY);
+    if (saved) {
+      return JSON.parse(saved) as PendingCreatorDraft;
     }
   } catch {
     // Ignore storage errors
   }
-  return "cat";
+  return {};
 }
 
 export function CreatorScreen() {
   const { user } = useAuth();
   const navigate = useNavigate();
 
-  const [idea, setIdea] = useState<string>(() => {
-    try {
-      const saved = sessionStorage.getItem(PENDING_IDEA_KEY);
-      if (saved) {
-        const parsed = JSON.parse(saved) as { idea?: string };
-        return parsed.idea ?? "";
-      }
-    } catch {
-      // Ignore storage errors
-    }
-    return "";
-  });
+  const initialDraft = useMemo(() => readPendingDraft(), []);
+  const [heroId] = useState<HeroSpriteId>(() => readSelectedHero());
+  const [idea, setIdea] = useState<string>(() => initialDraft.idea ?? "");
+  const [mode] = useState<string>(() => initialDraft.mode ?? "platformer");
+  const [themes, setThemes] = useState<ThemeConfig[]>([]);
+  const [voiceReady, setVoiceReady] = useState(false);
+  const [diceRolling, setDiceRolling] = useState(false);
+  const [wipingOut, setWipingOut] = useState(false);
 
   const [generating, setGenerating] = useState(false);
   const [error, setError] = useState<{
@@ -52,9 +77,24 @@ export function CreatorScreen() {
     retryable: boolean;
     violations?: string[];
   } | null>(null);
+  const [errorFlash, setErrorFlash] = useState(false);
 
-  const miniCanvasRef = useRef<HTMLCanvasElement | null>(null);
-  const autoSubmitVoiceRef = useRef(false);
+  useEffect(() => {
+    let active = true;
+    void apiClient
+      .getThemes()
+      .then((res) => {
+        if (active) {
+          setThemes(res.themes);
+        }
+      })
+      .catch(() => {
+        // Non-blocking fallback: built-in ideas still work
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const launchGeneration = useCallback(
     async (textValue: string) => {
@@ -71,7 +111,7 @@ export function CreatorScreen() {
         try {
           sessionStorage.setItem(
             PENDING_IDEA_KEY,
-            JSON.stringify({ idea: cleaned })
+            JSON.stringify({ idea: cleaned, mode })
           );
         } catch {
           // Ignore storage errors
@@ -81,6 +121,7 @@ export function CreatorScreen() {
       }
 
       setGenerating(true);
+      setVoiceReady(false);
       setError(null);
       try {
         const res = await apiClient.generateGame({
@@ -91,7 +132,19 @@ export function CreatorScreen() {
         } catch {
           // Ignore storage errors
         }
-        navigate(`/editor/${res.game.id}`, { state: { game: res.game } });
+
+        const goToEditor = () =>
+          navigate(`/editor/${res.game.id}`, {
+            state: { game: res.game, entry: "wipe" },
+          });
+
+        if (prefersReducedMotion()) {
+          goToEditor();
+        } else {
+          playRetroSfx("levelClear", false);
+          setWipingOut(true);
+          window.setTimeout(goToEditor, PIXEL_WIPE_IN_MS);
+        }
       } catch (err) {
         if (err instanceof ApiClientError) {
           setError({
@@ -109,24 +162,19 @@ export function CreatorScreen() {
         setGenerating(false);
       }
     },
-    [navigate, user]
+    [mode, navigate, user]
   );
 
-  const handleVoiceParsed = useCallback(
-    (parsed: VoiceParseIdeaResponse) => {
-      const text = (parsed.rawIdea || parsed.transcript).trim();
-      setIdea(text);
-      setError(null);
-      if (autoSubmitVoiceRef.current && text.length >= 3) {
-        autoSubmitVoiceRef.current = false;
-        void launchGeneration(text);
-      }
-    },
-    [launchGeneration]
-  );
+  const handleVoiceParsed = useCallback((parsed: VoiceParseIdeaResponse) => {
+    const text = (parsed.rawIdea || parsed.transcript).trim();
+    setIdea(text);
+    setError(null);
+    setVoiceReady(text.length >= 3);
+  }, []);
 
   const voice = useVoiceRecorder({
-    themes: [],
+    themes,
+    context: "create",
     onParsed: handleVoiceParsed,
     onPartial: (text) => {
       if (text.trim()) {
@@ -146,153 +194,115 @@ export function CreatorScreen() {
   }, [user, idea]);
 
   const isListening = voice.status === "recording";
-  const isVoiceBusy = voice.status === "processing";
+  const isVoiceBusy = voice.status === "processing" || voice.refining;
+  const hasError = Boolean(error || voice.error);
+  const errorMessage = error?.message ?? voice.error ?? "";
 
-  // Variant 1: Wide GBC bezel canvas (160x66) with live jumping hero
+  // Silent hardware-style error feedback: hero shakes "no", input jolts red, short buzz
   useEffect(() => {
-    let rafId = 0;
-    let startTs = 0;
-    const heroSprite = readSelectedHero();
-    const heroMatrix = HERO_MATRICES[heroSprite] ?? HERO_MATRICES.cat;
+    if (!hasError) return;
+    setErrorFlash(true);
+    playRetroSfx("hurt", false);
+    const timer = window.setTimeout(() => setErrorFlash(false), 1300);
+    return () => window.clearTimeout(timer);
+  }, [hasError, errorMessage]);
 
-    const drawMini = (ts: number) => {
-      if (!startTs) startTs = ts;
-      const t = (ts - startTs) / 1000;
-      const canvas = miniCanvasRef.current;
-      const ctx = canvas?.getContext("2d");
-
-      if (ctx) {
-        ctx.imageSmoothingEnabled = false;
-        ctx.fillStyle = "#15363D";
-        ctx.fillRect(0, 0, 160, 66);
-
-        // Pixel clouds
-        ctx.fillStyle = "rgba(255,255,255,0.22)";
-        const cx1 = Math.floor(150 - ((t * 15) % 180));
-        const cx2 = Math.floor(220 - ((t * 11) % 210));
-        ctx.fillRect(cx1, 9, 22, 5);
-        ctx.fillRect(cx1 + 5, 6, 12, 3);
-        ctx.fillRect(cx2, 16, 18, 4);
-
-        // Ground & step platform
-        ctx.fillStyle = "#487857";
-        ctx.fillRect(0, 52, 160, 14);
-        ctx.fillStyle = "rgba(255,255,255,0.18)";
-        ctx.fillRect(0, 52, 160, 2);
-        ctx.fillStyle = "#B87E40";
-        ctx.fillRect(96, 36, 36, 5);
-
-        // Floating collectible star
-        const starY = 23 + Math.round(Math.sin(t * 3.2) * 2);
-        drawPixelSprite(ctx, ITEM_MATRICES.star, 110, starY, "#D9A414", "#FFF4C2", false, 1);
-
-        // Jumping hero sprite
-        const speed = generating ? 5.6 : isListening ? 4.6 : 2.7;
-        const hopAmp = isListening ? 14 : 9;
-        const hopY = Math.abs(Math.sin(t * speed)) * hopAmp;
-        const heroX = generating ? 24 + ((t * 52) % 104) : 34 + Math.sin(t * 1.15) * 18;
-        const heroY = 44 - hopY;
-
-        drawPixelSprite(
-          ctx,
-          heroMatrix,
-          heroX,
-          heroY,
-          "#E5B24C",
-          "#D9A414",
-          Math.cos(t * 1.15) < 0 && !generating,
-          1
-        );
-
-        // Minimal loading bar while generating
-        if (generating || isVoiceBusy) {
-          ctx.fillStyle = "rgba(0,0,0,0.6)";
-          ctx.fillRect(30, 58, 100, 5);
-          const fillW = Math.floor(((t * 70) % 94) + 4);
-          ctx.fillStyle = "#D9A414";
-          ctx.fillRect(31, 59, fillW, 3);
-        }
-      }
-
-      rafId = window.requestAnimationFrame(drawMini);
-    };
-
-    rafId = window.requestAnimationFrame(drawMini);
-    return () => window.cancelAnimationFrame(rafId);
-  }, [generating, isListening, isVoiceBusy]);
+  const heroState: HeroStageState = errorFlash
+    ? "error"
+    : isListening
+      ? "listening"
+      : generating || wipingOut || voice.status === "processing"
+        ? "generating"
+        : voiceReady
+          ? "ready"
+          : "idle";
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
-    if (generating) return;
+    if (generating || wipingOut) return;
     void launchGeneration(idea);
   };
 
   const handleMicToggle = () => {
-    if (generating || isVoiceBusy) return;
+    if (generating || wipingOut || voice.status === "processing") return;
     if (isListening) {
-      autoSubmitVoiceRef.current = true;
       voice.stopRecording();
     } else {
       setError(null);
+      setVoiceReady(false);
       void voice.startRecording();
     }
   };
 
+  const handleRollDice = () => {
+    if (generating || isListening) return;
+    const pool = [...FALLBACK_RANDOM_IDEAS];
+    for (const theme of themes) {
+      const heroName = theme.suggestedHeroes[0]?.name ?? "Герой";
+      const goal = theme.suggestedGoals[0] ?? "собирает звёзды и проходит уровень";
+      pool.push(`${theme.title}: ${heroName} ${goal.toLowerCase()}`);
+    }
+    const candidates = pool.filter((item) => item !== idea.trim());
+    const chosen =
+      candidates[Math.floor(Math.random() * candidates.length)] ?? pool[0];
+    setIdea(chosen);
+    setError(null);
+    voice.clearError();
+    setVoiceReady(true);
+    setDiceRolling(true);
+    playRetroSfx("coin", false);
+    window.setTimeout(() => setDiceRolling(false), 520);
+  };
+
   const ridges = (
     <div className="gbc-grip-ridges" aria-hidden="true">
-      <span className="gbc-grip-ridge" />
-      <span className="gbc-grip-ridge" />
-      <span className="gbc-grip-ridge" />
-      <span className="gbc-grip-ridge" />
-      <span className="gbc-grip-ridge" />
+      {[0, 1, 2, 3, 4].map((idx) => (
+        <span
+          key={idx}
+          className={`gbc-grip-ridge ${isListening ? "is-active" : ""}`}
+        />
+      ))}
     </div>
   );
 
+  const barMultipliers = [0.55, 0.85, 1, 0.72, 1, 0.85, 0.55];
+
   return (
     <div className="gbc-creator">
-      {/* Wide GBC Lens Bezel with Live Jumping Hero & Wordmark */}
-      <div className="gbc-lens" aria-hidden="true">
-        <div className="gbc-lens-row" style={{ alignItems: "center" }}>
-          <span className="gbc-power-led" />
-          <div style={{ flex: 1 }}>
-            <canvas
-              ref={miniCanvasRef}
-              width={160}
-              height={66}
-              className="gbc-wide-mini-canvas"
-            />
-          </div>
-        </div>
+      {/* Player's profile hero above the microphone */}
+      <HeroStage heroId={heroId} state={heroState} />
 
-        <div className="gbc-wordmark">
-          <span className="gbc-wordmark-gb">GAME BOY</span>
-          <span className="gbc-wordmark-color">
-            <span style={{ color: "#C93256" }}>C</span>
-            <span style={{ color: "#634894" }}>O</span>
-            <span style={{ color: "#6AA332" }}>L</span>
-            <span style={{ color: "#D9A414" }}>O</span>
-            <span style={{ color: "#1C7C94" }}>R</span>
-          </span>
-        </div>
-      </div>
+      {/* Screen-reader-only status (no visible text banners, no layout shift) */}
+      <span className="gbc-sr-only" role="alert">
+        {errorMessage}
+      </span>
 
-      {/* Centered Big Round Microphone Flanked by Molded Grip Ridges */}
+      {/* Centered Big Round Microphone */}
       <div className="gbc-mic-deck">
         <div className="gbc-mic-ridge-row">
           {ridges}
           <div className="gbc-mic-wrap">
-            {isListening && <span className="gbc-mic-ring" />}
+            {isListening && (
+              <>
+                <span className="gbc-mic-ring" />
+                <span className="gbc-mic-ring gbc-mic-ring--outer" />
+              </>
+            )}
             <button
               type="button"
               onClick={handleMicToggle}
-              disabled={generating || isVoiceBusy}
-              aria-label={isListening ? "Остановить запись" : "Нажать и рассказать идею"}
-              className={`big-mic-btn ${isListening ? "is-active" : ""}`}
+              disabled={generating || wipingOut || voice.status === "processing"}
+              aria-label={
+                isListening
+                  ? "Остановить запись"
+                  : "Нажать и рассказать идею"
+              }
+              className={`big-mic-btn ${isListening ? "is-listening is-active" : ""}`}
             >
               {isListening ? (
-                <Square size={40} fill="currentColor" />
+                <Square size={50} fill="currentColor" />
               ) : (
-                <Mic size={48} strokeWidth={2.2} />
+                <Mic size={62} strokeWidth={2.2} />
               )}
             </button>
           </div>
@@ -300,7 +310,22 @@ export function CreatorScreen() {
         </div>
 
         <div className="gbc-wave-row">
-          {(isListening || generating || isVoiceBusy) &&
+          {isListening &&
+            barMultipliers.map((mult, idx) => {
+              const dynamicScale = Math.max(
+                0.28,
+                Math.min(1.15, (0.35 + voice.audioLevel * 0.85) * mult)
+              );
+              return (
+                <span
+                  key={idx}
+                  className="gbc-wave-bar is-reactive"
+                  style={{ transform: `scaleY(${dynamicScale.toFixed(2)})` }}
+                />
+              );
+            })}
+          {!isListening &&
+            (generating || isVoiceBusy) &&
             [0, 120, 240, 120, 0].map((delay, idx) => (
               <span
                 key={idx}
@@ -311,72 +336,59 @@ export function CreatorScreen() {
         </div>
       </div>
 
-      {(error || voice.error) && (
-        <div
-          className="clay-alert clay-alert--error"
-          style={{ display: "flex", flexDirection: "column", gap: "8px" }}
-        >
-          <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-            <AlertCircle size={15} color="var(--gbc-danger)" />
-            <span>{error?.message ?? voice.error}</span>
-          </div>
-          {error?.violations && error.violations.length > 0 && (
-            <ul style={{ margin: 0, paddingLeft: "18px", fontSize: "12px" }}>
-              {error.violations.map((reason, idx) => (
-                <li key={idx}>{reason}</li>
-              ))}
-            </ul>
-          )}
-          {error?.retryable && (
-            <div>
-              <TactileButton
-                variant="coral"
-                size="sm"
-                loading={generating}
-                onClick={() => void launchGeneration(idea)}
-              >
-                <RefreshCw size={13} />
-                <span>Повторить</span>
-              </TactileButton>
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* Clean Input Row */}
+      {/* Input Row: Dice (Random Idea) + Idea Input + Send Arrow */}
       <form
         onSubmit={handleSubmit}
         style={{ display: "flex", alignItems: "center", gap: "8px" }}
       >
+        <button
+          type="button"
+          onClick={handleRollDice}
+          disabled={generating || isListening}
+          aria-label="Случайная идея"
+          title="Случайная идея"
+          className={`clay-icon-btn gbc-dice-btn ${diceRolling ? "is-rolling" : ""}`}
+        >
+          <Dices size={20} strokeWidth={2.3} />
+        </button>
+
         <input
           type="text"
-          className="clay-input"
+          className={`clay-input ${hasError ? "is-error" : ""} ${errorFlash ? "is-shaking" : ""}`}
           placeholder="Напиши идею..."
           maxLength={320}
           disabled={generating}
           value={idea}
           onChange={(e) => {
-            setIdea(e.target.value);
+            const nextVal = e.target.value;
+            setIdea(nextVal);
+            if (nextVal.trim().length < 3) {
+              setVoiceReady(false);
+            }
             if (error) setError(null);
+            if (voice.error) voice.clearError();
           }}
           aria-label="Идея игры"
+          aria-invalid={hasError}
           style={{ flex: 1, minHeight: "46px" }}
         />
 
         <button
           type="submit"
-          disabled={generating}
+          disabled={generating || wipingOut}
           aria-label="Создать игру"
-          className="clay-btn clay-btn--butter"
+          className={`clay-btn clay-btn--butter gbc-send-btn ${voiceReady && !generating ? "is-ready" : ""}`}
           style={{ width: "46px", height: "46px", padding: 0, flexShrink: 0 }}
         >
           {generating ? (
-            <RefreshCw size={18} />
+            <RefreshCw size={18} className="gbc-spin" />
           ) : (
             <ArrowRight size={20} strokeWidth={2.6} />
           )}
         </button>
       </form>
+
+      {wipingOut && <PixelWipe phase="in" heroId={heroId} />}
     </div>
   );
 }

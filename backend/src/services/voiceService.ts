@@ -1,6 +1,9 @@
 import {
   type VoiceParseIdeaResponse,
   VoiceParseIdeaResponseSchema,
+  type VoiceRefineTextRequest,
+  type VoiceRefineTextResponse,
+  VoiceRefineTextResponseSchema,
 } from "@kids-game/shared";
 import type { SttConfig } from "../config.js";
 import { AppError } from "../errors.js";
@@ -27,6 +30,10 @@ export interface VoiceService {
     audio: AudioUploadInput,
     options?: VoiceParseOptions
   ): Promise<VoiceParseIdeaResponse>;
+  refineTranscript(
+    input: VoiceRefineTextRequest,
+    options?: VoiceParseOptions
+  ): Promise<VoiceRefineTextResponse>;
 }
 
 export interface CreateVoiceServiceDeps {
@@ -252,8 +259,115 @@ export function createVoiceService(deps: CreateVoiceServiceDeps): VoiceService {
     });
   }
 
+  async function refineTranscript(
+    input: VoiceRefineTextRequest,
+    options?: VoiceParseOptions
+  ): Promise<VoiceRefineTextResponse> {
+    const cleanedRaw = stripEmojis(input.transcript).trim();
+    if (!cleanedRaw) {
+      return VoiceRefineTextResponseSchema.parse({
+        refinedText: "",
+        changed: false,
+      });
+    }
+
+    const rawModeration = deps.moderationService.moderateText(
+      cleanedRaw,
+      "transcript"
+    );
+    if (!rawModeration.ok) {
+      throw new AppError({
+        statusCode: 422,
+        code: "MODERATION_REJECTED",
+        message: "В голосовой идее есть недопустимые слова или контакты.",
+        violations: rawModeration.violations,
+      });
+    }
+
+    const uniqueAlts = Array.from(
+      new Set(
+        [cleanedRaw, ...(input.alternatives ?? [])]
+          .map((item) => stripEmojis(item).trim())
+          .filter((item) => item.length > 0)
+      )
+    ).slice(0, 6);
+
+    const taskLabel =
+      input.context === "edit"
+        ? "просьба по изменению детской 2D-игры"
+        : "идея новой детской 2D-игры";
+
+    try {
+      const result = await deps.llmClient.chatJson<{ refinedText?: unknown }>(
+        [
+          {
+            role: "system",
+            content: [
+              `Ты помогаешь ребёнку 6–13 лет — это ${taskLabel}, полученная после голосового ввода.`,
+              "Распознавание детской речи часто путает похожие звуки и слова (например: «лабот» -> «робот», «рыцаль» -> «рыцарь», «капибала» -> «капибара», «космас» / «в космах» -> «космос» / «в космосе», «лаба» -> «лава», «манеты» -> «монеты», «батуд» -> «батут», лишние паузы или оговорки).",
+              "Объедини основной вариант и альтернативные гипотезы распознавания, аккуратно восстанови задуманную ребёнком фразу на естественном русском языке в 1 короткое предложение или словосочетание (до 220 символов), не придумывая лишних деталей, если смысл и так ясен.",
+              "ПРАВИЛА:",
+              "1. Язык русский, СТРОГО БЕЗ ЭМОДЗИ.",
+              "2. Если фраза уже понятна и не содержит ошибок — верни её практически без изменений.",
+              '3. Верни СТРОГО один JSON-объект: { "refinedText": "..." }.',
+            ].join("\n"),
+          },
+          {
+            role: "user",
+            content: [
+              `Основной текст: ${cleanedRaw}`,
+              uniqueAlts.length > 1
+                ? `Альтернативные гипотезы ASR: ${uniqueAlts.join(" | ")}`
+                : "",
+            ]
+              .filter(Boolean)
+              .join("\n"),
+          },
+        ],
+        {
+          expectJson: true,
+          headers: options?.headers,
+        }
+      );
+
+      const candidate =
+        typeof result.refinedText === "string"
+          ? stripEmojis(result.refinedText).trim().slice(0, 320)
+          : "";
+
+      if (!candidate) {
+        return VoiceRefineTextResponseSchema.parse({
+          refinedText: cleanedRaw,
+          changed: false,
+        });
+      }
+
+      const refinedModeration = deps.moderationService.moderateText(
+        candidate,
+        "transcript"
+      );
+      if (!refinedModeration.ok) {
+        return VoiceRefineTextResponseSchema.parse({
+          refinedText: cleanedRaw,
+          changed: false,
+        });
+      }
+
+      return VoiceRefineTextResponseSchema.parse({
+        refinedText: candidate,
+        changed: candidate.toLowerCase() !== cleanedRaw.toLowerCase(),
+      });
+    } catch {
+      return VoiceRefineTextResponseSchema.parse({
+        refinedText: cleanedRaw,
+        changed: false,
+      });
+    }
+  }
+
   return {
     transcribeAudio,
     parseIdeaFromAudio,
+    refineTranscript,
   };
 }

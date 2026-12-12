@@ -1,6 +1,8 @@
+import { randomUUID } from "node:crypto";
 import type { FastifyPluginAsync } from "fastify";
 import {
   GameDefinitionSchema,
+  getGameLevels,
   type CatalogItem,
   type DeleteGameResponse,
   type GameMode,
@@ -58,6 +60,9 @@ export function mapGameRowToRecord(row: GameJoinRow): GameRecord {
 
 export function mapGameRowToCatalogItem(row: GameJoinRow): CatalogItem {
   const parsed = GameDefinitionSchema.parse(JSON.parse(row.definition_json));
+  const levels = getGameLevels(parsed);
+  const first = levels[0] ?? parsed.level;
+  const firstEnemy = first.enemies[0];
   return {
     id: row.id,
     authorNickname: row.author_nickname,
@@ -76,6 +81,16 @@ export function mapGameRowToCatalogItem(row: GameJoinRow): CatalogItem {
     likesCount: row.likes_count,
     likedByMe: Boolean(row.liked_by_me),
     publishedAt: row.published_at ?? row.created_at,
+    cover: {
+      biome: first.biome ?? "forest",
+      heroColor: parsed.hero.color,
+      palette: first.palette ?? parsed.palette,
+      enemySprite: firstEnemy?.sprite ?? first.boss?.sprite ?? null,
+      enemyFlies: firstEnemy?.behavior === "flyer",
+      itemSprite: first.itemSprite,
+      goalSprite: first.goal.sprite,
+      levelsCount: levels.length,
+    },
   };
 }
 
@@ -127,6 +142,16 @@ export const gamesCatalogRoutes: FastifyPluginAsync = async (app) => {
 
   const deleteGameStmt = app.ctx.db.prepare<[string]>(
     `DELETE FROM games WHERE id = ?`
+  );
+
+  const insertRemixStmt = app.ctx.db.prepare<
+    [string, string, string, number, string, string, string, string, string, string, string, string]
+  >(
+    `INSERT INTO games (
+       id, author_id, status, version, theme_id, mode, title, summary,
+       definition_json, last_change_summary, plays_count, likes_count,
+       created_at, updated_at, published_at
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?, NULL)`
   );
 
   app.get(
@@ -299,6 +324,70 @@ export const gamesCatalogRoutes: FastifyPluginAsync = async (app) => {
 
       return {
         game: mapGameRowToRecord(updatedRow),
+      };
+    }
+  );
+
+  app.post<{ Params: { id: string } }>(
+    "/api/games/:id/remix",
+    { preHandler: [app.ctx.requireAuth] },
+    async (request, reply): Promise<GameResponse> => {
+      if (!request.user) {
+        throw new AppError({
+          statusCode: 401,
+          code: "UNAUTHORIZED",
+          message: "Войди по никнейму, чтобы сделать ремикс игры.",
+        });
+      }
+
+      const row = findByIdStmt.get(request.user.id, request.params.id);
+      if (!row) {
+        throw new AppError({
+          statusCode: 404,
+          code: "GAME_NOT_FOUND",
+          message: "Игра не найдена.",
+        });
+      }
+
+      if (row.status !== "published" && row.author_id !== request.user.id) {
+        throw new AppError({
+          statusCode: 403,
+          code: "FORBIDDEN",
+          message: "Ремикс можно сделать только из опубликованной игры.",
+        });
+      }
+
+      const newId = randomUUID();
+      const nowIso = app.ctx.now().toISOString();
+      const remixNote = `Ремикс игры @${row.author_nickname}`;
+
+      insertRemixStmt.run(
+        newId,
+        request.user.id,
+        "draft",
+        1,
+        row.theme_id,
+        row.mode,
+        row.title,
+        row.summary,
+        row.definition_json,
+        remixNote,
+        nowIso,
+        nowIso
+      );
+
+      const createdRow = findByIdStmt.get(request.user.id, newId);
+      if (!createdRow) {
+        throw new AppError({
+          statusCode: 500,
+          code: "REMIX_FAILED",
+          message: "Не удалось создать копию игры.",
+        });
+      }
+
+      reply.code(201);
+      return {
+        game: mapGameRowToRecord(createdRow),
       };
     }
   );

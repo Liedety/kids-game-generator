@@ -1,5 +1,9 @@
 import type { FastifyPluginAsync } from "fastify";
-import type { VoiceParseIdeaResponse } from "@kids-game/shared";
+import {
+  VoiceRefineTextRequestSchema,
+  type VoiceParseIdeaResponse,
+  type VoiceRefineTextResponse,
+} from "@kids-game/shared";
 import { AppError } from "../errors.js";
 
 export const voiceRoutes: FastifyPluginAsync = async (app) => {
@@ -41,6 +45,33 @@ export const voiceRoutes: FastifyPluginAsync = async (app) => {
         },
         { headers: request.headers }
       );
+    }
+  );
+
+  app.post(
+    "/api/voice/refine-text",
+    {
+      preHandler: [app.ctx.optionalAuth],
+      config: {
+        rateLimit: {
+          max: 25,
+          timeWindow: "5 minutes",
+        },
+      },
+    },
+    async (request): Promise<VoiceRefineTextResponse> => {
+      const parsedBody = VoiceRefineTextRequestSchema.safeParse(request.body);
+      if (!parsedBody.success) {
+        throw new AppError({
+          statusCode: 400,
+          code: "VALIDATION_ERROR",
+          message: "Передай распознанную фразу для уточнения.",
+        });
+      }
+
+      return app.ctx.voiceService.refineTranscript(parsedBody.data, {
+        headers: request.headers,
+      });
     }
   );
 };

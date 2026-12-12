@@ -9,10 +9,13 @@ export interface GameCardProps {
 
 /** Wide horizontal Game Boy cartridge row card (Variant 3). */
 export function GameCard({ item }: GameCardProps) {
+  const modeLabel = (item.mode as string) === "shooter" ? "Шутер" : "Платформер";
+
   return (
     <Link to={`/play/${item.id}`} className="gbc-wide-card">
       <div className="gbc-wide-thumb">
         <CartridgeCover
+          mode={item.mode}
           subgenre={item.subgenre}
           heroSprite={item.heroSprite}
           palette={item.palette}
@@ -39,20 +42,37 @@ export function GameCard({ item }: GameCardProps) {
           style={{
             display: "flex",
             alignItems: "center",
-            gap: "10px",
-            fontSize: "11.5px",
+            gap: "7px",
+            fontSize: "11px",
             fontWeight: 700,
             color: "var(--gbc-muted)",
+            minWidth: 0,
           }}
         >
+          <span className="gbc-genre-tag">{modeLabel}</span>
+
           <span
             style={{
               overflow: "hidden",
               textOverflow: "ellipsis",
               whiteSpace: "nowrap",
+              minWidth: 0,
             }}
           >
             @{item.authorNickname}
+          </span>
+
+          <span
+            className="gbc-mono"
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "3px",
+              flexShrink: 0,
+            }}
+          >
+            <Play size={10} />
+            <span>{item.playsCount}</span>
           </span>
 
           <span

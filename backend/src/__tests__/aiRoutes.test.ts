@@ -333,4 +333,43 @@ describe("AI & Voice routes integration", () => {
       "MODERATION_REJECTED"
     );
   });
+
+  it("handles POST /api/voice/refine-text for unclear child speech without requiring login", async () => {
+    const llmFetch = vi.fn(async () =>
+      makeOpenAiResponse(
+        JSON.stringify({
+          refinedText: "Робот прыгает в космосе и собирает звёзды",
+        })
+      )
+    );
+
+    const app = await createTestApp({
+      llmFetch: llmFetch as typeof fetch,
+    });
+
+    const okRes = await app.inject({
+      method: "POST",
+      url: "/api/voice/refine-text",
+      payload: {
+        transcript: "лабот в космасе сабирает зведы",
+        alternatives: ["робот в космосе собирает звезды"],
+        context: "create",
+      },
+    });
+    expect(okRes.statusCode).toBe(200);
+    expect(okRes.json()).toEqual({
+      refinedText: "Робот прыгает в космосе и собирает звёзды",
+      changed: true,
+    });
+
+    const modRes = await app.inject({
+      method: "POST",
+      url: "/api/voice/refine-text",
+      payload: {
+        transcript: "пиши мне в t.me/badlink",
+        context: "create",
+      },
+    });
+    expect(modRes.statusCode).toBe(422);
+  });
 });

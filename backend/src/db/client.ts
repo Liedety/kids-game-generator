@@ -53,5 +53,13 @@ export function createDbClient(databasePath: string): SqliteDatabase {
   const schemaSql = fs.readFileSync(resolveSchemaPath(), "utf-8");
   db.exec(schemaSql);
 
+  const userCols = db
+    .prepare<[], { name: string }>("PRAGMA table_info(users)")
+    .all()
+    .map((c) => c.name);
+  if (!userCols.includes("pin_code")) {
+    db.exec("ALTER TABLE users ADD COLUMN pin_code TEXT");
+  }
+
   return db;
 }

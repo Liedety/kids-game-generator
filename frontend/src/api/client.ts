@@ -3,6 +3,7 @@ import type {
   AuthSessionResponse,
   CatalogQuery,
   CatalogResponse,
+  CheckNicknameResponse,
   DeleteGameResponse,
   GameResponse,
   GenerateGameRequest,
@@ -14,8 +15,11 @@ import type {
   SuggestNicknameResponse,
   ThemesResponse,
   TransferCodeResponse,
+  UserPinResponse,
   UserProfile,
   VoiceParseIdeaResponse,
+  VoiceRefineTextRequest,
+  VoiceRefineTextResponse,
 } from "@kids-game/shared";
 
 const TOKEN_STORAGE_KEY = "kg_auth_token";
@@ -210,11 +214,38 @@ export const apiClient = {
     return requestJson("/api/themes", { method: "GET", auth: false });
   },
 
-  registerNickname(nickname: string): Promise<AuthSessionResponse> {
+  registerNickname(nickname: string, pin?: string): Promise<AuthSessionResponse> {
     return requestJson("/api/auth/register-nickname", {
       method: "POST",
       auth: false,
-      body: JSON.stringify({ nickname }),
+      body: JSON.stringify(pin ? { nickname, pin } : { nickname }),
+    });
+  },
+
+  checkNickname(nickname: string): Promise<CheckNicknameResponse> {
+    return requestJson(
+      `/api/auth/check-nickname?nickname=${encodeURIComponent(nickname)}`,
+      { method: "GET", auth: false }
+    );
+  },
+
+  loginWithPin(nickname: string, pin: string): Promise<AuthSessionResponse> {
+    return requestJson("/api/auth/login-pin", {
+      method: "POST",
+      auth: false,
+      body: JSON.stringify({ nickname, pin }),
+    });
+  },
+
+  getMyPin(): Promise<UserPinResponse> {
+    return requestJson("/api/auth/pin", { method: "GET", auth: true });
+  },
+
+  updateMyPin(pin: string): Promise<UserPinResponse> {
+    return requestJson("/api/auth/pin", {
+      method: "PUT",
+      auth: true,
+      body: JSON.stringify({ pin }),
     });
   },
 
@@ -256,6 +287,15 @@ export const apiClient = {
     });
   },
 
+  refineVoiceText(payload: VoiceRefineTextRequest): Promise<VoiceRefineTextResponse> {
+    return requestJson("/api/voice/refine-text", {
+      method: "POST",
+      auth: true,
+      timeoutMs: 6000,
+      body: JSON.stringify(payload),
+    });
+  },
+
   generateGame(payload: GenerateGameRequest): Promise<GameResponse> {
     return requestJson("/api/games/generate", {
       method: "POST",
@@ -287,6 +327,14 @@ export const apiClient = {
 
   publishGame(gameId: string): Promise<GameResponse> {
     return requestJson(`/api/games/${encodeURIComponent(gameId)}/publish`, {
+      method: "POST",
+      auth: true,
+      body: JSON.stringify({}),
+    });
+  },
+
+  remixGame(gameId: string): Promise<GameResponse> {
+    return requestJson(`/api/games/${encodeURIComponent(gameId)}/remix`, {
       method: "POST",
       auth: true,
       body: JSON.stringify({}),

@@ -2,13 +2,19 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Capacitor, registerPlugin, type PluginListenerHandle } from "@capacitor/core";
 import type { ThemeConfig, VoiceParseIdeaResponse } from "@kids-game/shared";
 import { ApiClientError, apiClient } from "../api/client.ts";
+import { playRetroSfx } from "../engine/retroAudio.ts";
+import { cleanChildRussianSpeech, selectBestTranscript } from "./childSpeechFix.ts";
 
 interface NativeSpeechPlugin {
   start(options?: { language?: string }): Promise<{ mode?: string; text?: string }>;
   stop(): Promise<void>;
   addListener(
     eventName: "partial" | "result",
-    listenerFunc: (data: { text?: string }) => void
+    listenerFunc: (data: { text?: string; alternatives?: string[] }) => void
+  ): Promise<PluginListenerHandle>;
+  addListener(
+    eventName: "rms",
+    listenerFunc: (data: { level?: number }) => void
   ): Promise<PluginListenerHandle>;
   addListener(
     eventName: "error",
@@ -30,7 +36,9 @@ interface SpeechRecognitionAlternativeLike {
 }
 
 interface SpeechRecognitionResultLike {
-  0: SpeechRecognitionAlternativeLike;
+  length: number;
+  isFinal?: boolean;
+  [index: number]: SpeechRecognitionAlternativeLike | undefined;
 }
 
 interface SpeechRecognitionEventLike {
@@ -126,10 +134,18 @@ export interface UseVoiceRecorderOptions {
   themes: readonly ThemeConfig[];
   onParsed: (result: VoiceParseIdeaResponse) => void;
   onPartial?: (text: string) => void;
+  context?: "create" | "edit";
 }
 
-export function useVoiceRecorder({ themes, onParsed, onPartial }: UseVoiceRecorderOptions) {
+export function useVoiceRecorder({
+  themes,
+  onParsed,
+  onPartial,
+  context = "create",
+}: UseVoiceRecorderOptions) {
   const [status, setStatus] = useState<VoiceRecorderStatus>("idle");
+  const [refining, setRefining] = useState(false);
+  const [audioLevel, setAudioLevel] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [modeLabel, setModeLabel] = useState<string | null>(null);
 
@@ -139,12 +155,15 @@ export function useVoiceRecorder({ themes, onParsed, onPartial }: UseVoiceRecord
   const timerRef = useRef<number | null>(null);
   const speechRef = useRef<SpeechRecognitionLike | null>(null);
   const nativeListenersRef = useRef<PluginListenerHandle[]>([]);
+  const sessionSeqRef = useRef(0);
   const themesRef = useRef(themes);
   themesRef.current = themes;
   const onParsedRef = useRef(onParsed);
   onParsedRef.current = onParsed;
   const onPartialRef = useRef(onPartial);
   onPartialRef.current = onPartial;
+  const contextRef = useRef(context);
+  contextRef.current = context;
 
   const cleanupNativeListeners = useCallback(async () => {
     const handles = nativeListenersRef.current;
@@ -187,6 +206,46 @@ export function useVoiceRecorder({ themes, onParsed, onPartial }: UseVoiceRecord
     };
   }, [cleanupMedia, cleanupNativeListeners]);
 
+  const finalizeSpokenAlternatives = useCallback(
+    async (alternatives: string[]) => {
+      const seq = sessionSeqRef.current;
+      const bestLocal = selectBestTranscript(alternatives, themesRef.current);
+      if (!bestLocal) {
+        setError("Не удалось расслышать фразу. Попробуй сказать чуть громче.");
+        return;
+      }
+
+      playRetroSfx("micStop", false);
+      onParsedRef.current(parseTranscriptLocally(bestLocal, themesRef.current));
+
+      if (bestLocal.length >= 3) {
+        setRefining(true);
+        try {
+          const res = await apiClient.refineVoiceText({
+            transcript: bestLocal,
+            alternatives: alternatives.slice(0, 6),
+            context: contextRef.current,
+          });
+          if (sessionSeqRef.current === seq) {
+            const refined = cleanChildRussianSpeech(res.refinedText);
+            if (refined && refined.toLowerCase() !== bestLocal.toLowerCase()) {
+              onParsedRef.current(
+                parseTranscriptLocally(refined, themesRef.current)
+              );
+            }
+          }
+        } catch {
+          // Non-blocking: local cleaned transcript is already in the field
+        } finally {
+          if (sessionSeqRef.current === seq) {
+            setRefining(false);
+          }
+        }
+      }
+    },
+    []
+  );
+
   const startWebSpeech = useCallback((): boolean => {
     if (typeof window === "undefined") return false;
     const win = window as unknown as {
@@ -198,22 +257,69 @@ export function useVoiceRecorder({ themes, onParsed, onPartial }: UseVoiceRecord
 
     const recognition = new Ctor();
     recognition.lang = "ru-RU";
-    recognition.interimResults = false;
-    recognition.maxAlternatives = 1;
+    recognition.interimResults = true;
+    recognition.maxAlternatives = 5;
     speechRef.current = recognition;
+    sessionSeqRef.current += 1;
+    let latestInterim = "";
+    let finalized = false;
+
     setModeLabel("Слушаю голос...");
     setStatus("recording");
+    setAudioLevel(0.28);
     setError(null);
+    playRetroSfx("micStart", false);
 
     recognition.onresult = (event) => {
-      const text = event.results?.[0]?.[0]?.transcript ?? "";
-      if (text.trim()) {
-        onParsedRef.current(parseTranscriptLocally(text, themesRef.current));
-      } else {
-        setError("Не удалось расслышать фразу. Попробуй сказать ещё раз.");
+      const results = event.results;
+      if (!results || results.length === 0) return;
+
+      const lastResult = results[results.length - 1];
+      if (!lastResult) return;
+
+      if (lastResult.isFinal === false) {
+        const interimParts: string[] = [];
+        for (let i = 0; i < results.length; i += 1) {
+          const t = results[i]?.[0]?.transcript ?? "";
+          if (t.trim()) interimParts.push(t.trim());
+        }
+        const combined = interimParts.join(" ").trim();
+        if (combined) {
+          latestInterim = combined;
+          onPartialRef.current?.(cleanChildRussianSpeech(combined));
+        }
+        return;
       }
+
+      if (finalized) return;
+      finalized = true;
+
+      const prefixFinal: string[] = [];
+      for (let i = 0; i < results.length - 1; i += 1) {
+        const t = results[i]?.[0]?.transcript ?? "";
+        if (t.trim()) prefixFinal.push(t.trim());
+      }
+      const prefixStr = prefixFinal.join(" ");
+
+      const alts: string[] = [];
+      const altCount = Math.min(lastResult.length || 1, 5);
+      for (let a = 0; a < altCount; a += 1) {
+        const chunk = lastResult[a]?.transcript?.trim() ?? "";
+        if (!chunk) continue;
+        const full = prefixStr ? `${prefixStr} ${chunk}` : chunk;
+        if (!alts.includes(full)) {
+          alts.push(full);
+        }
+      }
+
+      if (alts.length === 0 && latestInterim) {
+        alts.push(latestInterim);
+      }
+
+      setAudioLevel(0);
       setStatus("idle");
       speechRef.current = null;
+      void finalizeSpokenAlternatives(alts);
     };
 
     recognition.onerror = (ev) => {
@@ -224,13 +330,27 @@ export function useVoiceRecorder({ themes, onParsed, onPartial }: UseVoiceRecord
       } else if (ev?.error === "network") {
         setError("Для распознавания голоса нужен интернет. Попробуй снова или напиши текстом.");
       } else if (ev?.error !== "aborted") {
+        if (latestInterim.trim() && !finalized) {
+          finalized = true;
+          setAudioLevel(0);
+          setStatus("idle");
+          speechRef.current = null;
+          void finalizeSpokenAlternatives([latestInterim]);
+          return;
+        }
         setError("Не расслышал фразу. Попробуй снова или напиши текстом.");
       }
+      setAudioLevel(0);
       setStatus("idle");
       speechRef.current = null;
     };
 
     recognition.onend = () => {
+      if (latestInterim.trim() && !finalized) {
+        finalized = true;
+        void finalizeSpokenAlternatives([latestInterim]);
+      }
+      setAudioLevel(0);
       setStatus((prev) => (prev === "recording" ? "idle" : prev));
       speechRef.current = null;
     };
@@ -240,10 +360,11 @@ export function useVoiceRecorder({ themes, onParsed, onPartial }: UseVoiceRecord
       return true;
     } catch {
       speechRef.current = null;
+      setAudioLevel(0);
       setStatus("idle");
       return false;
     }
-  }, []);
+  }, [finalizeSpokenAlternatives]);
 
   const stopRecording = useCallback(() => {
     if (Capacitor.isNativePlatform()) {
@@ -258,6 +379,7 @@ export function useVoiceRecorder({ themes, onParsed, onPartial }: UseVoiceRecord
       } catch {
         // Ignore stop errors
       }
+      setAudioLevel(0);
       setStatus("idle");
       return;
     }
@@ -269,23 +391,44 @@ export function useVoiceRecorder({ themes, onParsed, onPartial }: UseVoiceRecord
   const startRecording = useCallback(async () => {
     if (status !== "idle") return;
     setError(null);
+    setRefining(false);
 
     if (Capacitor.isNativePlatform()) {
       await cleanupNativeListeners();
+      sessionSeqRef.current += 1;
       setModeLabel("Слушаю голос...");
       setStatus("recording");
+      setAudioLevel(0.2);
+      playRetroSfx("micStart", false);
 
       try {
         const partialHandle = await NativeSpeech.addListener("partial", (data) => {
           const text = typeof data?.text === "string" ? data.text.trim() : "";
           if (text) {
-            onPartialRef.current?.(text);
+            onPartialRef.current?.(cleanChildRussianSpeech(text));
           }
         });
+        const rmsHandle = await NativeSpeech.addListener("rms", (data) => {
+          const lvl = typeof data?.level === "number" ? data.level : 0;
+          setAudioLevel(Math.max(0, Math.min(1, lvl)));
+        });
         const resultHandle = await NativeSpeech.addListener("result", (data) => {
-          const text = typeof data?.text === "string" ? data.text.trim() : "";
-          if (text) {
-            onParsedRef.current(parseTranscriptLocally(text, themesRef.current));
+          const alts: string[] = [];
+          if (Array.isArray(data?.alternatives)) {
+            for (const item of data.alternatives) {
+              if (typeof item === "string" && item.trim()) {
+                alts.push(item.trim());
+              }
+            }
+          }
+          const primary = typeof data?.text === "string" ? data.text.trim() : "";
+          if (primary && !alts.includes(primary)) {
+            alts.unshift(primary);
+          }
+
+          setAudioLevel(0);
+          if (alts.length > 0) {
+            void finalizeSpokenAlternatives(alts);
           } else {
             setError("Не расслышал фразу. Попробуй сказать ещё раз.");
           }
@@ -294,15 +437,18 @@ export function useVoiceRecorder({ themes, onParsed, onPartial }: UseVoiceRecord
           setError(
             data?.message || "Не удалось распознать голос. Попробуй снова или напиши текстом."
           );
+          setAudioLevel(0);
           setStatus("idle");
           void cleanupNativeListeners();
         });
         const endHandle = await NativeSpeech.addListener("end", () => {
+          setAudioLevel(0);
           setStatus("idle");
           void cleanupNativeListeners();
         });
         nativeListenersRef.current = [
           partialHandle,
+          rmsHandle,
           resultHandle,
           errorHandle,
           endHandle,
@@ -311,6 +457,7 @@ export function useVoiceRecorder({ themes, onParsed, onPartial }: UseVoiceRecord
         await NativeSpeech.start({ language: "ru-RU" });
       } catch (err) {
         await cleanupNativeListeners();
+        setAudioLevel(0);
         setStatus("idle");
         const message =
           err instanceof Error && err.message
@@ -396,10 +543,12 @@ export function useVoiceRecorder({ themes, onParsed, onPartial }: UseVoiceRecord
       cleanupMedia();
       setError("Нет доступа к микрофону. Разреши микрофон или впиши игру текстом.");
     }
-  }, [cleanupMedia, cleanupNativeListeners, startWebSpeech, status]);
+  }, [cleanupMedia, cleanupNativeListeners, finalizeSpokenAlternatives, startWebSpeech, status]);
 
   return {
     status,
+    refining,
+    audioLevel,
     error,
     modeLabel,
     clearError: () => setError(null),

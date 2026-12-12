@@ -16,6 +16,7 @@ import { playRetroSfx } from "./retroAudio.ts";
 export interface PlatformerStageProps {
   game: GameDefinition;
   bootKey?: string | number;
+  compact?: boolean;
 }
 
 type ButtonKey = "left" | "right" | "up" | "down" | "a" | "b";
@@ -29,8 +30,8 @@ const INITIAL_PRESSED: Record<ButtonKey, boolean> = {
   b: false,
 };
 
-/** Teal Pebble Game Boy Color handheld console (Play Variant 1: full-width bezel + lit pressed controls). */
-export function PlatformerStage({ game, bootKey }: PlatformerStageProps) {
+/** Teal Pebble Game Boy handheld console (sliding pointer-capture D-Pad + adaptive controls). */
+export function PlatformerStage({ game, bootKey, compact = false }: PlatformerStageProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const simRef = useRef<PlatformerSimState>(
     createPlatformerState(game, 0, { showIntroCard: Boolean(game.introLine) })
@@ -59,6 +60,60 @@ export function PlatformerStage({ game, bootKey }: PlatformerStageProps) {
   const setBtnPressed = useCallback((key: ButtonKey, isDown: boolean) => {
     setPressed((prev) => (prev[key] === isDown ? prev : { ...prev, [key]: isDown }));
   }, []);
+
+  const dpadPointerIdRef = useRef<number | null>(null);
+  const dpadDirRef = useRef<"left" | "right" | "up" | "down" | null>(null);
+
+  const applyDpadDirection = useCallback(
+    (nextDir: "left" | "right" | "up" | "down" | null) => {
+      const prevDir = dpadDirRef.current;
+      if (prevDir === nextDir) return;
+      dpadDirRef.current = nextDir;
+
+      inputRef.current.left = nextDir === "left";
+      inputRef.current.right = nextDir === "right";
+
+      if (nextDir === "up" && prevDir !== "up") {
+        inputRef.current.jumpPressed = true;
+        inputRef.current.jumpHeld = true;
+      } else if (prevDir === "up" && nextDir !== "up") {
+        inputRef.current.jumpHeld = false;
+      }
+
+      if (nextDir === "down" && prevDir !== "down") {
+        inputRef.current.dashPressed = true;
+      }
+
+      setPressed((prev) => ({
+        ...prev,
+        left: nextDir === "left",
+        right: nextDir === "right",
+        up: nextDir === "up",
+        down: nextDir === "down",
+      }));
+    },
+    []
+  );
+
+  const computeDpadDirection = (
+    el: HTMLDivElement,
+    clientX: number,
+    clientY: number
+  ): "left" | "right" | "up" | "down" | null => {
+    const rect = el.getBoundingClientRect();
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    const dx = clientX - cx;
+    const dy = clientY - cy;
+    const deadzone = Math.min(rect.width, rect.height) * 0.11;
+    if (Math.hypot(dx, dy) < deadzone) {
+      return null;
+    }
+    if (Math.abs(dx) >= Math.abs(dy)) {
+      return dx < 0 ? "left" : "right";
+    }
+    return dy < 0 ? "up" : "down";
+  };
 
   const restartGame = useCallback(
     (showIntro = false) => {
@@ -198,8 +253,11 @@ export function PlatformerStage({ game, bootKey }: PlatformerStageProps) {
   const speakerDots = Array.from({ length: 20 });
 
   return (
-    <section className="gbc-play-unit" aria-label={game.title}>
-      {/* Full-width asymmetric dark GBC lens (no left POWER LED, no duplicate title) */}
+    <section
+      className={compact ? "gbc-play-unit gbc-play-unit--compact" : "gbc-play-unit"}
+      aria-label={game.title}
+    >
+      {/* Clean asymmetric dark bezel (zero third-party brand logo) */}
       <div className="gbc-lens">
         <div
           className="gbc-lcd-frame"
@@ -224,123 +282,88 @@ export function PlatformerStage({ game, bootKey }: PlatformerStageProps) {
           className="gbc-wordmark"
           style={{ justifyContent: "space-between", padding: "0 4px" }}
         >
-          <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-            <span className="gbc-wordmark-gb">GAME BOY</span>
-            <span className="gbc-wordmark-color">
-              <span style={{ color: "#C93256" }}>C</span>
-              <span style={{ color: "#634894" }}>O</span>
-              <span style={{ color: "#6AA332" }}>L</span>
-              <span style={{ color: "#D9A414" }}>O</span>
-              <span style={{ color: "#1C7C94" }}>R</span>
-            </span>
-          </div>
+          <span style={{ fontSize: "9px", fontWeight: 800, opacity: 0.72 }}>
+            {totalLevels > 1 ? `УР. ${currentLevelIdx + 1}/${totalLevels}` : "АРКАДА"}
+          </span>
           <span style={{ fontSize: "9px", fontWeight: 800, opacity: 0.78 }}>
-            {totalLevels > 1 ? `УР. ${currentLevelIdx + 1}/${totalLevels} · ` : ""}
             {muted ? "ЗВУК ВЫКЛ" : "ЗВУК ВКЛ"}
           </span>
         </div>
       </div>
 
-      {/* Tactile Teal Pebble control deck with bright pressed feedback */}
+      {/* Tactile Teal Pebble control deck with sliding pointer-capture D-Pad */}
       <div className="gbc-deck" onContextMenu={(e) => e.preventDefault()}>
         <div className="gbc-main-controls">
-          {/* Molded Cross D-Pad */}
-          <div className="dpad-cross">
+          {/* Molded Sliding Cross D-Pad */}
+          <div
+            className="dpad-cross"
+            role="group"
+            aria-label="Крестовина управления"
+            onPointerDown={(e) => {
+              e.preventDefault();
+              dpadPointerIdRef.current = e.pointerId;
+              try {
+                e.currentTarget.setPointerCapture(e.pointerId);
+              } catch {
+                // Ignore in non-DOM test environments
+              }
+              applyDpadDirection(
+                computeDpadDirection(e.currentTarget, e.clientX, e.clientY)
+              );
+            }}
+            onPointerMove={(e) => {
+              if (dpadPointerIdRef.current !== e.pointerId) return;
+              applyDpadDirection(
+                computeDpadDirection(e.currentTarget, e.clientX, e.clientY)
+              );
+            }}
+            onPointerUp={(e) => {
+              if (dpadPointerIdRef.current !== e.pointerId) return;
+              dpadPointerIdRef.current = null;
+              try {
+                e.currentTarget.releasePointerCapture(e.pointerId);
+              } catch {
+                // Ignore capture release errors
+              }
+              applyDpadDirection(null);
+            }}
+            onPointerCancel={(e) => {
+              if (dpadPointerIdRef.current !== e.pointerId) return;
+              dpadPointerIdRef.current = null;
+              applyDpadDirection(null);
+            }}
+          >
             <div className="dpad-dish" />
             <div className="dpad-arm dpad-h">
-              <button
-                type="button"
+              <div
                 aria-label="Влево"
                 className={`dpad-hit dpad-hit-left ${pressed.left ? "is-pressed" : ""}`}
-                onPointerDown={(e) => {
-                  e.preventDefault();
-                  inputRef.current.left = true;
-                  setBtnPressed("left", true);
-                }}
-                onPointerUp={() => {
-                  inputRef.current.left = false;
-                  setBtnPressed("left", false);
-                }}
-                onPointerLeave={() => {
-                  inputRef.current.left = false;
-                  setBtnPressed("left", false);
-                }}
-                onPointerCancel={() => {
-                  inputRef.current.left = false;
-                  setBtnPressed("left", false);
-                }}
               >
                 <ArrowLeft size={22} strokeWidth={2.8} />
-              </button>
+              </div>
               <span className="dpad-spacer" />
-              <button
-                type="button"
+              <div
                 aria-label="Вправо"
                 className={`dpad-hit dpad-hit-right ${pressed.right ? "is-pressed" : ""}`}
-                onPointerDown={(e) => {
-                  e.preventDefault();
-                  inputRef.current.right = true;
-                  setBtnPressed("right", true);
-                }}
-                onPointerUp={() => {
-                  inputRef.current.right = false;
-                  setBtnPressed("right", false);
-                }}
-                onPointerLeave={() => {
-                  inputRef.current.right = false;
-                  setBtnPressed("right", false);
-                }}
-                onPointerCancel={() => {
-                  inputRef.current.right = false;
-                  setBtnPressed("right", false);
-                }}
               >
                 <ArrowRight size={22} strokeWidth={2.8} />
-              </button>
+              </div>
             </div>
 
             <div className="dpad-arm dpad-v">
-              <button
-                type="button"
+              <div
                 aria-label="Прыжок вверх"
                 className={`dpad-hit dpad-hit-up ${pressed.up ? "is-pressed" : ""}`}
-                onPointerDown={(e) => {
-                  e.preventDefault();
-                  inputRef.current.jumpPressed = true;
-                  inputRef.current.jumpHeld = true;
-                  setBtnPressed("up", true);
-                }}
-                onPointerUp={() => {
-                  inputRef.current.jumpHeld = false;
-                  setBtnPressed("up", false);
-                }}
-                onPointerLeave={() => {
-                  inputRef.current.jumpHeld = false;
-                  setBtnPressed("up", false);
-                }}
-                onPointerCancel={() => {
-                  inputRef.current.jumpHeld = false;
-                  setBtnPressed("up", false);
-                }}
               >
                 <ArrowUp size={20} strokeWidth={2.8} />
-              </button>
+              </div>
               <span className="dpad-spacer-v" />
-              <button
-                type="button"
+              <div
                 aria-label="Рывок вниз"
                 className={`dpad-hit dpad-hit-down ${pressed.down ? "is-pressed" : ""}`}
-                onPointerDown={(e) => {
-                  e.preventDefault();
-                  inputRef.current.dashPressed = true;
-                  setBtnPressed("down", true);
-                }}
-                onPointerUp={() => setBtnPressed("down", false)}
-                onPointerLeave={() => setBtnPressed("down", false)}
-                onPointerCancel={() => setBtnPressed("down", false)}
               >
                 <ArrowDown size={20} strokeWidth={2.8} />
-              </button>
+              </div>
             </div>
 
             <div className="dpad-core">

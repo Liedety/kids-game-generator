@@ -1,10 +1,14 @@
 import type { FastifyPluginAsync } from "fastify";
 import {
+  LoginPinRequestSchema,
   RedeemTransferRequestSchema,
   RegisterNicknameRequestSchema,
+  UpdatePinRequestSchema,
   type AuthSessionResponse,
+  type CheckNicknameResponse,
   type SuggestNicknameResponse,
   type TransferCodeResponse,
+  type UserPinResponse,
   type UserProfile,
 } from "@kids-game/shared";
 import { AppError } from "../errors.js";
@@ -21,10 +25,86 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
     }
 
     const session: AuthSessionResponse = app.ctx.authService.registerNickname(
-      parsed.data.nickname
+      parsed.data.nickname,
+      parsed.data.pin
     );
     return reply.code(201).send(session);
   });
+
+  app.get(
+    "/api/auth/check-nickname",
+    async (request): Promise<CheckNicknameResponse> => {
+      const rawNickname =
+        typeof (request.query as { nickname?: unknown })?.nickname === "string"
+          ? ((request.query as { nickname?: string }).nickname ?? "")
+          : "";
+      return app.ctx.authService.checkNickname(rawNickname);
+    }
+  );
+
+  app.post(
+    "/api/auth/login-pin",
+    {
+      config: {
+        rateLimit: {
+          max: 10,
+          timeWindow: "10 minutes",
+        },
+      },
+    },
+    async (request): Promise<AuthSessionResponse> => {
+      const parsed = LoginPinRequestSchema.safeParse(request.body ?? {});
+      if (!parsed.success) {
+        throw new AppError({
+          statusCode: 400,
+          code: "INVALID_PIN",
+          message: "Введи корректный ник и 4-значный PIN.",
+        });
+      }
+      return app.ctx.authService.loginWithPin(
+        parsed.data.nickname,
+        parsed.data.pin
+      );
+    }
+  );
+
+  app.get(
+    "/api/auth/pin",
+    { preHandler: [app.ctx.requireAuth] },
+    async (request): Promise<UserPinResponse> => {
+      if (!request.user) {
+        throw new AppError({
+          statusCode: 401,
+          code: "UNAUTHORIZED",
+          message: "Войди по никнейму, чтобы увидеть PIN.",
+        });
+      }
+      return app.ctx.authService.getOrCreateUserPin(request.user.id);
+    }
+  );
+
+  app.put(
+    "/api/auth/pin",
+    { preHandler: [app.ctx.requireAuth] },
+    async (request): Promise<UserPinResponse> => {
+      if (!request.user) {
+        throw new AppError({
+          statusCode: 401,
+          code: "UNAUTHORIZED",
+          message: "Войди по никнейму, чтобы изменить PIN.",
+        });
+      }
+      const parsed = UpdatePinRequestSchema.safeParse(request.body ?? {});
+      if (!parsed.success) {
+        throw new AppError({
+          statusCode: 400,
+          code: "INVALID_PIN",
+          message: "PIN должен состоять из 4 цифр.",
+        });
+      }
+      return app.ctx.authService.updateUserPin(request.user.id, parsed.data.pin);
+    }
+  );
 
   app.get(
     "/api/auth/suggest-nickname",

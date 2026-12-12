@@ -518,4 +518,90 @@ describe("seed, publish platformer moderation, and catalog API (T4)", () => {
       await app.close();
     }
   });
+
+  it("clones a published game into another player's draft via POST /api/games/:id/remix", async () => {
+    const app = await buildApp({
+      config: { databasePath: ":memory:" },
+    });
+
+    try {
+      const regA = await app.inject({
+        method: "POST",
+        url: "/api/auth/register-nickname",
+        payload: { nickname: "АвторОригинал" },
+      });
+      const playerA = AuthSessionResponseSchema.parse(regA.json());
+
+      const regB = await app.inject({
+        method: "POST",
+        url: "/api/auth/register-nickname",
+        payload: { nickname: "РемиксерКостя" },
+      });
+      const playerB = AuthSessionResponseSchema.parse(regB.json());
+
+      const draftId = insertDraftGame(
+        app,
+        playerA.user.id,
+        structuredClone(SAMPLE_GAMES[0]),
+        { id: "remix-secret-draft", status: "draft" }
+      );
+      const pubId = insertDraftGame(
+        app,
+        playerA.user.id,
+        structuredClone(SAMPLE_GAMES[1]),
+        {
+          id: "remix-source-pub",
+          status: "published",
+          publishedAt: "2026-12-10T20:00:00.000Z",
+        }
+      );
+
+      const unauthRes = await app.inject({
+        method: "POST",
+        url: `/api/games/${pubId}/remix`,
+        payload: {},
+      });
+      expect(unauthRes.statusCode).toBe(401);
+
+      const missingRes = await app.inject({
+        method: "POST",
+        url: "/api/games/does-not-exist/remix",
+        headers: { authorization: `Bearer ${playerB.token}` },
+        payload: {},
+      });
+      expect(missingRes.statusCode).toBe(404);
+
+      const draftRemixRes = await app.inject({
+        method: "POST",
+        url: `/api/games/${draftId}/remix`,
+        headers: { authorization: `Bearer ${playerB.token}` },
+        payload: {},
+      });
+      expect(draftRemixRes.statusCode).toBe(403);
+
+      const okRes = await app.inject({
+        method: "POST",
+        url: `/api/games/${pubId}/remix`,
+        headers: { authorization: `Bearer ${playerB.token}` },
+        payload: {},
+      });
+      expect(okRes.statusCode).toBe(201);
+      const remixed = GameResponseSchema.parse(okRes.json()).game;
+      expect(remixed.id).not.toBe(pubId);
+      expect(remixed.authorId).toBe(playerB.user.id);
+      expect(remixed.status).toBe("draft");
+      expect(remixed.version).toBe(1);
+      expect(remixed.lastChangeSummary).toContain("АвторОригинал");
+
+      const mineB = await app.inject({
+        method: "GET",
+        url: "/api/games/mine",
+        headers: { authorization: `Bearer ${playerB.token}` },
+      });
+      const gamesB = MyGamesResponseSchema.parse(mineB.json()).games;
+      expect(gamesB.some((g) => g.id === remixed.id)).toBe(true);
+    } finally {
+      await app.close();
+    }
+  });
 });

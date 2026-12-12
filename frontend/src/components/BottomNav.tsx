@@ -36,10 +36,6 @@ export function BottomNav() {
   return (
     <nav className="gbc-dock" aria-label="Основная навигация">
       <div className="gbc-dock-track">
-        <div
-          className="gbc-dock-indicator"
-          style={{ transform: `translateX(${activeIdx * 100}%)` }}
-        />
         {tabs.map((tab) => (
           <NavLink
             key={tab.to}

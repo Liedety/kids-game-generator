@@ -5,8 +5,10 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   ApiErrorResponseSchema,
   AuthSessionResponseSchema,
+  CheckNicknameResponseSchema,
   SuggestNicknameResponseSchema,
   TransferCodeResponseSchema,
+  UserPinResponseSchema,
 } from "@kids-game/shared";
 import { buildApp } from "../app.js";
 import { createDbClient } from "../db/client.js";
@@ -278,6 +280,122 @@ describe("health, SQLite, CORS, and auth (ФТ-1)", () => {
           code: "TRANSFER_CODE_LIMIT_EXCEEDED",
         });
       }
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("supports 4-digit PIN registration, nickname check, PIN login, and PIN read/update", async () => {
+    const app = await buildApp({
+      config: { databasePath: ":memory:" },
+    });
+
+    try {
+      // 1) Register with explicit 4-digit PIN
+      const regRes = await app.inject({
+        method: "POST",
+        url: "/api/auth/register-nickname",
+        payload: { nickname: "ЛунныйТигр74", pin: "4827" },
+      });
+      expect(regRes.statusCode).toBe(201);
+      const created = AuthSessionResponseSchema.parse(regRes.json());
+
+      const pinRes = await app.inject({
+        method: "GET",
+        url: "/api/auth/pin",
+        headers: { authorization: `Bearer ${created.token}` },
+      });
+      expect(pinRes.statusCode).toBe(200);
+      expect(UserPinResponseSchema.parse(pinRes.json())).toEqual({ pin: "4827" });
+
+      // 2) Check nickname endpoint (existing, free, invalid, moderated)
+      const checkExisting = await app.inject({
+        method: "GET",
+        url: `/api/auth/check-nickname?nickname=${encodeURIComponent("лунныйтигр74")}`,
+      });
+      expect(checkExisting.statusCode).toBe(200);
+      expect(CheckNicknameResponseSchema.parse(checkExisting.json())).toMatchObject({
+        valid: true,
+        exists: true,
+        hasPin: true,
+        nickname: "ЛунныйТигр74",
+      });
+
+      const checkFree = await app.inject({
+        method: "GET",
+        url: `/api/auth/check-nickname?nickname=${encodeURIComponent("НовыйНик99")}`,
+      });
+      expect(checkFree.statusCode).toBe(200);
+      expect(CheckNicknameResponseSchema.parse(checkFree.json())).toMatchObject({
+        valid: true,
+        exists: false,
+        hasPin: false,
+      });
+
+      const checkShort = await app.inject({
+        method: "GET",
+        url: "/api/auth/check-nickname?nickname=ab",
+      });
+      expect(CheckNicknameResponseSchema.parse(checkShort.json()).valid).toBe(false);
+
+      // 3) Login with PIN (wrong rejected, correct creates new session for same user)
+      const badPinRes = await app.inject({
+        method: "POST",
+        url: "/api/auth/login-pin",
+        payload: { nickname: "ЛунныйТигр74", pin: "0000" },
+      });
+      expect(badPinRes.statusCode).toBe(401);
+      expect(badPinRes.json().error.code).toBe("INVALID_PIN");
+
+      const loginOkRes = await app.inject({
+        method: "POST",
+        url: "/api/auth/login-pin",
+        payload: { nickname: "лунныйтигр74", pin: "4827" },
+      });
+      expect(loginOkRes.statusCode).toBe(200);
+      const loggedIn = AuthSessionResponseSchema.parse(loginOkRes.json());
+      expect(loggedIn.user.id).toBe(created.user.id);
+      expect(loggedIn.token).not.toBe(created.token);
+
+      // 4) Update PIN and verify old PIN rejected / new PIN accepted
+      const updateRes = await app.inject({
+        method: "PUT",
+        url: "/api/auth/pin",
+        headers: { authorization: `Bearer ${created.token}` },
+        payload: { pin: "9135" },
+      });
+      expect(updateRes.statusCode).toBe(200);
+      expect(UserPinResponseSchema.parse(updateRes.json())).toEqual({ pin: "9135" });
+
+      const oldPinAfterUpdate = await app.inject({
+        method: "POST",
+        url: "/api/auth/login-pin",
+        payload: { nickname: "ЛунныйТигр74", pin: "4827" },
+      });
+      expect(oldPinAfterUpdate.statusCode).toBe(401);
+
+      const newPinOk = await app.inject({
+        method: "POST",
+        url: "/api/auth/login-pin",
+        payload: { nickname: "ЛунныйТигр74", pin: "9135" },
+      });
+      expect(newPinOk.statusCode).toBe(200);
+
+      // 5) Legacy user without explicit PIN still gets auto-generated 4-digit PIN
+      const legacyReg = await app.inject({
+        method: "POST",
+        url: "/api/auth/register-nickname",
+        payload: { nickname: "СтарыйИгрок1" },
+      });
+      expect(legacyReg.statusCode).toBe(201);
+      const legacySession = AuthSessionResponseSchema.parse(legacyReg.json());
+      const legacyPinRes = await app.inject({
+        method: "GET",
+        url: "/api/auth/pin",
+        headers: { authorization: `Bearer ${legacySession.token}` },
+      });
+      expect(legacyPinRes.statusCode).toBe(200);
+      expect(UserPinResponseSchema.parse(legacyPinRes.json()).pin).toMatch(/^\d{4}$/);
     } finally {
       await app.close();
     }

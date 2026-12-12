@@ -14,7 +14,9 @@ export type RetroSfxKind =
   | "teleport"
   | "hurt"
   | "levelClear"
-  | "win";
+  | "win"
+  | "micStart"
+  | "micStop";
 
 let audioCtx: AudioContext | null = null;
 
@@ -131,6 +133,14 @@ export function playRetroSfx(kind: RetroSfxKind, muted = false): void {
         playTone(ctx, 659, 659, 0.09, "square", 0.07, 0.09);
         playTone(ctx, 784, 784, 0.09, "square", 0.07, 0.18);
         playTone(ctx, 1046, 1046, 0.24, "square", 0.08, 0.27);
+        break;
+      case "micStart":
+        playTone(ctx, 523, 659, 0.07, "triangle", 0.08, 0);
+        playTone(ctx, 784, 784, 0.1, "triangle", 0.08, 0.07);
+        break;
+      case "micStop":
+        playTone(ctx, 659, 523, 0.07, "triangle", 0.08, 0);
+        playTone(ctx, 440, 440, 0.1, "triangle", 0.07, 0.07);
         break;
     }
   } catch {

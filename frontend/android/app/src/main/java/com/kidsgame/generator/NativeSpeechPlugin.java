@@ -8,6 +8,7 @@ import android.speech.RecognitionListener;
 import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
 import androidx.activity.result.ActivityResult;
+import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.PermissionState;
 import com.getcapacitor.Plugin;
@@ -30,6 +31,7 @@ public class NativeSpeechPlugin extends Plugin {
     private SpeechRecognizer speechRecognizer;
     private String lastPartial = "";
     private boolean sessionFinished = true;
+    private long lastRmsEmitMs = 0L;
 
     @PluginMethod
     public void start(PluginCall call) {
@@ -75,7 +77,19 @@ public class NativeSpeechPlugin extends Plugin {
                         public void onBeginningOfSpeech() {}
 
                         @Override
-                        public void onRmsChanged(float rmsdB) {}
+                        public void onRmsChanged(float rmsdB) {
+                            if (sessionFinished) {
+                                return;
+                            }
+                            long now = System.currentTimeMillis();
+                            if (now - lastRmsEmitMs < 60L) {
+                                return;
+                            }
+                            lastRmsEmitMs = now;
+                            float clamped = Math.max(-2f, Math.min(10f, rmsdB));
+                            float level = (clamped + 2f) / 12f;
+                            notifyListeners("rms", new JSObject().put("level", level));
+                        }
 
                         @Override
                         public void onBufferReceived(byte[] buffer) {}
@@ -113,13 +127,23 @@ public class NativeSpeechPlugin extends Plugin {
                             }
                             sessionFinished = true;
 
-                            String text = extractFirstText(results);
+                            ArrayList<String> allMatches = extractAllTexts(results);
+                            String text = allMatches.isEmpty() ? "" : allMatches.get(0);
                             if (text.isEmpty() && lastPartial != null) {
                                 text = lastPartial.trim();
+                                if (!text.isEmpty()) {
+                                    allMatches.add(text);
+                                }
                             }
 
                             if (!text.isEmpty()) {
-                                notifyListeners("result", new JSObject().put("text", text));
+                                JSObject payload = new JSObject().put("text", text);
+                                JSArray alts = new JSArray();
+                                for (String item : allMatches) {
+                                    alts.put(item);
+                                }
+                                payload.put("alternatives", alts);
+                                notifyListeners("result", payload);
                             } else {
                                 JSObject errPayload = new JSObject();
                                 errPayload.put("code", "NO_MATCH");
@@ -173,15 +197,26 @@ public class NativeSpeechPlugin extends Plugin {
             return;
         }
         String text = "";
+        JSArray alts = new JSArray();
         if (result.getResultCode() == Activity.RESULT_OK && result.getData() != null) {
             ArrayList<String> matches = result.getData().getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
-            if (matches != null && !matches.isEmpty() && matches.get(0) != null) {
-                text = matches.get(0).trim();
+            if (matches != null) {
+                for (String item : matches) {
+                    if (item != null && !item.trim().isEmpty()) {
+                        String trimmed = item.trim();
+                        if (text.isEmpty()) {
+                            text = trimmed;
+                        }
+                        alts.put(trimmed);
+                    }
+                }
             }
         }
 
         if (!text.isEmpty()) {
-            notifyListeners("result", new JSObject().put("text", text));
+            JSObject payload = new JSObject().put("text", text);
+            payload.put("alternatives", alts);
+            notifyListeners("result", payload);
         }
         notifyListeners("end", new JSObject());
         call.resolve(new JSObject().put("mode", "intent").put("text", text));
@@ -222,12 +257,35 @@ public class NativeSpeechPlugin extends Plugin {
         intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
         intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, language);
         intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, language);
-        intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3);
+        intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5);
+        intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 3000L);
+        intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 2500L);
+        intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 3500L);
         intent.putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, getContext().getPackageName());
         if (includePartial) {
             intent.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
         }
         return intent;
+    }
+
+    private static ArrayList<String> extractAllTexts(Bundle bundle) {
+        ArrayList<String> unique = new ArrayList<>();
+        if (bundle == null) {
+            return unique;
+        }
+        ArrayList<String> matches = bundle.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+        if (matches == null) {
+            return unique;
+        }
+        for (String item : matches) {
+            if (item != null) {
+                String trimmed = item.trim();
+                if (!trimmed.isEmpty() && !unique.contains(trimmed)) {
+                    unique.add(trimmed);
+                }
+            }
+        }
+        return unique;
     }
 
     private void cleanupRecognizerOnUiThread() {
