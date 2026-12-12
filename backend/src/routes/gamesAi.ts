@@ -5,6 +5,7 @@ import {
   GameDefinitionSchema,
   type GameRecord,
   GenerateGameRequestSchema,
+  hasEmoji,
   ReviseGameRequestSchema,
 } from "@kids-game/shared";
 import { mapGameRowToRecord, type GameRowBase } from "../db/gameMapper.js";
@@ -26,6 +27,7 @@ export function extractAiRateLimitKey(
     if (token) {
       const user = app.ctx.authService.authenticateToken(token);
       if (user) {
+        request.user = user;
         return `user:${user.id}`;
       }
     }
@@ -225,9 +227,26 @@ export const gamesAiRoutes: FastifyPluginAsync = async (app) => {
         });
       }
 
-      const currentDefinition = GameDefinitionSchema.parse(
-        JSON.parse(row.definition_json) as unknown
-      );
+      let rawDefinition: unknown;
+      try {
+        rawDefinition = JSON.parse(row.definition_json) as unknown;
+      } catch {
+        throw new AppError({
+          statusCode: 422,
+          code: "INVALID_GAME_DEFINITION",
+          message: "Сохранённая структура игры повреждена или устарела.",
+        });
+      }
+
+      const currentDefParsed = GameDefinitionSchema.safeParse(rawDefinition);
+      if (!currentDefParsed.success) {
+        throw new AppError({
+          statusCode: 422,
+          code: "INVALID_GAME_DEFINITION",
+          message: "Сохранённая структура игры повреждена или устарела.",
+        });
+      }
+      const currentDefinition = currentDefParsed.data;
 
       const revised = await reviseGame(
         currentDefinition,
@@ -246,6 +265,16 @@ export const gamesAiRoutes: FastifyPluginAsync = async (app) => {
         ...outputDefModeration.violations,
         ...outputSummaryModeration.violations,
       ];
+      if (
+        hasEmoji(JSON.stringify(revised.definition)) ||
+        hasEmoji(revised.changeSummary)
+      ) {
+        outputViolations.push({
+          type: "invalid_schema",
+          field: "definition",
+          reason: "Эмодзи запрещены в описании игры.",
+        });
+      }
       if (outputViolations.length > 0) {
         throw new AppError({
           statusCode: 422,
@@ -260,7 +289,7 @@ export const gamesAiRoutes: FastifyPluginAsync = async (app) => {
       const now = app.ctx.now().toISOString();
       const definitionJson = JSON.stringify(revised.definition);
 
-      app.ctx.db
+      const updateResult = app.ctx.db
         .prepare(
           `UPDATE games
            SET version = ?,
@@ -271,7 +300,7 @@ export const gamesAiRoutes: FastifyPluginAsync = async (app) => {
                definition_json = ?,
                last_change_summary = ?,
                updated_at = ?
-           WHERE id = ?`
+           WHERE id = ? AND version = ?`
         )
         .run(
           nextVersion,
@@ -282,8 +311,19 @@ export const gamesAiRoutes: FastifyPluginAsync = async (app) => {
           definitionJson,
           revised.changeSummary,
           now,
-          row.id
+          row.id,
+          row.version
         );
+
+      if (updateResult.changes === 0) {
+        throw new AppError({
+          statusCode: 409,
+          code: "VERSION_CONFLICT",
+          message:
+            "Игра уже была изменена другим запросом. Обнови страницу и попробуй ещё раз.",
+          retryable: true,
+        });
+      }
 
       const updatedRow = app.ctx.db
         .prepare(

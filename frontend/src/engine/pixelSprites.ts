@@ -993,6 +993,65 @@ export interface Sprite16BitOptions {
   alpha?: number;
   flashWhite?: boolean;
   crown?: boolean;
+  blink?: boolean;
+  spriteId?: string;
+}
+
+export const CLOSED_HELMET_SPRITES = new Set<string>([
+  "astronaut",
+  "knight",
+  "ninja",
+]);
+
+/**
+ * Deterministic 120ms blink window every ~3.4-3.8 seconds based on nowMs.
+ */
+export function isBlinkWindow(nowMs: number, seedOffset = 0): boolean {
+  if (!Number.isFinite(nowMs) || nowMs < 0) return false;
+  const period = 3400 + (Math.abs(Math.round(seedOffset)) % 5) * 100;
+  const phase = (Math.floor(nowMs + Math.abs(seedOffset)) % period + period) % period;
+  return phase >= period - 120;
+}
+
+/**
+ * Returns true when a sprite should blink (skips closed helmets such as astronaut, knight, ninja).
+ */
+export function shouldSpriteBlink(
+  nowMs: number,
+  spriteId?: string,
+  seedOffset = 0
+): boolean {
+  if (spriteId && CLOSED_HELMET_SPRITES.has(spriteId)) return false;
+  return isBlinkWindow(nowMs, seedOffset);
+}
+
+function isEyeBandPixel(
+  getChar: (r: number, c: number) => string,
+  r: number,
+  c: number,
+  cols: number
+): boolean {
+  if (r < 2 || r > 5) return false;
+  const ch = getChar(r, c);
+  if (ch !== "E" && ch !== "W") return false;
+
+  // Skip wide horizontal bands of 4+ consecutive 'E' pixels (bandanas, visors, masks)
+  let runStart = c;
+  while (runStart > 0 && getChar(r, runStart - 1) === "E") runStart -= 1;
+  let runEnd = c;
+  while (runEnd < cols - 1 && getChar(r, runEnd + 1) === "E") runEnd += 1;
+  if (ch === "E" && runEnd - runStart + 1 >= 4) return false;
+
+  const other = ch === "E" ? "W" : "E";
+  const hasComplementaryNeighbor =
+    getChar(r, c - 1) === other ||
+    getChar(r, c + 1) === other ||
+    getChar(r - 1, c) === other ||
+    getChar(r + 1, c) === other;
+  if (hasComplementaryNeighbor) return true;
+
+  const flankedByPrimary = getChar(r, c - 1) === "#" || getChar(r, c + 1) === "#";
+  return flankedByPrimary && ch === "E" && runEnd - runStart + 1 <= 2;
 }
 
 export function drawPixelSprite(
@@ -1142,9 +1201,15 @@ export function drawPixelSprite16Bit(
       } else if (ch === "A") {
         ctx.fillStyle = opts.accent;
       } else if (ch === "E") {
-        ctx.fillStyle = "#121820";
+        ctx.fillStyle =
+          opts.blink && isEyeBandPixel(getChar, r, c, cols)
+            ? primaryDark
+            : "#121820";
       } else if (ch === "W") {
-        ctx.fillStyle = "#F7F4E8";
+        ctx.fillStyle =
+          opts.blink && isEyeBandPixel(getChar, r, c, cols)
+            ? opts.primary
+            : "#F7F4E8";
       } else {
         continue;
       }
@@ -1398,8 +1463,15 @@ export function renderHeroWithGear16Bit(
   }
 
   // 2. Base hero 12x12 sprite (pass squash=1 since outer transform already applies squash)
+  const autoBlink =
+    opts.blink !== undefined
+      ? opts.blink
+      : nowMs > 0
+        ? shouldSpriteBlink(nowMs, opts.spriteId)
+        : false;
   drawPixelSprite16Bit(ctx, matrix, drawX, drawY, {
     ...opts,
+    blink: autoBlink,
     squashX: 1,
     squashY: 1,
   });

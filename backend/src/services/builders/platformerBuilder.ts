@@ -24,14 +24,130 @@ import {
   type VerticalBlockType,
   type WindZoneDef,
 } from "@kids-game/shared";
+import { diffMult, mulberry32 } from "./common.js";
 
-const ELEVATION_BANDS = [114, 100, 88] as const;
+const ELEVATION_BANDS = [124, 112, 100, 88, 76, 64] as const;
+const MAX_BAND_IDX = ELEVATION_BANDS.length - 1;
 const LEVEL_H = 144;
 const GROUND_H = 16;
 const PLAT_H = 7;
 
 const HORIZ_SET = new Set<string>(HORIZONTAL_BLOCK_TYPES);
 const VERT_SET = new Set<string>(VERTICAL_BLOCK_TYPES);
+
+const BIOME_BLOCK_WEIGHTS: Partial<
+  Record<BiomeType, Partial<Record<HorizontalBlockType, number>>>
+> = {
+  snow: {
+    high_drop: 2.2,
+    gap: 1.8,
+    bounce: 1.6,
+  },
+  space: {
+    tiny_islands: 2.4,
+    bounce: 2.0,
+    wind_geyser: 1.8,
+    teleport_shortcut: 1.6,
+  },
+  castle: {
+    stairs: 2.2,
+    key_high: 2.2,
+    split_path: 1.8,
+  },
+  lava: {
+    bridge_chasm: 2.4,
+    hazard_moving: 2.2,
+    high_drop: 1.6,
+  },
+};
+
+interface PacingMetrics {
+  tension: number;
+  gapMin: number;
+  gapMax: number;
+  platWidthMin: number;
+  platWidthMax: number;
+  rollGap: (rng: () => number, compact?: boolean) => number;
+  rollPlatW: (rng: () => number, scale?: number, compact?: boolean) => number;
+}
+
+function clampNum(v: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, v));
+}
+
+function hasPlatformOverlap(
+  platforms: PlatformTile[],
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  pad = 4
+): boolean {
+  return platforms.some(
+    (p) =>
+      p.kind !== "hazard" &&
+      x < p.x + p.w + pad &&
+      x + w + pad > p.x &&
+      y < p.y + p.h + pad &&
+      y + h + pad > p.y
+  );
+}
+
+function computePacingMetrics(
+  difficulty: Difficulty,
+  levelIndex: number,
+  totalLevels: number,
+  subgenre: PlatformerBlueprint["subgenre"]
+): PacingMetrics {
+  const levelProgress = totalLevels <= 1 ? 0.5 : levelIndex / (totalLevels - 1);
+  const diffFactor = difficulty === "easy" ? 0 : difficulty === "hard" ? 1 : 0.5;
+  const tension = clampNum(0.55 * diffFactor + 0.45 * levelProgress, 0, 1);
+
+  const gapMin = Math.round(18 + tension * 8); // [18..26]
+  const rawGapMax = Math.round(22 + tension * 12); // [22..34]
+  const gapMax = subgenre === "runner" ? Math.min(30, rawGapMax) : rawGapMax;
+  const platWidthMin = Math.round(64 - tension * 34); // [64..30]
+  const platWidthMax = Math.round(90 - tension * 38); // [90..52]
+
+  return {
+    tension,
+    gapMin,
+    gapMax,
+    platWidthMin,
+    platWidthMax,
+    rollGap(rng: () => number, compact = false): number {
+      const base = gapMin + rng() * Math.max(1, gapMax - gapMin);
+      const val = compact ? base - 4 : base;
+      return clampNum(Math.round(val), 18, subgenre === "runner" ? 30 : 34);
+    },
+    rollPlatW(rng: () => number, scale = 1, compact = false): number {
+      const base = platWidthMin + rng() * Math.max(1, platWidthMax - platWidthMin);
+      const scaled = base * scale * (compact ? 0.85 : 1);
+      return clampNum(Math.round(scaled), 30, 90);
+    },
+  };
+}
+
+function pickWeightedHorizontalBlock(
+  pool: HorizontalBlockType[],
+  rng: () => number,
+  biome?: BiomeType
+): HorizontalBlockType {
+  const weights = biome ? BIOME_BLOCK_WEIGHTS[biome] : undefined;
+  if (!weights) {
+    return pool[Math.floor(rng() * pool.length)];
+  }
+  let total = 0;
+  for (const b of pool) {
+    total += weights[b] ?? 1;
+  }
+  let r = rng() * total;
+  for (const b of pool) {
+    r -= weights[b] ?? 1;
+    if (r <= 0) return b;
+  }
+  return pool[pool.length - 1];
+}
 
 const FLYER_SPRITES = new Set<string>([
   "bat",
@@ -44,21 +160,8 @@ const FLYER_SPRITES = new Set<string>([
 
 const JUMPER_SPRITES = new Set<string>(["slime", "snowman", "spider"]);
 
-function mulberry32(seed: number): () => number {
-  let a = seed >>> 0;
-  return () => {
-    a |= 0;
-    a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
 function diffSpeedMult(difficulty: Difficulty): number {
-  if (difficulty === "easy") return 0.85;
-  if (difficulty === "hard") return 1.2;
-  return 1.0;
+  return diffMult(difficulty, 1.2);
 }
 
 export function inferEnemyBehavior(sprite: EnemySpriteId): EnemyBehavior {
@@ -84,22 +187,30 @@ function resolveCollectibleItemSprite(
 function stepElevation(
   currentBandIdx: number,
   rng: () => number,
-  preferredDelta?: -1 | 0 | 1
+  preferredDelta?: -1 | 0 | 1 | 2,
+  progress01 = 0
 ): number {
   let delta = preferredDelta;
   if (delta === undefined) {
-    if (rng() < 0.2) {
+    // Gently raise base elevation as the level progresses across its 3 acts
+    const targetBand = clampNum(Math.round(progress01 * 3.6), 0, MAX_BAND_IDX);
+    if (rng() < 0.16) {
       delta = 0;
+    } else if (currentBandIdx < targetBand) {
+      // Allow occasional 2-band climb (24px <= 28px jump limit)
+      delta = currentBandIdx + 2 <= MAX_BAND_IDX && rng() < 0.35 ? 2 : 1;
+    } else if (currentBandIdx > targetBand + 1) {
+      delta = -1;
     } else if (currentBandIdx === 0) {
       delta = 1;
-    } else if (currentBandIdx >= ELEVATION_BANDS.length - 1) {
+    } else if (currentBandIdx >= MAX_BAND_IDX) {
       delta = -1;
     } else {
-      delta = rng() < 0.5 ? -1 : 1;
+      delta = rng() < 0.55 ? 1 : -1;
     }
   }
   const next = currentBandIdx + delta;
-  return Math.max(0, Math.min(ELEVATION_BANDS.length - 1, next));
+  return clampNum(next, 0, MAX_BAND_IDX);
 }
 
 function biomeSurfaceKind(
@@ -120,7 +231,9 @@ function normalizeHorizontalBlocks(
   isFinalLevel: boolean,
   rng: () => number,
   subgenre: PlatformerBlueprint["subgenre"] = "classic",
-  usedFirstBlocks?: Set<HorizontalBlockType>
+  usedFirstBlocks?: Set<HorizontalBlockType>,
+  biome?: BiomeType,
+  includeBoss = true
 ): HorizontalBlockType[] {
   const allCandidates: HorizontalBlockType[] = [
     "gap",
@@ -150,7 +263,7 @@ function normalizeHorizontalBlocks(
   const pickFresh = (avoid: Set<string>): HorizontalBlockType => {
     const fresh = middleCandidates.filter((b) => !avoid.has(b));
     const pool = fresh.length > 0 ? fresh : middleCandidates;
-    return pool[Math.floor(rng() * pool.length)];
+    return pickWeightedHorizontalBlock(pool, rng, biome);
   };
 
   const middle: HorizontalBlockType[] = [];
@@ -165,11 +278,11 @@ function normalizeHorizontalBlocks(
     if (HORIZ_SET.has(b)) {
       middle.push(b as HorizontalBlockType);
     } else {
-      middle.push(middleCandidates[Math.floor(rng() * middleCandidates.length)]);
+      middle.push(pickWeightedHorizontalBlock(middleCandidates, rng, biome));
     }
   }
 
-  while (middle.length < 3) {
+  while (middle.length < 4) {
     const avoid = new Set<string>(middle);
     middle.push(pickFresh(avoid));
   }
@@ -204,7 +317,8 @@ function normalizeHorizontalBlocks(
     usedFirstBlocks.add(trimmedMiddle[0]);
   }
 
-  const endBlock: HorizontalBlockType = isFinalLevel ? "boss_goal" : "goal";
+  const endBlock: HorizontalBlockType =
+    isFinalLevel && includeBoss ? "boss_goal" : "goal";
 
   return ["start", ...trimmedMiddle, endBlock];
 }
@@ -255,16 +369,26 @@ function buildHorizontalLevel(
   usedFirstMiddleBlocks?: Set<HorizontalBlockType>
 ): LevelDef {
   const isFinal = levelIndex === totalLevels - 1;
+  const wantsBoss =
+    isFinal &&
+    (bp.blocks.includes("boss_goal") ||
+      Boolean(bp.bossSprite || bp.bossPattern || bp.bossHp));
   const blocks = normalizeHorizontalBlocks(
     bp.blocks,
     isFinal,
     rng,
     subgenre,
-    usedFirstMiddleBlocks
+    usedFirstMiddleBlocks,
+    bp.biome,
+    wantsBoss
   );
+  const pacing = computePacingMetrics(difficulty, levelIndex, totalLevels, subgenre);
   const spdMult = diffSpeedMult(difficulty);
   const defaultBehavior = inferEnemyBehavior(bp.enemySprite);
   const allowSecondEnemy = difficulty !== "easy" && levelIndex >= 1;
+  const middleCount = Math.max(1, blocks.length - 2);
+  let breatherPlaced = false;
+  let secretPlaced = false;
 
   const platforms: PlatformTile[] = [];
   const enemies: EnemyDef[] = [];
@@ -339,9 +463,87 @@ function buildHorizontalLevel(
 
   for (let i = 0; i < blocks.length; i += 1) {
     const block = blocks[i];
+    const isMiddle = i > 0 && i < blocks.length - 1;
+    const middleIdx = i - 1;
+    const progress01 = isMiddle ? middleIdx / Math.max(1, middleCount - 1) : i / Math.max(1, blocks.length - 1);
+    const isCompact = cursorX > 900 || blocks.length >= 7;
     const cursorY = ELEVATION_BANDS[bandIdx];
     const jitterW = Math.round((rng() - 0.5) * 8); // [-4..+4]
-    const gapStep = 22 + Math.round(rng() * 4); // [22..26]
+    const gapStep = pacing.rollGap(rng, isCompact);
+    const snowBonusW = bp.biome === "snow" ? 12 : 0;
+    const spaceDeltaW = bp.biome === "space" ? -4 : 0;
+
+    // 3-act structure: insert 1 calm breather between Act 1 (warmup) and Act 2 (challenge)
+    if (
+      isMiddle &&
+      middleIdx === 1 &&
+      !breatherPlaced &&
+      cursorX < 920 &&
+      platforms.length < 48
+    ) {
+      breatherPlaced = true;
+      const breatherW = clampNum(Math.round(52 + rng() * 14 + snowBonusW * 0.5), 48, 68);
+      const breatherKind: PlatformKind = bp.biome === "snow" ? "ice" : "solid";
+      platforms.push({
+        x: cursorX,
+        y: cursorY,
+        w: breatherW,
+        h: GROUND_H,
+        kind: breatherKind,
+      });
+      const prevCpLen = checkpoints.length;
+      tryPushCheckpoint(cursorX + 12, cursorY - 8);
+      const placedCpHere = checkpoints.length > prevCpLen;
+      const rewardX = placedCpHere
+        ? cursorX + breatherW - 14
+        : cursorX + Math.round(breatherW * 0.5);
+      if (!powerUpPlaced && bp.powerUp && rng() < 0.4) {
+        tryPlacePowerUp(rewardX, cursorY - 14);
+      } else if (placedCpHere) {
+        coins.push({ x: rewardX, y: cursorY - 10 });
+      } else {
+        coins.push(
+          { x: cursorX + Math.round(breatherW * 0.35), y: cursorY - 10 },
+          { x: cursorX + Math.round(breatherW * 0.65), y: cursorY - 10 }
+        );
+      }
+      cursorX += breatherW + gapStep;
+    }
+
+    // Optional upper secret shelf placed once in Act 2 or Act 3 (only on clean blocks, never overlapping)
+    if (
+      isMiddle &&
+      middleIdx >= 1 &&
+      !secretPlaced &&
+      (block === "gap" || block === "bridge_chasm") &&
+      cursorY >= 78 &&
+      cursorX < 1060 &&
+      platforms.length < 52 &&
+      (middleIdx === middleCount - 1 || rng() < 0.55)
+    ) {
+      const secretY = Math.max(40, cursorY - 26);
+      const secretX = cursorX + 6;
+      const secretW = 36;
+      if (!hasPlatformOverlap(platforms, secretX, secretY, secretW, PLAT_H, 6)) {
+        secretPlaced = true;
+        platforms.push({
+          x: secretX,
+          y: secretY,
+          w: secretW,
+          h: PLAT_H,
+          kind: "solid",
+        });
+        if (!powerUpPlaced && bp.powerUp) {
+          tryPlacePowerUp(secretX + 18, secretY - 14);
+        } else {
+          coins.push(
+            { x: secretX + 8, y: secretY - 10 },
+            { x: secretX + 18, y: secretY - 10 },
+            { x: secretX + 28, y: secretY - 10 }
+          );
+        }
+      }
+    }
 
     if (block === "start") {
       const startVariant =
@@ -420,8 +622,9 @@ function buildHorizontalLevel(
       }
 
       // Variant 0: Classic flat starting deck
-      const w = 90 + jitterW;
-      platforms.push({ x: cursorX, y: cursorY, w, h: GROUND_H, kind: "solid" });
+      const w = pacing.rollPlatW(rng, 1.0, isCompact);
+      const startKind: PlatformKind = bp.biome === "snow" ? "ice" : "solid";
+      platforms.push({ x: cursorX, y: cursorY, w, h: GROUND_H, kind: startKind });
       spawn = { x: cursorX + 18, y: cursorY - 10 };
       const placeStartPowerUp = !isFinal && Boolean(bp.powerUp) && rng() < 0.35;
       if (placeStartPowerUp) {
@@ -445,13 +648,14 @@ function buildHorizontalLevel(
       const variant = Math.floor(rng() * 3);
       if (variant === 1) {
         // Double mini-hop with center island
-        const leftW = 40 + jitterW;
-        const islandX = cursorX + leftW + 24;
-        const islandW = 28;
-        const nextBand = stepElevation(bandIdx, rng);
+        const leftW = clampNum(pacing.rollPlatW(rng, 0.72, isCompact) + snowBonusW, 30, 90);
+        const gap1 = pacing.rollGap(rng, isCompact);
+        const islandX = cursorX + leftW + gap1;
+        const islandW = clampNum(28 + spaceDeltaW + Math.round(snowBonusW * 0.5), 24, 40);
+        const nextBand = stepElevation(bandIdx, rng, undefined, progress01);
         const nextY = ELEVATION_BANDS[nextBand];
-        const rightX = islandX + islandW + 24;
-        const rightW = 48;
+        const rightX = islandX + islandW + pacing.rollGap(rng, isCompact);
+        const rightW = clampNum(pacing.rollPlatW(rng, 0.78, isCompact) + snowBonusW, 30, 90);
 
         const islandY = Math.round((cursorY + nextY) / 2);
         platforms.push({ x: cursorX, y: cursorY, w: leftW, h: GROUND_H, kind: "solid" });
@@ -493,16 +697,16 @@ function buildHorizontalLevel(
 
       if (variant === 2) {
         // High-low step gap with smooth descent/ascent
-        const leftW = 46;
-        const nextBand = stepElevation(bandIdx, rng, bandIdx > 0 ? -1 : 1);
+        const leftW = clampNum(pacing.rollPlatW(rng, 0.75, isCompact) + snowBonusW, 30, 90);
+        const nextBand = stepElevation(bandIdx, rng, bandIdx > 0 ? -1 : 1, progress01);
         const nextY = ELEVATION_BANDS[nextBand];
-        const gapW =
-          (nextY < cursorY ? 22 : 26) + Math.round(rng() * 4);
+        const gapW = pacing.rollGap(rng, isCompact);
         const rightX = cursorX + leftW + gapW;
-        const rightW = 54 + jitterW;
+        const rightW = clampNum(pacing.rollPlatW(rng, 0.85, isCompact) + snowBonusW, 30, 90);
 
-        platforms.push({ x: cursorX, y: cursorY, w: leftW, h: GROUND_H, kind: "solid" });
-        platforms.push({ x: rightX, y: nextY, w: rightW, h: GROUND_H, kind: "solid" });
+        const gapKind: PlatformKind = bp.biome === "snow" ? "ice" : "solid";
+        platforms.push({ x: cursorX, y: cursorY, w: leftW, h: GROUND_H, kind: gapKind });
+        platforms.push({ x: rightX, y: nextY, w: rightW, h: GROUND_H, kind: gapKind });
         addCoinArc(
           coins,
           cursorX + leftW - 2,
@@ -523,15 +727,15 @@ function buildHorizontalLevel(
       }
 
       // Variant 0: classic clean gap with frequent elevation step
-      const leftW = 46 + jitterW;
-      const nextBand = stepElevation(bandIdx, rng);
+      const leftW = clampNum(pacing.rollPlatW(rng, 0.78, isCompact) + snowBonusW, 30, 90);
+      const nextBand = stepElevation(bandIdx, rng, undefined, progress01);
       const nextY = ELEVATION_BANDS[nextBand];
-      const gapW =
-        (nextY < cursorY ? 22 : 26) + Math.round(rng() * 4);
-      const rightW = 54;
+      const gapW = pacing.rollGap(rng, isCompact);
+      const rightW = clampNum(pacing.rollPlatW(rng, 0.84, isCompact) + snowBonusW, 30, 90);
       const rightX = cursorX + leftW + gapW;
-      platforms.push({ x: cursorX, y: cursorY, w: leftW, h: GROUND_H, kind: "solid" });
-      platforms.push({ x: rightX, y: nextY, w: rightW, h: GROUND_H, kind: "solid" });
+      const gapKind: PlatformKind = bp.biome === "snow" ? "ice" : "solid";
+      platforms.push({ x: cursorX, y: cursorY, w: leftW, h: GROUND_H, kind: gapKind });
+      platforms.push({ x: rightX, y: nextY, w: rightW, h: GROUND_H, kind: gapKind });
       addCoinArc(
         coins,
         cursorX + leftW - 4,
@@ -581,21 +785,24 @@ function buildHorizontalLevel(
       }
 
       // Variant 0: classic 3-step ascending/descending staircase
-      const ascending = bandIdx === 0 || (bandIdx === 1 && rng() < 0.5);
+      const ascending = bandIdx <= 1 || (bandIdx < MAX_BAND_IDX && rng() < 0.55);
       const step1X = cursorX;
       const step2X = cursorX + 46;
       const step3X = cursorX + 94;
       const landX = cursorX + 144;
 
-      const nextBand = ascending ? Math.min(2, bandIdx + 1) : Math.max(0, bandIdx - 1);
+      const nextBand = ascending
+        ? Math.min(MAX_BAND_IDX, bandIdx + 1)
+        : Math.max(0, bandIdx - 1);
       const landY = ELEVATION_BANDS[nextBand];
-      const s2Y = ascending ? cursorY - 16 : Math.min(114, cursorY + 6);
-      const s3Y = ascending ? Math.max(54, landY - 12) : Math.min(114, landY - 4);
+      const s2Y = ascending ? Math.max(58, cursorY - 14) : Math.min(ELEVATION_BANDS[0], cursorY + 8);
+      const s3Y = ascending ? Math.max(54, landY - 10) : Math.min(ELEVATION_BANDS[0], landY - 4);
+      const stepKind: PlatformKind = bp.biome === "snow" ? "ice" : "solid";
 
-      platforms.push({ x: step1X, y: cursorY, w: 40, h: GROUND_H, kind: "solid" });
-      platforms.push({ x: step2X, y: s2Y, w: 40, h: PLAT_H, kind: "solid" });
-      platforms.push({ x: step3X, y: s3Y, w: 44, h: PLAT_H, kind: "solid" });
-      platforms.push({ x: landX, y: landY, w: 52, h: GROUND_H, kind: "solid" });
+      platforms.push({ x: step1X, y: cursorY, w: 40, h: GROUND_H, kind: stepKind });
+      platforms.push({ x: step2X, y: s2Y, w: 40, h: PLAT_H, kind: stepKind });
+      platforms.push({ x: step3X, y: s3Y, w: 44, h: PLAT_H, kind: stepKind });
+      platforms.push({ x: landX, y: landY, w: 52 + snowBonusW, h: GROUND_H, kind: stepKind });
 
       coins.push(
         { x: step2X + 20, y: s2Y - 10 },
@@ -603,24 +810,26 @@ function buildHorizontalLevel(
         { x: step3X + 30, y: s3Y - 10 }
       );
       pushEnemy(step3X + 22, s3Y, 12);
-      if (allowSecondEnemy) {
-        pushEnemy(landX + 32, landY, 12);
-      }
       tryPushCheckpoint(landX + 20, landY - 8);
       bandIdx = nextBand;
-      cursorX = landX + 52 + gapStep;
+      cursorX = landX + 52 + snowBonusW + gapStep;
       continue;
     }
 
     if (block === "bridge_chasm") {
-      // True chasm: NO ground underneath bridge area
+      // True chasm: NO ground underneath bridge area; lava raises bridge higher over pit
       const isRunner = subgenre === "runner";
+      const bridgeY =
+        bp.biome === "lava" ? ELEVATION_BANDS[Math.max(2, bandIdx)] : cursorY;
+      if (bp.biome === "lava" && bandIdx < 2) {
+        bandIdx = 2;
+      }
       const leftW = (isRunner ? 60 : 50) + jitterW;
       const chasmW = 64;
       const rightW = 48 + Math.max(0, -jitterW);
       const rightX = cursorX + leftW + chasmW;
 
-      platforms.push({ x: cursorX, y: cursorY, w: leftW, h: GROUND_H, kind: "solid" });
+      platforms.push({ x: cursorX, y: bridgeY, w: leftW, h: GROUND_H, kind: "solid" });
       if (subgenre === "obby" || bp.biome === "lava") {
         platforms.push({
           x: cursorX + leftW + 2,
@@ -630,18 +839,18 @@ function buildHorizontalLevel(
           kind: "hazard",
         });
       }
-      platforms.push({ x: rightX, y: cursorY, w: rightW, h: GROUND_H, kind: "solid" });
+      platforms.push({ x: rightX, y: bridgeY, w: rightW, h: GROUND_H, kind: "solid" });
 
       switches.push({
         x: isRunner ? cursorX + 16 : cursorX + 28,
-        y: cursorY - 8,
+        y: bridgeY - 8,
         bridgeX: cursorX + leftW + 4,
-        bridgeY: cursorY,
+        bridgeY,
         bridgeW: chasmW - 8,
         color: accentColor,
       });
       if (rng() < 0.4) {
-        const highY = Math.max(52, cursorY - 30);
+        const highY = Math.max(46, bridgeY - 28);
         platforms.push({
           x: cursorX + leftW + 14,
           y: highY,
@@ -654,7 +863,7 @@ function buildHorizontalLevel(
           { x: cursorX + leftW + 40, y: highY - 10 }
         );
       } else {
-        addCoinArc(coins, cursorX + leftW + 8, rightX - 6, cursorY - 12, 6, 3);
+        addCoinArc(coins, cursorX + leftW + 8, rightX - 6, bridgeY - 12, 6, 3);
       }
       cursorX = rightX + rightW + gapStep;
       continue;
@@ -1007,12 +1216,16 @@ function buildHorizontalLevel(
     }
 
     if (block === "tiny_islands") {
-      const count = rng() < 0.5 ? 3 : 4;
+      const count = isCompact ? 3 : rng() < 0.5 ? 3 : 4;
       let localX = cursorX;
       for (let k = 0; k < count; k += 1) {
-        const nextBand = stepElevation(bandIdx, rng);
+        const nextBand = stepElevation(bandIdx, rng, undefined, progress01);
         const iy = ELEVATION_BANDS[nextBand];
-        const iw = 22 + Math.round(rng() * 6);
+        const iw = clampNum(
+          22 + Math.round(rng() * 8) + spaceDeltaW + Math.round(snowBonusW * 0.4),
+          20,
+          36
+        );
         const kind = biomeSurfaceKind(bp.biome, subgenre, rng);
         platforms.push({
           x: localX,
@@ -1027,7 +1240,7 @@ function buildHorizontalLevel(
           pushEnemy(localX + iw + 10, iy, 16, true);
         }
         bandIdx = nextBand;
-        localX += iw + 20 + Math.round(rng() * 4);
+        localX += iw + clampNum(pacing.rollGap(rng, isCompact) - 2, 18, 28);
       }
       cursorX = localX;
       continue;
@@ -1120,7 +1333,7 @@ function buildHorizontalLevel(
           { x: cursorX + 24, y: cursorY - 10 },
           { x: cursorX + 64, y: cursorY - 10 }
         );
-        if (rng() < 0.5) {
+        if (rng() < 0.5 && defaultBehavior !== "flyer") {
           pushEnemy(cursorX + 44, cursorY, 16);
         }
         cursorX += groundW + gapStep;
@@ -1273,11 +1486,20 @@ function buildHorizontalLevel(
     }
 
     if (block === "boss_goal" && isFinal) {
-      // Smooth step down if arriving from highest band so boss arena has headroom
+      // Smooth step down if arriving from higher bands so boss arena has headroom
       const arenaY = ELEVATION_BANDS[0];
-      if (bandIdx === 2) {
-        platforms.push({ x: cursorX, y: ELEVATION_BANDS[1], w: 34, h: PLAT_H, kind: "solid" });
-        cursorX += 56;
+      while (bandIdx >= 2) {
+        const stepBand = Math.max(1, bandIdx - 2);
+        platforms.push({
+          x: cursorX,
+          y: ELEVATION_BANDS[stepBand],
+          w: 32,
+          h: PLAT_H,
+          kind: "solid",
+        });
+        cursorX += 50;
+        bandIdx = stepBand;
+        if (stepBand === 1) break;
       }
       const arenaW = 158;
       const sidePlatY = arenaY - 28;
@@ -1464,7 +1686,9 @@ function buildVerticalLevel(
     // v_boss_top
     const topY = Math.max(36, cursorY - 28);
     platforms.push({ x: 12, y: topY, w: 136, h: 10, kind: "solid" });
-    if (isFinal) {
+    const wantsVerticalBoss =
+      isFinal && Boolean(bp.bossSprite || bp.bossPattern || bp.bossHp);
+    if (wantsVerticalBoss) {
       if (powerUps.length < 8) {
         powerUps.push({
           x: 24,

@@ -1,5 +1,6 @@
 import type { FastifyPluginAsync } from "fastify";
 import {
+  EMOJI_REGEX,
   GameDefinitionSchema,
   type DeleteGameResponse,
   type GameResponse,
@@ -12,7 +13,6 @@ import {
   type GameJoinRow,
 } from "../db/gameMapper.js";
 import { AppError } from "../errors.js";
-import { EMOJI_REGEX } from "../services/themeLoader.js";
 
 export {
   mapGameRowToCatalogItem,

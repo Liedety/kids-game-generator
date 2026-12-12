@@ -77,6 +77,11 @@ export const catalogRoutes: FastifyPluginAsync = async (app) => {
         filterParams.push(query.theme);
       }
 
+      if (query.mode) {
+        whereClauses.push("g.mode = ?");
+        filterParams.push(query.mode);
+      }
+
       if (query.q && query.q.length > 0) {
         const pattern = `%${escapeSqlLikePattern(query.q.trim().toLowerCase())}%`;
         whereClauses.push(

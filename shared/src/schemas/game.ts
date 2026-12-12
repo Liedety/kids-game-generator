@@ -19,6 +19,12 @@ import {
   type ShooterDef,
 } from "./shooter.js";
 import {
+  PuzzleBlueprintSchema,
+  PuzzleDefSchema,
+  type PuzzleBlueprint,
+  type PuzzleDef,
+} from "./puzzle.js";
+import {
   BiomeTypeSchema,
   BossPatternSchema,
   EnemySpriteSchema,
@@ -44,9 +50,11 @@ export {
   type PlatformerSubgenre,
   type ShooterBlueprint,
   type ShooterDef,
+  type PuzzleBlueprint,
+  type PuzzleDef,
 };
 
-export const GameModeSchema = z.enum(["platformer", "shooter"]);
+export const GameModeSchema = z.enum(["platformer", "shooter", "puzzle"]);
 export type GameMode = z.infer<typeof GameModeSchema>;
 
 export const PLATFORM_KINDS = [
@@ -209,33 +217,48 @@ const BaseGameDefinitionSchema = z.object({
   difficulty: DifficultySchema.default("normal"),
   palette: WorldPaletteSchema,
   hero: HeroDefSchema,
-  level: LevelDefSchema,
+  level: LevelDefSchema.optional(),
   levels: z.array(LevelDefSchema).min(1).max(5).optional(),
   blueprint: PlatformerBlueprintSchema.optional(),
   shooter: ShooterDefSchema.optional(),
   shooterBlueprint: ShooterBlueprintSchema.optional(),
+  puzzle: PuzzleDefSchema.optional(),
+  puzzleBlueprint: PuzzleBlueprintSchema.optional(),
+}).superRefine((data, ctx) => {
+  if (data.mode === "platformer") {
+    const hasLevels = Array.isArray(data.levels) && data.levels.length > 0;
+    if (!data.level && !hasLevels) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["level"],
+        message: "Платформер должен содержать level или levels",
+      });
+    }
+  } else if (data.mode === "shooter") {
+    if (!data.shooter) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["shooter"],
+        message: "Шутер должен содержать секцию shooter",
+      });
+    }
+  } else if (data.mode === "puzzle") {
+    if (!data.puzzle) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["puzzle"],
+        message: "Головоломка должна содержать секцию puzzle",
+      });
+    }
+  }
 });
-
-const SHOOTER_STUB_LEVEL = {
-  width: 160,
-  height: 120,
-  spawn: { x: 76, y: 96 },
-  goal: { x: 76, y: 16, sprite: "trophy" as const },
-  itemSprite: "star" as const,
-  platforms: [{ x: 0, y: 112, w: 160, h: 8, kind: "solid" as const }],
-  enemies: [],
-  coins: [],
-  checkpoints: [],
-  teleports: [],
-};
 
 export const GameDefinitionSchema = z.preprocess((raw) => {
   if (raw && typeof raw === "object" && !Array.isArray(raw)) {
     const obj = raw as Record<string, unknown>;
-    if (obj.mode === "shooter" && obj.level === undefined) {
-      return { ...obj, level: SHOOTER_STUB_LEVEL };
-    }
     if (
+      obj.mode !== "shooter" &&
+      obj.mode !== "puzzle" &&
       obj.level === undefined &&
       Array.isArray(obj.levels) &&
       obj.levels.length > 0
@@ -253,5 +276,5 @@ export function getGameLevels(def: GameDefinition): LevelDef[] {
   if (def.levels && def.levels.length > 0) {
     return def.levels;
   }
-  return [def.level];
+  return def.level ? [def.level] : [];
 }

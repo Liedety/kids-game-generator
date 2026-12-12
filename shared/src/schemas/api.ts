@@ -75,6 +75,7 @@ export type ThemesResponse = z.infer<typeof ThemesResponseSchema>;
 // --- Voice (Бонус +10) ---
 export const VoiceParseIdeaResponseSchema = z.object({
   transcript: z.string(),
+  mode: GameModeSchema.nullable().optional(),
   themeId: z.string().nullable(),
   customTheme: z.string().nullable(),
   hero: z.string().nullable(),
@@ -149,6 +150,10 @@ export type CatalogSort = z.infer<typeof CatalogSortSchema>;
 export const CatalogQuerySchema = z.object({
   sort: CatalogSortSchema.default("newest"),
   theme: z.string().trim().optional(),
+  mode: z.preprocess(
+    (val) => (typeof val === "string" && val.trim() === "" ? undefined : val),
+    GameModeSchema.optional()
+  ),
   q: z.string().trim().max(80).optional(),
   limit: z.coerce.number().int().min(1).max(50).default(20),
   offset: z.coerce.number().int().min(0).default(0),

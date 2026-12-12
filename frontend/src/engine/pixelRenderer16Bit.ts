@@ -89,7 +89,19 @@ export interface HudRenderState {
     alive: boolean;
     hp: number;
     maxHp: number;
+    ghostHp?: number;
   } | null;
+  coinBounceT?: number;
+  keyBounceT?: number;
+}
+
+function wrapParallaxX(
+  baseX: number,
+  shift: number,
+  span: number,
+  marginLeft: number
+): number {
+  return (((baseX - shift) % span) + span) % span - marginLeft;
 }
 
 export function renderSkyAndParallax16Bit(
@@ -126,7 +138,7 @@ export function renderSkyAndParallax16Bit(
     ctx.fillRect(0, RENDER_H - 45, RENDER_W, 45);
     ctx.fillStyle = "rgba(0,0,0,0.12)";
     for (let i = 0; i < 12; i += 1) {
-      const wx = ((i * 32 - seamShift) % 384 + 384) % 384 - 16;
+      const wx = wrapParallaxX(i * 32, seamShift, 384, 32);
       ctx.fillRect(wx + 4, RENDER_H - 40, 24, 34);
     }
   } else {
@@ -152,7 +164,7 @@ export function renderSkyAndParallax16Bit(
 
   // 2. Celestial body / atmospheric accent (never in indoor_wall)
   if (backdrop === "space") {
-    const px = ((236 - Math.floor(cx * 0.14)) % 380 + 380) % 380 - 30;
+    const px = wrapParallaxX(236, Math.floor(cx * 0.14), 400, 40);
     ctx.fillStyle = vp.celestial;
     ctx.fillRect(px, 26, 28, 28);
     ctx.fillStyle = vp.skyMid;
@@ -194,21 +206,26 @@ export function renderSkyAndParallax16Bit(
     ctx.fillRect(0, 204, RENDER_W, 36);
   } else if (backdrop === "underwater") {
     ctx.fillStyle = "rgba(180, 245, 245, 0.11)";
-    for (let i = 0; i < 4; i += 1) {
-      const rx = ((i * 88 + 20 - Math.floor(cx * 0.18 + Math.sin(t + i) * 4)) % 360 + 360) % 360 - 24;
+    for (let i = 0; i < 5; i += 1) {
+      const rx = wrapParallaxX(
+        i * 88 + 20,
+        Math.floor(cx * 0.18 + Math.sin(t + i) * 4),
+        440,
+        40
+      );
       for (let step = 0; step < 8; step += 1) {
         ctx.fillRect(rx + step * 3, step * 22, 14, 22);
       }
     }
   } else if (backdrop === "sky_sunset") {
     // Low warm horizon sun + sunset band
-    const sx = ((220 - Math.floor(cx * 0.08)) % 360 + 360) % 360 - 20;
+    const sx = wrapParallaxX(220, Math.floor(cx * 0.08), 380, 32);
     ctx.fillStyle = "rgba(255, 196, 120, 0.22)";
     ctx.fillRect(sx - 6, 86, 36, 36);
     ctx.fillStyle = vp.celestial;
     ctx.fillRect(sx, 92, 24, 24);
   } else if (backdrop === "sky_day") {
-    const sx = ((254 - Math.floor(cx * 0.08)) % 360 + 360) % 360 - 20;
+    const sx = wrapParallaxX(254, Math.floor(cx * 0.08), 380, 32);
     ctx.fillStyle = "rgba(255, 248, 210, 0.18)";
     ctx.fillRect(sx - 4, 18, 28, 28);
     ctx.fillStyle = vp.celestial;
@@ -218,7 +235,7 @@ export function renderSkyAndParallax16Bit(
   // 3. Layer 1 & Layer 2: Modular 2-layer parallax by bgMotif (with 16-bit 2-tone rim shading)
   if (bgMotif === "trees") {
     for (let i = 0; i < 6; i += 1) {
-      const hx = ((i * 68 - farShift) % 408 + 408) % 408 - 44;
+      const hx = wrapParallaxX(i * 68, farShift, 408, 64);
       ctx.fillStyle = vp.parallaxFar;
       ctx.fillRect(hx, RENDER_H - 58, 62, 58);
       ctx.fillRect(hx + 8, RENDER_H - 70, 46, 12);
@@ -244,7 +261,7 @@ export function renderSkyAndParallax16Bit(
     }
   } else if (bgMotif === "mountains") {
     for (let i = 0; i < 6; i += 1) {
-      const mx = ((i * 64 - farShift) % 384 + 384) % 384 - 36;
+      const mx = wrapParallaxX(i * 64, farShift, 384, 56);
       ctx.fillStyle = vp.parallaxFar;
       ctx.fillRect(mx, RENDER_H - 52, 52, 52);
       ctx.fillRect(mx + 8, RENDER_H - 74, 36, 22);
@@ -272,7 +289,7 @@ export function renderSkyAndParallax16Bit(
   } else if (bgMotif === "city") {
     // Far skyline
     for (let i = 0; i < 8; i += 1) {
-      const bx = ((i * 48 - farShift) % 384 + 384) % 384 - 24;
+      const bx = wrapParallaxX(i * 48, farShift, 384, 40);
       const bh = 62 + (i % 3) * 24;
       ctx.fillStyle = vp.parallaxFar;
       ctx.fillRect(bx, RENDER_H - bh, 36, bh);
@@ -286,7 +303,7 @@ export function renderSkyAndParallax16Bit(
     }
     // Midground buildings
     for (let i = 0; i < 6; i += 1) {
-      const bx = ((i * 64 - midShift) % 384 + 384) % 384 - 28;
+      const bx = wrapParallaxX(i * 64, midShift, 384, 48);
       const bh = 42 + (i % 2) * 18;
       ctx.fillStyle = vp.parallaxMid;
       ctx.fillRect(bx, RENDER_H - bh, 46, bh);
@@ -320,7 +337,7 @@ export function renderSkyAndParallax16Bit(
   } else if (bgMotif === "chalkboard_windows") {
     // Far layer: school windows & green chalkboards on wall
     for (let i = 0; i < 4; i += 1) {
-      const bx = ((i * 116 - farShift) % 464 + 464) % 464 - 48;
+      const bx = wrapParallaxX(i * 116, farShift, 464, 80);
       if (i % 2 === 0) {
         // Classroom chalkboard
         ctx.fillStyle = "#5C3D28";
@@ -360,7 +377,7 @@ export function renderSkyAndParallax16Bit(
     // Tall library bookshelves with colorful pixel book spines
     const spineColors = [vp.accent, "#C9524A", "#4C8AC9", "#55A65A", "#D9A84E"];
     for (let i = 0; i < 5; i += 1) {
-      const sx = ((i * 84 - farShift) % 420 + 420) % 420 - 36;
+      const sx = wrapParallaxX(i * 84, farShift, 420, 60);
       ctx.fillStyle = vp.parallaxFar;
       ctx.fillRect(sx, 48, 56, RENDER_H - 48);
       ctx.fillStyle = vp.platBodyDark;
@@ -378,7 +395,7 @@ export function renderSkyAndParallax16Bit(
   } else if (bgMotif === "lab_monitors") {
     // Wall-mounted monitors & blinking lab indicators
     for (let i = 0; i < 5; i += 1) {
-      const mx = ((i * 88 - farShift) % 440 + 440) % 440 - 36;
+      const mx = wrapParallaxX(i * 88, farShift, 440, 52);
       ctx.fillStyle = vp.platOutline;
       ctx.fillRect(mx, 56, 48, 36);
       ctx.fillStyle = "#142634";
@@ -402,7 +419,7 @@ export function renderSkyAndParallax16Bit(
   } else if (bgMotif === "candy_hills") {
     // Pastel rounded candy hills & giant candy canes
     for (let i = 0; i < 5; i += 1) {
-      const hx = ((i * 80 - farShift) % 400 + 400) % 400 - 40;
+      const hx = wrapParallaxX(i * 80, farShift, 400, 68);
       ctx.fillStyle = vp.parallaxFar;
       ctx.fillRect(hx, RENDER_H - 60, 64, 60);
       ctx.fillRect(hx + 10, RENDER_H - 76, 44, 16);
@@ -424,7 +441,7 @@ export function renderSkyAndParallax16Bit(
     }
   } else if (bgMotif === "coral") {
     for (let i = 0; i < 6; i += 1) {
-      const rx = ((i * 66 - farShift) % 396 + 396) % 396 - 32;
+      const rx = wrapParallaxX(i * 66, farShift, 396, 44);
       ctx.fillStyle = vp.parallaxFar;
       ctx.fillRect(rx, RENDER_H - 70, 14, 70);
       ctx.fillRect(rx + 26, RENDER_H - 58, 14, 58);
@@ -442,8 +459,8 @@ export function renderSkyAndParallax16Bit(
       ctx.fillRect(kx + sway, RENDER_H - 56, 2, 16);
     }
   } else if (bgMotif === "volcano") {
-    for (let i = 0; i < 4; i += 1) {
-      const vx = ((i * 94 - farShift) % 376 + 376) % 376 - 44;
+    for (let i = 0; i < 5; i += 1) {
+      const vx = wrapParallaxX(i * 94, farShift, 470, 68);
       ctx.fillStyle = vp.parallaxFar;
       ctx.fillRect(vx, RENDER_H - 54, 66, 54);
       ctx.fillRect(vx + 12, RENDER_H - 82, 42, 28);
@@ -461,7 +478,7 @@ export function renderSkyAndParallax16Bit(
     }
   } else if (bgMotif === "clouds") {
     for (let i = 0; i < 5; i += 1) {
-      const ix = ((i * 80 - farShift) % 400 + 400) % 400 - 40;
+      const ix = wrapParallaxX(i * 80, farShift, 400, 56);
       const iy = 86 + (i % 2) * 30;
       ctx.fillStyle = "rgba(255,255,255,0.26)";
       ctx.fillRect(ix, iy, 52, 12);
@@ -472,7 +489,7 @@ export function renderSkyAndParallax16Bit(
       ctx.fillRect(ix + 2, iy + 10, 48, 2);
     }
     for (let i = 0; i < 5; i += 1) {
-      const sx = ((i * 76 - midShift) % 380 + 380) % 380 - 30;
+      const sx = wrapParallaxX(i * 76, midShift, 380, 44);
       const sy = 150 + (i % 2) * 26;
       ctx.fillStyle = "rgba(255,255,255,0.32)";
       ctx.fillRect(sx, sy, 40, 10);
@@ -509,6 +526,83 @@ export function renderSkyAndParallax16Bit(
   ctx.fillRect(0, 128, RENDER_W, 36);
   ctx.fillStyle = darkBackdrop ? "rgba(12, 18, 28, 0.22)" : "rgba(246, 250, 255, 0.16)";
   ctx.fillRect(0, 164, RENDER_W, RENDER_H - 164);
+
+  // 5. Subtle background ambient life (3-5 small details, strictly below gameplay layer)
+  renderAmbientLife16Bit(ctx, vs, cx, nowMs);
+}
+
+/**
+ * Restrained 16-bit background ambient details (fireflies, torch embers, bubbles, rare shooting stars).
+ * Strictly avoids ctx.save() / ctx.restore().
+ */
+export function renderAmbientLife16Bit(
+  ctx: CanvasRenderingContext2D,
+  vs: ResolvedVisualStyle,
+  cx: number,
+  nowMs: number
+): void {
+  const t = nowMs / 1000;
+  const shift = Math.floor(cx * 0.4);
+  const prevAlpha = typeof ctx.globalAlpha === "number" ? ctx.globalAlpha : 1;
+
+  if (vs.backdrop === "underwater") {
+    for (let i = 0; i < 4; i += 1) {
+      const bx = ((i * 78 + 34 - shift + Math.sin(t * 1.4 + i * 2) * 5) % RENDER_W + RENDER_W) % RENDER_W;
+      const by = RENDER_H - (((t * (14 + (i % 2) * 6) + i * 58) % (RENDER_H - 18)) + 8);
+      const size = i % 2 === 0 ? 3 : 2;
+      ctx.globalAlpha = prevAlpha * 0.36;
+      ctx.fillStyle = "#D8FAFF";
+      ctx.fillRect(Math.round(bx), Math.round(by), size, size);
+      ctx.globalAlpha = prevAlpha * 0.65;
+      ctx.fillStyle = "#FFFFFF";
+      ctx.fillRect(Math.round(bx), Math.round(by), 1, 1);
+    }
+  } else if (vs.backdrop === "space" || vs.backdrop === "sky_night") {
+    // 1-2 rare shooting stars streaking diagonally across the upper sky
+    for (let i = 0; i < 2; i += 1) {
+      const cycle = 6.5 + i * 3.1;
+      const phase = (t + i * 3.7) % cycle;
+      if (phase < 0.55) {
+        const p = phase / 0.55;
+        const startX = i === 0 ? 60 : 185;
+        const startY = i === 0 ? 18 : 26;
+        const sx = Math.round(startX + p * 92);
+        const sy = Math.round(startY + p * 38);
+        const fade = Math.sin(p * Math.PI);
+        ctx.globalAlpha = prevAlpha * (0.28 * fade);
+        ctx.fillStyle = "#FFF9E6";
+        ctx.fillRect(sx - 6, sy - 3, 2, 1);
+        ctx.fillRect(sx - 4, sy - 2, 2, 1);
+        ctx.globalAlpha = prevAlpha * (0.65 * fade);
+        ctx.fillRect(sx - 2, sy - 1, 2, 1);
+        ctx.fillRect(sx, sy, 2, 2);
+      }
+    }
+  } else if (vs.backdrop === "cave" || vs.propStyle === "torches") {
+    // Subtle flickering embers/sparks rising from background torches
+    for (let i = 0; i < 4; i += 1) {
+      const baseX = ((i * 82 + 28 - shift) % RENDER_W + RENDER_W) % RENDER_W;
+      const driftX = Math.sin(t * 2.2 + i * 1.9) * 3;
+      const cycleY = (t * (16 + (i % 2) * 5) + i * 41) % 72;
+      const ey = 178 - cycleY;
+      const fade = 1 - cycleY / 72;
+      ctx.globalAlpha = prevAlpha * (0.45 * fade);
+      ctx.fillStyle = i % 2 === 0 ? "#FFB347" : "#FFE066";
+      ctx.fillRect(Math.round(baseX + driftX), Math.round(ey), 2, 2);
+    }
+  } else if (vs.bgMotif === "trees" || vs.bgMotif === "candy_hills") {
+    // 4 gentle fireflies / drifting leaves in forest & meadow backgrounds
+    for (let i = 0; i < 4; i += 1) {
+      const fx = ((i * 74 + 42 - shift + Math.sin(t * 0.9 + i * 1.7) * 10) % RENDER_W + RENDER_W) % RENDER_W;
+      const fy = 112 + (i % 3) * 26 + Math.cos(t * 1.3 + i * 2.3) * 6;
+      const pulse = 0.25 + 0.4 * (0.5 + 0.5 * Math.sin(t * 3.1 + i * 2.1));
+      ctx.globalAlpha = prevAlpha * pulse;
+      ctx.fillStyle = i % 2 === 0 ? "#F6E27F" : "#A6DF8C";
+      ctx.fillRect(Math.round(fx), Math.round(fy), 2, 2);
+    }
+  }
+
+  ctx.globalAlpha = prevAlpha;
 }
 
 export function renderWeather16Bit(
@@ -1358,6 +1452,8 @@ export function renderPlatformsAndDecor16Bit(
     PlatformTile & {
       visible: boolean;
       blinkT: number;
+      disappearProgress?: number;
+      respawnProgress?: number;
       baseX?: number;
       baseY?: number;
       used?: boolean;
@@ -1424,14 +1520,40 @@ export function renderPlatformsAndDecor16Bit(
   }
 
   for (const p of platforms) {
-    if (!p.visible) continue;
     const bumpOffset =
       p.bumpAnim && p.bumpAnim > 0 ? Math.round(Math.sin((p.bumpAnim / 0.2) * Math.PI) * 5) : 0;
+    const disappearProg = p.disappearProgress ?? 0;
+    const sagOffset =
+      p.visible && p.kind === "disappearing" && disappearProg > 0.65
+        ? disappearProg > 0.85
+          ? 2
+          : 1
+        : 0;
     const px = Math.round((p.x - cx) * 2);
-    const py = Math.round((p.y - cy) * 2) - bumpOffset;
+    const py = Math.round((p.y - cy) * 2) - bumpOffset + sagOffset;
     const pw = Math.round(p.w * 2);
     const ph = Math.max(10, Math.round(p.h * 2));
     if (px + pw < -12 || px > RENDER_W + 12 || py + ph < -12 || py > RENDER_H + 12) {
+      continue;
+    }
+
+    if (!p.visible) {
+      if (p.kind === "disappearing") {
+        const respawnProg = p.respawnProgress ?? 0;
+        const pulse = respawnProg > 0 && Math.floor(nowMs / 75) % 2 === 0;
+        const alpha = respawnProg > 0 ? (pulse ? 0.55 : 0.3) : 0.22;
+        ctx.fillStyle = `rgba(220, 232, 244, ${alpha})`;
+        for (let dx = px + 2; dx < px + pw - 2; dx += 8) {
+          ctx.fillRect(dx, py, 4, 2);
+          ctx.fillRect(dx, py + ph - 2, 4, 2);
+        }
+        ctx.fillRect(px, py + 2, 2, Math.max(2, ph - 4));
+        ctx.fillRect(px + pw - 2, py + 2, 2, Math.max(2, ph - 4));
+        if (respawnProg > 0.35) {
+          ctx.fillStyle = `rgba(255, 255, 255, ${(respawnProg * 0.22).toFixed(2)})`;
+          ctx.fillRect(px + 2, py + 2, Math.max(0, pw - 4), Math.max(0, ph - 4));
+        }
+      }
       continue;
     }
 
@@ -1556,16 +1678,36 @@ export function renderPlatformsAndDecor16Bit(
     const isBlinking = p.kind === "disappearing" && p.blinkT > 0;
     renderTileBody16Bit(ctx, px, py, pw, ph, vs.tileStyle, isBlinking, vp);
 
+    // 2px crisp drop shadow directly below the top ledge lip for 16-bit depth
+    if (ph >= 8 && !isBlinking) {
+      const lipShadowY = py + (ph >= 16 ? 6 : 4);
+      if (lipShadowY + 2 < py + ph) {
+        ctx.fillStyle = "rgba(10, 14, 22, 0.28)";
+        ctx.fillRect(px + 2, lipShadowY, Math.max(0, pw - 4), 2);
+      }
+    }
+
     if (p.h < 14) {
       renderFloatingUnderside16Bit(ctx, px, py, pw, ph, vs.tileStyle, vp);
     }
 
-    // Cracks on disappearing platforms
+    // Cracks & progressive crumble notches on disappearing platforms
     if (p.kind === "disappearing") {
+      const prog = p.disappearProgress ?? 0;
       ctx.fillStyle = vp.platOutline;
       for (let kx = px + 8; kx < px + pw - 8; kx += 18) {
         ctx.fillRect(kx, py + 3, 2, 4);
         ctx.fillRect(kx + 2, py + 6, 2, 3);
+        if (prog > 0.35) {
+          ctx.fillRect(kx - 2, py + 2, 3, Math.min(ph - 4, 6));
+        }
+      }
+      if (prog > 0.55) {
+        ctx.fillStyle = "rgba(10, 14, 22, 0.52)";
+        const step = prog > 0.8 ? 8 : 12;
+        for (let cxPos = px + 4; cxPos < px + pw - 4; cxPos += step) {
+          ctx.fillRect(cxPos, py + 1, 4, Math.max(4, ph - 2));
+        }
       }
     }
 
@@ -1628,9 +1770,13 @@ export function renderContactShadow16Bit(
   bottomY: number,
   width: number
 ): void {
-  ctx.fillStyle = "rgba(10, 14, 20, 0.36)";
   const w = Math.max(8, Math.round(width));
-  ctx.fillRect(Math.round(centerX - w / 2), Math.round(bottomY - 1), w, 2);
+  const innerW = Math.max(4, Math.round(w * 0.6));
+  const y = Math.round(bottomY - 1);
+  ctx.fillStyle = "rgba(12, 16, 24, 0.28)";
+  ctx.fillRect(Math.round(centerX - w / 2), y, w, 2);
+  ctx.fillStyle = "rgba(10, 14, 22, 0.48)";
+  ctx.fillRect(Math.round(centerX - innerW / 2), y, innerW, 2);
 }
 
 export function renderHudAndOverlays16Bit(
@@ -1683,12 +1829,16 @@ export function renderHudAndOverlays16Bit(
   const hudH = 12 * scaleY;
   drawFramedBox(3 * scaleX, 3 * scaleY, hudW, hudH, vp.accentDark);
 
-  // Coin pixel icon
+  // Coin pixel icon (150ms bounce on pickup)
+  const coinBounceOffset =
+    state.coinBounceT && state.coinBounceT > 0
+      ? Math.round(Math.sin(Math.min(1, state.coinBounceT / 0.15) * Math.PI) * 3)
+      : 0;
   drawPixelSprite(
     ctx,
     HUD_COIN_MATRIX,
     6 * scaleX,
-    5 * scaleY,
+    5 * scaleY - coinBounceOffset * scaleY * 0.65,
     vp.accentLight,
     vp.accentDark,
     false,
@@ -1703,11 +1853,15 @@ export function renderHudAndOverlays16Bit(
 
   if (state.totalKeys > 0) {
     const keyIconX = textStartX + hudTextW + 5 * scaleX;
+    const keyBounceOffset =
+      state.keyBounceT && state.keyBounceT > 0
+        ? Math.round(Math.sin(Math.min(1, state.keyBounceT / 0.15) * Math.PI) * 3)
+        : 0;
     drawPixelSprite(
       ctx,
       HUD_KEY_MATRIX,
       keyIconX,
-      5 * scaleY,
+      5 * scaleY - keyBounceOffset * scaleY * 0.65,
       "#F2C94C",
       "#8C6514",
       false,
@@ -1745,6 +1899,12 @@ export function renderHudAndOverlays16Bit(
     ctx.fillStyle = "#181C20";
     ctx.fillRect(innerX, innerY, innerW, innerH);
     const ratio = Math.max(0, Math.min(1, state.boss.hp / state.boss.maxHp));
+    const ghostVal = Math.max(state.boss.hp, state.boss.ghostHp ?? state.boss.hp);
+    const ghostRatio = Math.max(0, Math.min(1, ghostVal / state.boss.maxHp));
+    if (ghostRatio > ratio) {
+      ctx.fillStyle = "#FFF9E6";
+      ctx.fillRect(innerX, innerY, Math.round(innerW * ghostRatio), innerH);
+    }
     ctx.fillStyle = ratio > 0.4 ? "#D9483B" : "#F2C94C";
     ctx.fillRect(innerX, innerY, Math.round(innerW * ratio), innerH);
   }
@@ -1801,7 +1961,7 @@ export function renderHudAndOverlays16Bit(
 
   // 5. Level transition: Phase 1 (Iris Close) -> Phase 2 (Route Map) -> Phase 3 (Iris Open + Intro Banner)
   const activeLevels: LevelDef[] =
-    def.levels && def.levels.length > 0 ? def.levels : [def.level];
+    def.levels && def.levels.length > 0 ? def.levels : def.level ? [def.level] : [];
   renderLevelTransition16Bit(ctx, {
     state,
     nodes: activeLevels.map((l) => ({ name: l.name, hasBoss: Boolean(l.boss) })),

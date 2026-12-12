@@ -5,7 +5,7 @@ import {
   useState,
   type FormEvent,
 } from "react";
-import type { GameMode, HeroSpriteId, VoiceParseIdeaResponse } from "@kids-game/shared";
+import type { HeroSpriteId, VoiceParseIdeaResponse } from "@kids-game/shared";
 import { AlertCircle, ArrowRight, Mic, RefreshCw, Square } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { ApiClientError, apiClient } from "../../api/client.ts";
@@ -46,7 +46,6 @@ export function CreatorScreen() {
     return "";
   });
 
-  const [mode, setMode] = useState<GameMode>("platformer");
   const [generating, setGenerating] = useState(false);
   const [error, setError] = useState<{
     message: string;
@@ -86,7 +85,6 @@ export function CreatorScreen() {
       try {
         const res = await apiClient.generateGame({
           freeIdea: cleaned,
-          mode,
         });
         try {
           sessionStorage.removeItem(PENDING_IDEA_KEY);
@@ -111,7 +109,7 @@ export function CreatorScreen() {
         setGenerating(false);
       }
     },
-    [mode, navigate, user]
+    [navigate, user]
   );
 
   const handleVoiceParsed = useCallback(
@@ -344,32 +342,6 @@ export function CreatorScreen() {
           )}
         </div>
       )}
-
-      {/* Genre Switcher */}
-      <div
-        role="group"
-        aria-label="Выбор жанра"
-        style={{ display: "flex", gap: "8px", justifyContent: "center" }}
-      >
-        <button
-          type="button"
-          className={`clay-btn ${mode === "platformer" ? "clay-btn--butter" : ""}`}
-          disabled={generating}
-          onClick={() => setMode("platformer")}
-          style={{ minHeight: "34px", padding: "0 14px", fontSize: "12px" }}
-        >
-          Платформер
-        </button>
-        <button
-          type="button"
-          className={`clay-btn ${mode === "shooter" ? "clay-btn--butter" : ""}`}
-          disabled={generating}
-          onClick={() => setMode("shooter")}
-          style={{ minHeight: "34px", padding: "0 14px", fontSize: "12px" }}
-        >
-          Шутер
-        </button>
-      </div>
 
       {/* Clean Input Row */}
       <form

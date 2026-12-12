@@ -46,6 +46,7 @@ export interface AppConfig {
   host: string;
   databasePath: string;
   corsOrigins: string[];
+  trustProxy: boolean;
   allowTestHeaders: boolean;
   themesDir: string;
   bannedWordsPath: string;
@@ -109,6 +110,8 @@ export function loadConfig(env?: NodeJS.ProcessEnv): AppConfig {
     host: (source.HOST ?? "0.0.0.0").trim() || "0.0.0.0",
     databasePath: resolveDatabasePath(source.DATABASE_PATH),
     corsOrigins: parseCorsOrigins(source.CORS_ORIGINS),
+    trustProxy:
+      (source.TRUST_PROXY ?? "false").trim().toLowerCase() === "true",
     allowTestHeaders:
       (source.ALLOW_TEST_HEADERS ?? "false").trim().toLowerCase() === "true",
     themesDir: resolveOptionalPath(

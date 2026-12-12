@@ -100,12 +100,40 @@ describe("Radiant-lite Shooter Builder & Validator", () => {
       "hero.customSpriteHalf",
       "biome",
       "weather",
+      "visualStyle",
+      "backdrop",
+      "bgMotif",
+      "tileStyle",
+      "propStyle",
+      "hazardStyle",
       "palette",
       "introLine",
       "victoryLine",
       "attackPattern",
     ]) {
       expect(prompt).toContain(field);
+    }
+  });
+
+  it("never produces consecutive duplicate wave patterns when replacement matches next raw wave and omits stub level", () => {
+    for (let seed = 1; seed <= 50; seed += 1) {
+      const built = buildShooterFromBlueprint(
+        makeShooterBp({
+          seed,
+          waves: [
+            { pattern: "wedge", enemySprite: "ufo", count: 5, speed: 30, fireRate: 0.35 },
+            { pattern: "wedge", enemySprite: "meteor", count: 5, speed: 32, fireRate: 0.35 },
+            { pattern: "sine", enemySprite: "alien", count: 5, speed: 34, fireRate: 0.4 },
+            { pattern: "sine", enemySprite: "ufo", count: 6, speed: 36, fireRate: 0.45 },
+            { pattern: "wedge", enemySprite: "alien", count: 6, speed: 38, fireRate: 0.5 },
+          ],
+        })
+      );
+      expect(built.level).toBeUndefined();
+      const waves = built.shooter!.waves;
+      for (let i = 1; i < waves.length; i += 1) {
+        expect(waves[i].pattern).not.toBe(waves[i - 1].pattern);
+      }
     }
   });
 

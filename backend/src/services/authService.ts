@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import {
+  EMOJI_REGEX,
   RedeemTransferRequestSchema,
   RegisterNicknameRequestSchema,
   type AuthSessionResponse,
@@ -9,7 +10,6 @@ import {
 import type { SqliteDatabase } from "../db/client.js";
 import { AppError } from "../errors.js";
 import type { ModerationService } from "./moderationService.js";
-import { EMOJI_REGEX } from "./themeLoader.js";
 
 export const TRANSFER_CODE_TTL_SECONDS = 300;
 export const MAX_TRANSFER_ATTEMPTS = 5;

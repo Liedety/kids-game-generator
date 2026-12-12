@@ -10,7 +10,17 @@ import {
 import { AppError } from "../errors.js";
 
 export const authRoutes: FastifyPluginAsync = async (app) => {
-  app.post("/api/auth/register-nickname", async (request, reply) => {
+  app.post(
+    "/api/auth/register-nickname",
+    {
+      config: {
+        rateLimit: {
+          max: 25,
+          timeWindow: "10 minutes",
+        },
+      },
+    },
+    async (request, reply) => {
     const parsed = RegisterNicknameRequestSchema.safeParse(request.body ?? {});
     if (!parsed.success) {
       throw new AppError({

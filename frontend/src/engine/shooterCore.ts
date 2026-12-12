@@ -18,6 +18,15 @@ import {
   stepDeathEffects,
   type DeathEffect,
 } from "./deathEffects.ts";
+import {
+  createParticlePool,
+  emitSlideTrail16Bit,
+  emitSparkBurst16Bit,
+  emitStarBurst16Bit,
+  renderParticles16Bit,
+  stepParticles16Bit,
+  type PixelParticle,
+} from "./pixelParticles16Bit.ts";
 import { renderPixelGlow16Bit, renderWeather16Bit } from "./pixelRenderer16Bit.ts";
 import {
   detectMatrixHeadRow,
@@ -27,6 +36,7 @@ import {
   HERO_MATRICES,
   PROJECTILE_MATRICES,
   renderHeroWithGear16Bit,
+  shouldSpriteBlink,
 } from "./pixelSprites.ts";
 import type { RetroSfxKind } from "./retroAudio.ts";
 import {
@@ -42,6 +52,7 @@ const HERO_Y = 98;
 const HERO_HIT_W = 8;
 const HERO_HIT_H = 8;
 const MAX_HP = 3;
+const WAVE_DELAY_SEC = 1.2;
 
 const HUD_HEART_MATRIX = [
   ".##.##..",
@@ -93,6 +104,7 @@ export interface ShooterBullet {
   vy: number;
   fromPlayer: boolean;
   life: number;
+  trail?: Array<{ x: number; y: number }>;
 }
 
 export interface ShooterDrop {
@@ -149,12 +161,20 @@ export interface ShooterSimState {
   totalWaves: number;
   inBoss: boolean;
   waveBannerT: number;
+  waveDelayT: number;
+  pendingBoss: boolean;
   enemies: ShooterEnemy[];
   boss: ShooterBossState | null;
   bullets: ShooterBullet[];
   drops: ShooterDrop[];
   sparks: ShooterSpark[];
+  particles: PixelParticle[];
   deathEffects: DeathEffect[];
+  hitstopT: number;
+  bufferedFire: boolean;
+  bufferedDash: boolean;
+  heroRecoilY: number;
+  bossGhostHp: number;
   score: number;
   enemiesDefeated: number;
   totalWaveEnemies: number;
@@ -403,6 +423,7 @@ function spawnBoss(state: ShooterSimState, shooter: ShooterDef): void {
     hitFlashT: 0,
     alive: true,
   };
+  state.bossGhostHp = bossHp;
 }
 
 export function createShooterState(
@@ -431,12 +452,20 @@ export function createShooterState(
     totalWaves: shooter.waves.length,
     inBoss: false,
     waveBannerT: 0,
+    waveDelayT: 0,
+    pendingBoss: false,
     enemies: [],
     boss: null,
     bullets: [],
     drops: [],
     sparks: [],
+    particles: createParticlePool(),
     deathEffects: [],
+    hitstopT: 0,
+    bufferedFire: false,
+    bufferedDash: false,
+    heroRecoilY: 0,
+    bossGhostHp: 0,
     score: 0,
     enemiesDefeated: 0,
     totalWaveEnemies: shooter.waves.reduce((sum, w) => sum + w.count, 0),
@@ -525,6 +554,8 @@ export function stepShooter(
       state.hp = state.maxHp;
       state.px = SHOOTER_VIEW_W / 2 - 6;
       state.invulnT = 1.1;
+      state.waveDelayT = 0;
+      state.pendingBoss = false;
       state.toastText = state.inBoss ? "ПОВТОР БОССА" : "ПОВТОР ВОЛНЫ";
       state.toastT = 1.0;
       if (state.inBoss) {
@@ -548,13 +579,46 @@ export function stepShooter(
     return sfxOut;
   }
 
+  // Always decay recoil, muzzle flash, boss ghost HP & step particles/deathEffects even during hitstop
+  if (state.muzzleFlashT > 0) state.muzzleFlashT = Math.max(0, state.muzzleFlashT - dt);
+  if (state.heroRecoilY > 0.05) {
+    state.heroRecoilY *= Math.max(0, 1 - dt * 18);
+  } else {
+    state.heroRecoilY = 0;
+  }
+  if (state.boss && state.bossGhostHp > state.boss.hp) {
+    const catchUpRate = 1 / 0.25; // 1 HP segment catches up over 250ms
+    state.bossGhostHp = Math.max(state.boss.hp, state.bossGhostHp - catchUpRate * dt);
+  } else if (state.boss && state.bossGhostHp < state.boss.hp) {
+    state.bossGhostHp = state.boss.hp;
+  }
+
+  if (state.hitstopT > 0) {
+    if (input.firePressed) state.bufferedFire = true;
+    if (input.dashPressed) state.bufferedDash = true;
+    state.hitstopT = Math.max(0, state.hitstopT - dt);
+    state.particles = stepParticles16Bit(state.particles, dt);
+    state.deathEffects = stepDeathEffects(state.deathEffects, dt);
+    for (const sp of state.sparks) {
+      sp.x += sp.vx * dt;
+      sp.y += sp.vy * dt;
+      sp.life -= dt;
+    }
+    state.sparks = state.sparks.filter((sp) => sp.life > 0);
+    return sfxOut;
+  }
+
+  const effectiveFirePressed = input.firePressed || state.bufferedFire;
+  const effectiveDashPressed = input.dashPressed || state.bufferedDash;
+  state.bufferedFire = false;
+  state.bufferedDash = false;
+
   state.elapsed += dt;
   state.animTime += dt;
   if (state.invulnT > 0) state.invulnT = Math.max(0, state.invulnT - dt);
   if (state.dashT > 0) state.dashT = Math.max(0, state.dashT - dt);
   if (state.dashCooldownT > 0) state.dashCooldownT = Math.max(0, state.dashCooldownT - dt);
   if (state.fireCooldownT > 0) state.fireCooldownT = Math.max(0, state.fireCooldownT - dt);
-  if (state.muzzleFlashT > 0) state.muzzleFlashT = Math.max(0, state.muzzleFlashT - dt);
   if (state.spreadT > 0) state.spreadT = Math.max(0, state.spreadT - dt);
   if (state.freezeT > 0) state.freezeT = Math.max(0, state.freezeT - dt);
   if (state.waveBannerT > 0) state.waveBannerT = Math.max(0, state.waveBannerT - dt);
@@ -570,10 +634,11 @@ export function stepShooter(
     state.dir = moveDir > 0 ? 1 : -1;
   }
 
-  if (input.dashPressed && state.dashCooldownT <= 0) {
+  if (effectiveDashPressed && state.dashCooldownT <= 0) {
     state.dashDir = moveDir !== 0 ? (moveDir > 0 ? 1 : -1) : state.dir;
     state.dashT = 0.18;
     state.dashCooldownT = 1.2;
+    emitSlideTrail16Bit(state.particles, state.px + 6, state.py + 8, "#7DD3FC");
     spawnBurst(state, state.px + 6, state.py + 8, "#7DD3FC", 5);
     sfxOut.push("dash");
   }
@@ -584,15 +649,15 @@ export function stepShooter(
     state.px = clamp(state.px + moveDir * 94 * dt, 4, SHOOTER_VIEW_W - 16);
   }
 
-  // 2. Autofire on hold or tap + muzzle flash
-  if ((input.fireHeld || input.firePressed) && state.fireCooldownT <= 0) {
+  // 2. Autofire on hold or tap + muzzle flash (2 frames) & short recoil
+  if ((input.fireHeld || effectiveFirePressed) && state.fireCooldownT <= 0) {
     const cx = state.px + 5;
     const cy = state.py - 2;
     if (state.spreadT > 0) {
       state.bullets.push(
-        { x: cx, y: cy, vx: 0, vy: -145, fromPlayer: true, life: 1.4 },
-        { x: cx, y: cy, vx: -34, vy: -138, fromPlayer: true, life: 1.4 },
-        { x: cx, y: cy, vx: 34, vy: -138, fromPlayer: true, life: 1.4 }
+        { x: cx, y: cy, vx: 0, vy: -145, fromPlayer: true, life: 1.4, trail: [] },
+        { x: cx, y: cy, vx: -34, vy: -138, fromPlayer: true, life: 1.4, trail: [] },
+        { x: cx, y: cy, vx: 34, vy: -138, fromPlayer: true, life: 1.4, trail: [] }
       );
     } else {
       state.bullets.push({
@@ -602,9 +667,11 @@ export function stepShooter(
         vy: -148,
         fromPlayer: true,
         life: 1.4,
+        trail: [],
       });
     }
-    state.muzzleFlashT = 0.07;
+    state.muzzleFlashT = 0.036;
+    state.heroRecoilY = 1.5;
     state.fireCooldownT = state.spreadT > 0 ? 0.2 : 0.22;
     sfxOut.push("shoot");
   }
@@ -768,6 +835,11 @@ export function stepShooter(
 
   // 5. Bullets update & collisions
   for (const bul of state.bullets) {
+    if (bul.fromPlayer) {
+      if (!bul.trail) bul.trail = [];
+      bul.trail.push({ x: bul.x, y: bul.y });
+      if (bul.trail.length > 3) bul.trail.shift();
+    }
     const speedFactor = bul.fromPlayer ? 1 : slowMult;
     bul.x += bul.vx * dt * speedFactor;
     bul.y += bul.vy * dt * speedFactor;
@@ -807,6 +879,7 @@ export function stepShooter(
                 scoreLabel: `+${en.maxHp * 15}`,
               })
             );
+            emitSparkBurst16Bit(state.particles, en.x + 5, en.y + 5, def.accentColor, "#FFF9E6", 6);
             spawnBurst(state, en.x + 5, en.y + 5, def.accentColor, 7);
             sfxOut.push("stomp");
             if (en.leaderDrop) {
@@ -820,6 +893,7 @@ export function stepShooter(
             }
           } else {
             state.score += 5;
+            emitSparkBurst16Bit(state.particles, bul.x, bul.y, "#FEF08A", "#FFFFFF", 3);
             spawnBurst(state, bul.x, bul.y, "#FEF08A", 3);
             sfxOut.push("bossHit");
           }
@@ -833,6 +907,9 @@ export function stepShooter(
           b.hitFlashT = 0.12;
           bul.life = 0;
           state.score += 15;
+          // Hitstop only on boss hits (40ms normal, 70ms lethal) — never on regular enemies
+          state.hitstopT = Math.max(state.hitstopT, b.hp <= 0 ? 0.07 : 0.04);
+          emitSparkBurst16Bit(state.particles, bul.x, bul.y, "#FDE68A", "#FFFFFF", 5);
           spawnBurst(state, bul.x, bul.y, "#FDE68A", 4);
           if (b.hp <= 0) {
             b.alive = false;
@@ -901,31 +978,47 @@ export function stepShooter(
         state.toastText = "СТАЗИС!";
       }
       state.toastT = 1.1;
+      emitStarBurst16Bit(state.particles, dr.x + 4, dr.y + 4, "#FFFFFF", 4);
       spawnBurst(state, dr.x + 4, dr.y + 4, "#FFFFFF", 6);
       sfxOut.push("powerup");
     }
   }
   state.drops = state.drops.filter((d) => !d.got);
 
-  // 7. Sparks update
+  // 7. Sparks & shared 16-bit particles update
   for (const sp of state.sparks) {
     sp.x += sp.vx * dt;
     sp.y += sp.vy * dt;
     sp.life -= dt;
   }
   state.sparks = state.sparks.filter((sp) => sp.life > 0);
+  state.particles = stepParticles16Bit(state.particles, dt);
   state.deathEffects = stepDeathEffects(state.deathEffects, dt);
 
-  // 8. Wave progression
-  if (!state.inBoss && state.enemies.every((e) => !e.alive)) {
+  // 8. Wave progression (with brief breather delay between waves)
+  if (state.waveDelayT > 0) {
+    state.waveDelayT = Math.max(0, state.waveDelayT - dt);
+    if (state.waveDelayT <= 0) {
+      if (state.pendingBoss) {
+        state.pendingBoss = false;
+        spawnBoss(state, shooter);
+      } else {
+        state.waveIndex += 1;
+        spawnWave(state, shooter, state.waveIndex);
+      }
+    }
+  } else if (!state.inBoss && state.enemies.every((e) => !e.alive)) {
     state.score += 40;
+    sfxOut.push("levelClear");
+    state.waveDelayT = WAVE_DELAY_SEC;
     if (state.waveIndex + 1 < shooter.waves.length) {
-      state.waveIndex += 1;
-      spawnWave(state, shooter, state.waveIndex);
-      sfxOut.push("levelClear");
+      state.pendingBoss = false;
+      state.toastText = `ВОЛНА ${state.waveIndex + 2}/${shooter.waves.length}`;
+      state.toastT = WAVE_DELAY_SEC;
     } else {
-      spawnBoss(state, shooter);
-      sfxOut.push("levelClear");
+      state.pendingBoss = true;
+      state.toastText = "ПРИБЛИЖАЕТСЯ БОСС!";
+      state.toastT = WAVE_DELAY_SEC;
     }
   }
 
@@ -1246,14 +1339,27 @@ export function renderShooterFrame(
       outline: vp.platOutline,
       walkFrame: bossFrame,
       scale: 4,
+      blink: shouldSpriteBlink(nowMs, b.sprite, 1700),
     });
   }
 
-  // 5. Bullets (upgraded 16-bit textures)
+  // 5. Bullets (upgraded 16-bit textures + 2-3 fading trail pixels on player bullets)
   for (const bul of state.bullets) {
     const bx = Math.round(bul.x * 2);
     const by = Math.round(bul.y * 2);
     if (bul.fromPlayer) {
+      if (bul.trail && bul.trail.length > 0) {
+        const prevAlpha = typeof ctx.globalAlpha === "number" ? ctx.globalAlpha : 1;
+        for (let ti = 0; ti < bul.trail.length; ti += 1) {
+          const tp = bul.trail[ti];
+          const ratio = (ti + 1) / (bul.trail.length + 1);
+          ctx.globalAlpha = prevAlpha * (0.45 * ratio);
+          ctx.fillStyle = ti === bul.trail.length - 1 ? "#FFFFFF" : vp.accentLight;
+          const ts = ti === 0 ? 2 : 3;
+          ctx.fillRect(Math.round(tp.x * 2) - 1, Math.round(tp.y * 2) + 2, ts, ts);
+        }
+        ctx.globalAlpha = prevAlpha;
+      }
       renderPlayerBullet16Bit(ctx, bx, by, shooter.projectileKind, vp, nowMs);
     } else {
       renderEnemyBullet16Bit(ctx, bx, by, state.freezeT > 0, nowMs);
@@ -1312,25 +1418,32 @@ export function renderShooterFrame(
       ctx.globalAlpha = 1;
     }
   } else if (state.invulnT <= 0 || Math.floor(nowMs / 65) % 2 === 0) {
-    renderHeroWithGear16Bit(ctx, hm, Math.round(state.px * 2) - 4, Math.round(state.py * 2) - 4, {
-      primary: def.hero.color,
-      primaryLight: shadeHex(def.hero.color, 34),
-      primaryDark: shadeHex(def.hero.color, -34),
-      accent: vp.accent,
-      hat: def.hero.hat,
-      accessory: def.hero.accessory,
-      accessoryColor: def.hero.accessoryColor,
-      headRowOffset,
-      flipX: state.dir < 0,
-      scale: 2,
-      grounded: false,
-      vy: state.dashT > 0 ? -40 : -10,
-      nowMs,
-    });
+    renderHeroWithGear16Bit(
+      ctx,
+      hm,
+      Math.round(state.px * 2) - 4,
+      Math.round((state.py + state.heroRecoilY) * 2) - 4,
+      {
+        primary: def.hero.color,
+        primaryLight: shadeHex(def.hero.color, 34),
+        primaryDark: shadeHex(def.hero.color, -34),
+        accent: vp.accent,
+        hat: def.hero.hat,
+        accessory: def.hero.accessory,
+        accessoryColor: def.hero.accessoryColor,
+        headRowOffset,
+        flipX: state.dir < 0,
+        scale: 2,
+        grounded: false,
+        vy: state.dashT > 0 ? -40 : -10,
+        nowMs,
+        spriteId: def.hero.sprite,
+      }
+    );
   }
   if (state.gameOverT <= 0 && state.muzzleFlashT > 0) {
     const fx = Math.round(state.px * 2) + 8;
-    const fy = Math.round(state.py * 2) - 8;
+    const fy = Math.round((state.py + state.heroRecoilY) * 2) - 8;
     ctx.fillStyle = vp.accentLight;
     ctx.fillRect(fx - 3, fy, 8, 2);
     ctx.fillRect(fx, fy - 3, 2, 8);
@@ -1338,11 +1451,12 @@ export function renderShooterFrame(
     ctx.fillRect(fx - 1, fy - 1, 4, 4);
   }
 
-  // 7. Sparks & enemy/boss death animations
+  // 7. Sparks, shared 16-bit particles & enemy/boss death animations
   for (const sp of state.sparks) {
     ctx.fillStyle = sp.color;
     ctx.fillRect(Math.round(sp.x * 2), Math.round(sp.y * 2), 4, 4);
   }
+  renderParticles16Bit(ctx, state.particles, 0, 0, 2);
   renderDeathEffects16Bit(ctx, state.deathEffects, 0, 0, 2);
 
   if (s >= 2 && typeof ctx.restore === "function") {
@@ -1371,7 +1485,7 @@ export function renderShooterFrame(
     renderHudHeart16Bit(ctx, Math.round(hx), Math.round(hy), i < state.hp, heartPix);
   }
 
-  // Bottom boss HP bar
+  // Bottom boss HP bar (with trailing white damage segment)
   if (state.boss && state.boss.alive) {
     const bw = 76 * scaleX;
     const bh = 8 * scaleY;
@@ -1381,9 +1495,18 @@ export function renderShooterFrame(
     ctx.fillRect(bx, by, bw, bh);
     ctx.strokeStyle = "#C9483B";
     ctx.strokeRect(bx, by, bw, bh);
+    const innerW = bw - 4 * scaleX;
     const ratio = Math.max(0, Math.min(1, state.boss.hp / state.boss.maxHp));
+    const ghostRatio = Math.max(
+      ratio,
+      Math.min(1, state.bossGhostHp / state.boss.maxHp)
+    );
+    if (ghostRatio > ratio) {
+      ctx.fillStyle = "#FFF9E6";
+      ctx.fillRect(bx + 2 * scaleX, by + 2 * scaleY, innerW * ghostRatio, bh - 4 * scaleY);
+    }
     ctx.fillStyle = ratio > 0.4 ? "#D9483B" : "#F2C94C";
-    ctx.fillRect(bx + 2 * scaleX, by + 2 * scaleY, (bw - 4 * scaleX) * ratio, bh - 4 * scaleY);
+    ctx.fillRect(bx + 2 * scaleX, by + 2 * scaleY, innerW * ratio, bh - 4 * scaleY);
   }
 
   // Wave banner or toast

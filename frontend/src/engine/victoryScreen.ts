@@ -179,7 +179,7 @@ export function renderVictoryScreen16Bit(
   ctx.textAlign = "center";
   ctx.fillStyle = vp.accentLight;
   ctx.font = `700 ${Math.round((hasStory ? 8.6 : 9.5) * s)}px ${fontStack}`;
-  ctx.fillText("ПОБЕДА!", 80 * scaleX, (hasStory ? 22 : 26) * scaleY);
+  ctx.fillText("ПОБЕДА!", 80 * scaleX, (hasStory ? 25 : 27.5) * scaleY);
 
   // 4. 3 animated stars
   const earnedStars = computeVictoryStars(score, coinsCollected, totalCoins);
@@ -192,7 +192,7 @@ export function renderVictoryScreen16Bit(
     renderPixelStar16Bit(
       ctx,
       starXs[i] * scaleX,
-      (hasStory ? 31 : 36) * scaleY,
+      (hasStory ? 34 : 37.5) * scaleY,
       pix,
       lit,
       pulse && i === earnedStars - 1,
@@ -205,7 +205,7 @@ export function renderVictoryScreen16Bit(
     ctx.fillStyle = "#DCE7F2";
     ctx.font = `700 ${Math.round(4.6 * s)}px ${fontStack}`;
     for (let i = 0; i < storyLines.length; i += 1) {
-      ctx.fillText(storyLines[i], 80 * scaleX, (40.5 + i * 5.6) * scaleY);
+      ctx.fillText(storyLines[i], 80 * scaleX, (44 + i * 5.2) * scaleY);
     }
   }
 
@@ -213,7 +213,7 @@ export function renderVictoryScreen16Bit(
   const podW = 34 * scaleX;
   const podH = 12 * scaleY;
   const podX = 80 * scaleX - podW / 2;
-  const podY = (hasStory ? 74 : 72) * scaleY;
+  const podY = (hasStory ? 76 : 73) * scaleY;
 
   ctx.fillStyle = "#5B6A78";
   ctx.fillRect(podX, podY, podW, podH);

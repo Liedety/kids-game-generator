@@ -294,7 +294,7 @@ describe("E2E full user cycle, resilience, themes, and deployment configs (T11)"
       headers: { Authorization: `Bearer ${playerB.token}` },
     });
     const allCatalog = CatalogResponseSchema.parse(allCatalogRes.json());
-    expect(allCatalog.total).toBe(10);
+    expect(allCatalog.total).toBe(7);
     expect(allCatalog.items[0].id).toBe(published.id);
     expect(allCatalog.items[0].playsCount).toBe(2);
     expect(allCatalog.items[0].likesCount).toBe(1);
@@ -324,7 +324,7 @@ describe("E2E full user cycle, resilience, themes, and deployment configs (T11)"
       method: "GET",
       url: "/api/catalog",
     });
-    expect(CatalogResponseSchema.parse(catalogAfterRestart.json()).total).toBe(10);
+    expect(CatalogResponseSchema.parse(catalogAfterRestart.json()).total).toBe(7);
   });
 
   it("blocks moderation violations across nickname, prompt, and htmlCode fields without leaking to catalog (ФТ-6)", async () => {
@@ -440,7 +440,7 @@ describe("E2E full user cycle, resilience, themes, and deployment configs (T11)"
   });
 
   it("handles simulated LLM errors gracefully via ALLOW_TEST_HEADERS without losing v1 data (ФТ-2, ФТ-3)", async () => {
-    const sample = structuredClone(SAMPLE_GAMES[2]);
+    const sample = structuredClone(SAMPLE_GAMES[0]);
     const llmFetch = vi.fn(async () =>
       makeOpenAiChatResponse(JSON.stringify(sample))
     );

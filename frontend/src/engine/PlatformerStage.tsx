@@ -17,6 +17,13 @@ import {
   stepShooter,
   type ShooterSimState,
 } from "./shooterCore.ts";
+import {
+  createPuzzleState,
+  renderPuzzleFrame,
+  stepPuzzle,
+  type PuzzleInput,
+  type PuzzleSimState,
+} from "./puzzleCore.ts";
 import { playRetroSfx } from "./retroAudio.ts";
 
 export interface PlatformerStageProps {
@@ -38,19 +45,26 @@ const INITIAL_PRESSED: Record<ButtonKey, boolean> = {
 /** Teal Pebble Game Boy Color handheld console (Play Variant 1: full-width bezel + lit pressed controls). */
 export function PlatformerStage({ game, bootKey }: PlatformerStageProps) {
   const isShooter = game.mode === "shooter";
+  const isPuzzle = game.mode === "puzzle";
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const simRef = useRef<PlatformerSimState>(
-    createPlatformerState(game, 0, { showIntroCard: Boolean(game.introLine) })
-  );
-  const shooterSimRef = useRef<ShooterSimState>(
-    createShooterState(game, { showIntroCard: Boolean(game.introLine) })
-  );
+  const simRef = useRef<PlatformerSimState | null>(null);
+  const shooterSimRef = useRef<ShooterSimState | null>(null);
+  const puzzleSimRef = useRef<PuzzleSimState | null>(null);
   const inputRef = useRef<PlatformerInput>({
     left: false,
     right: false,
     jumpPressed: false,
     jumpHeld: false,
     dashPressed: false,
+  });
+  const puzzleInputRef = useRef<PuzzleInput>({
+    upPressed: false,
+    downPressed: false,
+    leftPressed: false,
+    rightPressed: false,
+    hintPressed: false,
+    undoPressed: false,
+    resetPressed: false,
   });
 
   const [muted, setMuted] = useState(false);
@@ -61,15 +75,23 @@ export function PlatformerStage({ game, bootKey }: PlatformerStageProps) {
   const [pressed, setPressed] = useState<Record<ButtonKey, boolean>>(INITIAL_PRESSED);
   const totalLevels = isShooter
     ? game.shooter?.waves.length ?? 5
-    : getGameLevels(game).length;
+    : isPuzzle
+      ? game.puzzle?.rooms.length ?? 4
+      : getGameLevels(game).length;
   const [currentLevelIdx, setCurrentLevelIdx] = useState(0);
   const [inBossWave, setInBossWave] = useState(false);
   const levelIdxRef = useRef(0);
   const inBossRef = useRef(false);
 
   const isShootAction = game.hero.action === "shoot";
-  const aLabel = isShooter ? "ОГОНЬ" : "ПРЫЖОК";
-  const bLabel = isShooter ? "УВОРОТ" : isShootAction ? "ВЫСТРЕЛ" : "РЫВОК";
+  const aLabel = isShooter ? "ОГОНЬ" : isPuzzle ? "ПОДСКАЗКА" : "ПРЫЖОК";
+  const bLabel = isShooter
+    ? "УВОРОТ"
+    : isPuzzle
+      ? "ОТМЕНА"
+      : isShootAction
+        ? "ВЫСТРЕЛ"
+        : "РЫВОК";
 
   const setBtnPressed = useCallback((key: ButtonKey, isDown: boolean) => {
     setPressed((prev) => (prev[key] === isDown ? prev : { ...prev, [key]: isDown }));
@@ -81,6 +103,10 @@ export function PlatformerStage({ game, bootKey }: PlatformerStageProps) {
         shooterSimRef.current = createShooterState(game, {
           showIntroCard: showIntro && Boolean(game.introLine),
         });
+      } else if (isPuzzle) {
+        puzzleSimRef.current = createPuzzleState(game, 0, {
+          showIntroCard: showIntro && Boolean(game.introLine),
+        });
       } else {
         simRef.current = createPlatformerState(game, 0, {
           showIntroCard: showIntro && Boolean(game.introLine),
@@ -88,12 +114,19 @@ export function PlatformerStage({ game, bootKey }: PlatformerStageProps) {
       }
       inputRef.current.jumpPressed = false;
       inputRef.current.dashPressed = false;
+      puzzleInputRef.current.upPressed = false;
+      puzzleInputRef.current.downPressed = false;
+      puzzleInputRef.current.leftPressed = false;
+      puzzleInputRef.current.rightPressed = false;
+      puzzleInputRef.current.hintPressed = false;
+      puzzleInputRef.current.undoPressed = false;
+      puzzleInputRef.current.resetPressed = false;
       levelIdxRef.current = 0;
       inBossRef.current = false;
       setCurrentLevelIdx(0);
       setInBossWave(false);
     },
-    [game, isShooter]
+    [game, isShooter, isPuzzle]
   );
 
   // Reset simulation and play LCD shutter boot wipe whenever game or bootKey changes
@@ -116,8 +149,13 @@ export function PlatformerStage({ game, bootKey }: PlatformerStageProps) {
 
       let sfxList: ReturnType<typeof stepPlatformer>;
       if (isShooter) {
+        const st =
+          shooterSimRef.current ??
+          (shooterSimRef.current = createShooterState(game, {
+            showIntroCard: Boolean(game.introLine),
+          }));
         sfxList = stepShooter(
-          shooterSimRef.current,
+          st,
           game,
           {
             left: inputRef.current.left,
@@ -128,19 +166,42 @@ export function PlatformerStage({ game, bootKey }: PlatformerStageProps) {
           },
           dt
         );
-        if (shooterSimRef.current.waveIndex !== levelIdxRef.current) {
-          levelIdxRef.current = shooterSimRef.current.waveIndex;
-          setCurrentLevelIdx(shooterSimRef.current.waveIndex);
+        if (st.waveIndex !== levelIdxRef.current) {
+          levelIdxRef.current = st.waveIndex;
+          setCurrentLevelIdx(st.waveIndex);
         }
-        if (shooterSimRef.current.inBoss !== inBossRef.current) {
-          inBossRef.current = shooterSimRef.current.inBoss;
-          setInBossWave(shooterSimRef.current.inBoss);
+        if (st.inBoss !== inBossRef.current) {
+          inBossRef.current = st.inBoss;
+          setInBossWave(st.inBoss);
+        }
+      } else if (isPuzzle) {
+        const st =
+          puzzleSimRef.current ??
+          (puzzleSimRef.current = createPuzzleState(game, 0, {
+            showIntroCard: Boolean(game.introLine),
+          }));
+        sfxList = stepPuzzle(st, game, puzzleInputRef.current, dt);
+        puzzleInputRef.current.upPressed = false;
+        puzzleInputRef.current.downPressed = false;
+        puzzleInputRef.current.leftPressed = false;
+        puzzleInputRef.current.rightPressed = false;
+        puzzleInputRef.current.hintPressed = false;
+        puzzleInputRef.current.undoPressed = false;
+        puzzleInputRef.current.resetPressed = false;
+        if (st.roomIndex !== levelIdxRef.current) {
+          levelIdxRef.current = st.roomIndex;
+          setCurrentLevelIdx(st.roomIndex);
         }
       } else {
-        sfxList = stepPlatformer(simRef.current, game, inputRef.current, dt);
-        if (simRef.current.levelIndex !== levelIdxRef.current) {
-          levelIdxRef.current = simRef.current.levelIndex;
-          setCurrentLevelIdx(simRef.current.levelIndex);
+        const st =
+          simRef.current ??
+          (simRef.current = createPlatformerState(game, 0, {
+            showIntroCard: Boolean(game.introLine),
+          }));
+        sfxList = stepPlatformer(st, game, inputRef.current, dt);
+        if (st.levelIndex !== levelIdxRef.current) {
+          levelIdxRef.current = st.levelIndex;
+          setCurrentLevelIdx(st.levelIndex);
         }
       }
       inputRef.current.jumpPressed = false;
@@ -156,9 +217,11 @@ export function PlatformerStage({ game, bootKey }: PlatformerStageProps) {
       const ctx = canvas?.getContext("2d");
       if (ctx) {
         ctx.imageSmoothingEnabled = false;
-        if (isShooter) {
+        if (isShooter && shooterSimRef.current) {
           renderShooterFrame(ctx, shooterSimRef.current, game, ts);
-        } else {
+        } else if (isPuzzle && puzzleSimRef.current) {
+          renderPuzzleFrame(ctx, puzzleSimRef.current, game, ts);
+        } else if (simRef.current) {
           renderPlatformerFrame(ctx, simRef.current, game, ts);
         }
       }
@@ -168,7 +231,7 @@ export function PlatformerStage({ game, bootKey }: PlatformerStageProps) {
 
     rafId = window.requestAnimationFrame(frame);
     return () => window.cancelAnimationFrame(rafId);
-  }, [game, isShooter]);
+  }, [game, isShooter, isPuzzle]);
 
   // Keyboard support synced cleanly with live button highlights
   useEffect(() => {
@@ -180,14 +243,24 @@ export function PlatformerStage({ game, bootKey }: PlatformerStageProps) {
 
       if (e.code === "ArrowLeft" || e.code === "KeyA") {
         inputRef.current.left = true;
+        if (!e.repeat) puzzleInputRef.current.leftPressed = true;
         setBtnPressed("left", true);
       } else if (e.code === "ArrowRight" || e.code === "KeyD") {
         inputRef.current.right = true;
+        if (!e.repeat) puzzleInputRef.current.rightPressed = true;
         setBtnPressed("right", true);
+      } else if (e.code === "ArrowDown" || e.code === "KeyS") {
+        if (!e.repeat) puzzleInputRef.current.downPressed = true;
+        setBtnPressed("down", true);
       } else if (e.code === "Space" || e.code === "ArrowUp" || e.code === "KeyW") {
         e.preventDefault();
         if (!e.repeat) {
           inputRef.current.jumpPressed = true;
+          if (e.code === "ArrowUp" || e.code === "KeyW") {
+            puzzleInputRef.current.upPressed = true;
+          } else {
+            puzzleInputRef.current.hintPressed = true;
+          }
         }
         inputRef.current.jumpHeld = true;
         setBtnPressed(e.code === "ArrowUp" || e.code === "KeyW" ? "up" : "a", true);
@@ -199,10 +272,15 @@ export function PlatformerStage({ game, bootKey }: PlatformerStageProps) {
       ) {
         if (!e.repeat) {
           inputRef.current.dashPressed = true;
+          puzzleInputRef.current.undoPressed = true;
         }
         setBtnPressed("b", true);
       } else if (!e.ctrlKey && !e.metaKey && !e.altKey && e.code === "KeyR") {
-        restartGame(false);
+        if (isPuzzle) {
+          puzzleInputRef.current.resetPressed = true;
+        } else {
+          restartGame(false);
+        }
       } else if (!e.ctrlKey && !e.metaKey && !e.altKey && e.code === "KeyM") {
         setMuted((prev) => !prev);
       }
@@ -215,6 +293,8 @@ export function PlatformerStage({ game, bootKey }: PlatformerStageProps) {
       } else if (e.code === "ArrowRight" || e.code === "KeyD") {
         inputRef.current.right = false;
         setBtnPressed("right", false);
+      } else if (e.code === "ArrowDown" || e.code === "KeyS") {
+        setBtnPressed("down", false);
       } else if (e.code === "Space" || e.code === "ArrowUp" || e.code === "KeyW") {
         inputRef.current.jumpHeld = false;
         setBtnPressed(e.code === "ArrowUp" || e.code === "KeyW" ? "up" : "a", false);
@@ -255,14 +335,20 @@ export function PlatformerStage({ game, bootKey }: PlatformerStageProps) {
           className="gbc-lcd-frame"
           onClick={() => {
             if (isShooter) {
-              if (shooterSimRef.current.introCardActive) {
+              if (shooterSimRef.current?.introCardActive) {
                 shooterSimRef.current.introCardActive = false;
-              } else if (shooterSimRef.current.won) {
+              } else if (shooterSimRef.current?.won) {
                 restartGame(false);
               }
-            } else if (simRef.current.introCardActive) {
+            } else if (isPuzzle) {
+              if (puzzleSimRef.current?.introCardActive) {
+                puzzleSimRef.current.introCardActive = false;
+              } else if (puzzleSimRef.current?.won) {
+                restartGame(false);
+              }
+            } else if (simRef.current?.introCardActive) {
               simRef.current.introCardActive = false;
-            } else if (simRef.current.won) {
+            } else if (simRef.current?.won) {
               restartGame(false);
             }
           }}
@@ -317,6 +403,7 @@ export function PlatformerStage({ game, bootKey }: PlatformerStageProps) {
                 onPointerDown={(e) => {
                   e.preventDefault();
                   inputRef.current.left = true;
+                  puzzleInputRef.current.leftPressed = true;
                   setBtnPressed("left", true);
                 }}
                 onPointerUp={() => {
@@ -342,6 +429,7 @@ export function PlatformerStage({ game, bootKey }: PlatformerStageProps) {
                 onPointerDown={(e) => {
                   e.preventDefault();
                   inputRef.current.right = true;
+                  puzzleInputRef.current.rightPressed = true;
                   setBtnPressed("right", true);
                 }}
                 onPointerUp={() => {
@@ -370,6 +458,7 @@ export function PlatformerStage({ game, bootKey }: PlatformerStageProps) {
                   e.preventDefault();
                   inputRef.current.jumpPressed = true;
                   inputRef.current.jumpHeld = true;
+                  puzzleInputRef.current.upPressed = true;
                   setBtnPressed("up", true);
                 }}
                 onPointerUp={() => {
@@ -395,6 +484,7 @@ export function PlatformerStage({ game, bootKey }: PlatformerStageProps) {
                 onPointerDown={(e) => {
                   e.preventDefault();
                   inputRef.current.dashPressed = true;
+                  puzzleInputRef.current.downPressed = true;
                   setBtnPressed("down", true);
                 }}
                 onPointerUp={() => setBtnPressed("down", false)}
@@ -422,6 +512,7 @@ export function PlatformerStage({ game, bootKey }: PlatformerStageProps) {
                 onPointerDown={(e) => {
                   e.preventDefault();
                   inputRef.current.dashPressed = true;
+                  puzzleInputRef.current.undoPressed = true;
                   setBtnPressed("b", true);
                 }}
                 onPointerUp={() => setBtnPressed("b", false)}
@@ -442,6 +533,7 @@ export function PlatformerStage({ game, bootKey }: PlatformerStageProps) {
                   e.preventDefault();
                   inputRef.current.jumpPressed = true;
                   inputRef.current.jumpHeld = true;
+                  puzzleInputRef.current.hintPressed = true;
                   setBtnPressed("a", true);
                 }}
                 onPointerUp={() => {
@@ -483,7 +575,13 @@ export function PlatformerStage({ game, bootKey }: PlatformerStageProps) {
                 type="button"
                 aria-label="Начать заново"
                 className="gbc-pill-btn"
-                onClick={() => restartGame(false)}
+                onClick={() => {
+                  if (isPuzzle) {
+                    puzzleInputRef.current.resetPressed = true;
+                  } else {
+                    restartGame(false);
+                  }
+                }}
               />
               <span className="gbc-pill-label">ЗАНОВО</span>
             </div>

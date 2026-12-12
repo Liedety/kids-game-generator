@@ -1,4 +1,7 @@
 import {
+  GameModeSchema,
+  stripEmojis,
+  type GameMode,
   type ThemeConfig,
   type VoiceParseIdeaResponse,
   VoiceParseIdeaResponseSchema,
@@ -7,7 +10,6 @@ import type { SttConfig } from "../config.js";
 import { AppError } from "../errors.js";
 import { isLocalOllamaUrl, LlmClient } from "./llmClient.js";
 import type { ModerationService } from "./moderationService.js";
-import { stripEmojis } from "./platformerValidator.js";
 import type { ThemeLoader } from "./themeLoader.js";
 
 export const MAX_AUDIO_BYTES = 5 * 1024 * 1024;
@@ -55,7 +57,7 @@ function normalizeNullableString(value: unknown, maxLen: number): string | null 
 }
 
 const FALLBACK_THEME_KEYWORDS: Record<string, RegExp> = {
-  space: /космос|ракет|планет|звезд|звёзд|нло|метеор|астронавт|лун|орбит/i,
+  space: /космос|космич|ракет|планет|звезд|звёзд|нло|метеор|астронавт|лун|орбит/i,
   "magic-forest": /лес|волшеб|маг|лис|призрак|портал|чар|фея|дерев/i,
   pirates: /пират|мор|корабл|остров|сокровищ|краб|сундук|бухт|капитан/i,
   detectives: /сыщик|детектив|улик|лабиринт|тайн|замок|музе|пицц/i,
@@ -71,6 +73,19 @@ function hasSimulatedLlmErrorHeader(
     if (raw && raw !== "false" && raw !== "0") return true;
   }
   return false;
+}
+
+function detectModeFallback(lower: string): GameMode | null {
+  if (/шутер|стрелял|стрелять|бластер|волн\w*\s+враг|космическ\w*\s+бой|нло.*стрел/i.test(lower)) {
+    return "shooter";
+  }
+  if (/головоломк|сокобан|ящик|пазл|загадк/i.test(lower)) {
+    return "puzzle";
+  }
+  if (/платформер|обби|раннер|джампер|прыг/i.test(lower)) {
+    return "platformer";
+  }
+  return null;
 }
 
 function extractIdeaFallback(
@@ -96,6 +111,7 @@ function extractIdeaFallback(
   }
 
   return {
+    mode: detectModeFallback(lower),
     themeId: matchedThemeId,
     customTheme: matchedThemeId ? null : transcript.slice(0, 80) || null,
     hero: null,
@@ -244,14 +260,15 @@ export function createVoiceService(deps: CreateVoiceServiceDeps): VoiceService {
             content: [
               "Ты помогаешь ребёнку 6–13 лет превратить голосовую фразу в параметры 2D-игры.",
               "Извлеки из текста JSON-объект:",
-              '{ "themeId": string | null, "customTheme": string | null, "hero": string | null, "goal": string | null }',
+              '{ "mode": "platformer" | "shooter" | "puzzle" | null, "themeId": string | null, "customTheme": string | null, "hero": string | null, "goal": string | null }',
               "",
               `Доступные themeId: ${themesHint || "нет"}`,
               "Правила:",
-              "1. Если идея подходит под одну из доступных тем, укажи её точный id в themeId и null в customTheme.",
-              "2. Если не подходит ни под одну, поставь themeId = null и кратко опиши тему в customTheme.",
-              "3. Язык русский, СТРОГО БЕЗ ЭМОДЗИ.",
-              "4. Верни только JSON.",
+              '1. Если ребёнок явно просит шутер/стрелялку/волны врагов, укажи mode = "shooter"; если головоломку/сокобан/ящики/пазл/загадки, укажи mode = "puzzle"; если платформер/обби/раннер/прыжки, укажи mode = "platformer"; иначе null.',
+              "2. Если идея подходит под одну из доступных тем, укажи её точный id в themeId и null в customTheme.",
+              "3. Если не подходит ни под одну, поставь themeId = null и кратко опиши тему в customTheme.",
+              "4. Язык русский, СТРОГО БЕЗ ЭМОДЗИ.",
+              "5. Верни только JSON.",
             ].join("\n"),
           },
           {
@@ -273,6 +290,13 @@ export function createVoiceService(deps: CreateVoiceServiceDeps): VoiceService {
       }
       extracted = extractIdeaFallback(transcript, themes);
     }
+
+    const rawMode =
+      typeof extracted.mode === "string"
+        ? extracted.mode.trim().toLowerCase()
+        : extracted.mode;
+    const parsedMode = GameModeSchema.safeParse(rawMode);
+    const mode: GameMode | null = parsedMode.success ? parsedMode.data : null;
 
     const rawThemeId = normalizeNullableString(extracted.themeId, 40);
     let themeId: string | null = null;
@@ -305,6 +329,7 @@ export function createVoiceService(deps: CreateVoiceServiceDeps): VoiceService {
 
     return VoiceParseIdeaResponseSchema.parse({
       transcript,
+      ...(mode ? { mode } : {}),
       themeId,
       customTheme,
       hero,

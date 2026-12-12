@@ -8,6 +8,11 @@ import {
   inferEnemyBehavior,
 } from "../services/builders/index.js";
 import { generateGame, resolveTargetLevelCount } from "../services/gameGenerator.js";
+import {
+  buildGameGeneratorSystemPrompt,
+  pickSuggestedBlockRhythms,
+  resolveIncludeBoss,
+} from "../services/genres/platformerGenre.js";
 import { reviseGame } from "../services/gameReviser.js";
 import { LlmClient } from "../services/llmClient.js";
 import { validateAndSanitizePlatformerGame } from "../services/platformerValidator.js";
@@ -146,17 +151,25 @@ describe("Platformer Block Builder", () => {
     );
     expect(groundUnderBridge).toBe(false);
 
-    // Moving platform sweep [x, x + w + moveRange] must never overlap adjacent solid platforms
+    // Moving platform sweep must never overlap adjacent solid platforms
     const movingPlat = lvl2.platforms.find((p) => p.kind === "moving");
     expect(movingPlat).toBeDefined();
     const sweepLeft = movingPlat!.x;
-    const sweepRight = movingPlat!.x + movingPlat!.w + (movingPlat!.moveRange ?? 0);
+    const sweepRight =
+      movingPlat!.x +
+      movingPlat!.w +
+      (movingPlat!.moveAxis === "x" ? (movingPlat!.moveRange ?? 0) : 0);
+    const sweepTop = movingPlat!.y;
+    const sweepBottom =
+      movingPlat!.y +
+      movingPlat!.h +
+      (movingPlat!.moveAxis === "y" ? (movingPlat!.moveRange ?? 0) : 0);
     const overlapsSolid = lvl2.platforms.some(
       (p) =>
         p !== movingPlat &&
         p.kind === "solid" &&
-        p.y < movingPlat!.y + movingPlat!.h &&
-        p.y + p.h > movingPlat!.y &&
+        p.y < sweepBottom &&
+        p.y + p.h > sweepTop &&
         p.x < sweepRight &&
         p.x + p.w > sweepLeft
     );
@@ -576,8 +589,8 @@ describe("Platformer Block Builder", () => {
         buildPlatformerFromBlueprint(classicBp)
       ).levels![0];
 
-      if (classicLvl.spawn.y < 104) sawElevatedSpawn = true;
-      if (classicLvl.platforms.some((p) => p.x >= 20 && p.x <= 80 && p.y < 96 && p.h === 7)) {
+      if (classicLvl.spawn.y < 114) sawElevatedSpawn = true;
+      if (classicLvl.platforms.some((p) => p.x >= 20 && p.x <= 80 && p.y < 106 && p.h === 7)) {
         sawOverheadLedge = true;
       }
       if (classicLvl.platforms.some((p) => p.x < 100 && p.kind === "bounce")) {
@@ -807,5 +820,202 @@ describe("Platformer Block Builder", () => {
     });
     expect(withEmoji.introLine).toBe("Спаси замок от дракона");
     expect(withEmoji.victoryLine).toBe("Замок спасён навсегда");
+  });
+
+  it("supports 6-tier elevation, difficulty pacing, 4-6 middle blocks, soft biome shaping, and prompt subgenre hints", () => {
+    const bp = makeBaseBlueprint({
+      seed: 9191,
+      difficulty: "normal",
+      levels: [
+        {
+          name: "Снежный склон",
+          biome: "snow",
+          weather: "snow",
+          itemSprite: "crystal",
+          enemySprite: "snowman",
+          goalSprite: "flag",
+          blocks: ["start", "gap", "stairs", "tiny_islands", "bounce", "goal"],
+        },
+        {
+          name: "Космические острова",
+          biome: "space",
+          weather: "stars",
+          itemSprite: "star",
+          enemySprite: "ufo",
+          goalSprite: "rocket",
+          blocks: ["start", "tiny_islands", "split_path", "wind_geyser", "gap", "goal"],
+        },
+        {
+          name: "Лавовый мост",
+          biome: "lava",
+          weather: "embers",
+          itemSprite: "gem",
+          enemySprite: "golem",
+          goalSprite: "trophy",
+          bossSprite: "dragon",
+          bossPattern: "hop",
+          bossHp: 4,
+          blocks: ["start", "bridge_chasm", "hazard_moving", "stairs", "gap", "high_drop", "boss_goal"],
+        },
+      ],
+    });
+
+    const built = buildPlatformerFromBlueprint(bp);
+    const sanitized = validateAndSanitizePlatformerGame(built);
+    const distinctYs = new Set<number>();
+
+    for (const lvl of sanitized.levels!) {
+      expect(lvl.width).toBeLessThanOrEqual(1380);
+      expect(lvl.platforms.length).toBeLessThanOrEqual(60);
+      expect(lvl.coins.length).toBeLessThanOrEqual(40);
+      expect(lvl.goal.x).toBeLessThan(lvl.width);
+      for (const p of lvl.platforms) {
+        if (p.kind !== "hazard" && p.kind !== "mystery" && p.kind !== "breakable") {
+          distinctYs.add(p.y);
+          expect(p.y).toBeGreaterThanOrEqual(36);
+          expect(p.y).toBeLessThanOrEqual(128);
+        }
+      }
+    }
+    // 6-tier elevation + breathers/secret shelves produce rich verticality (> 3 distinct Ys)
+    expect(distinctYs.size).toBeGreaterThan(3);
+    // Snow biome shapes icy platforms
+    expect(sanitized.levels![0].platforms.some((p) => p.kind === "ice")).toBe(true);
+
+    // Difficulty pacing: easy L1 has wider average ground platforms than hard final
+    const easyBp = makeBaseBlueprint({ seed: 505, difficulty: "easy" });
+    const hardBp = makeBaseBlueprint({ seed: 505, difficulty: "hard" });
+    const easyL1 = buildPlatformerFromBlueprint(easyBp).levels![0];
+    const hardL3 = buildPlatformerFromBlueprint(hardBp).levels![2];
+    const avgGroundW = (lvl: typeof easyL1) => {
+      const ground = lvl.platforms.filter((p) => p.h === 16 && p.kind !== "hazard");
+      return ground.reduce((s, p) => s + p.w, 0) / Math.max(1, ground.length);
+    };
+    expect(avgGroundW(easyL1)).toBeGreaterThan(avgGroundW(hardL3));
+
+    // Weighted rhythm hints suggest 4-6 middle blocks (6-8 total tokens including start & goal)
+    const rhythms = pickSuggestedBlockRhythms(4, () => 0.42, false);
+    expect(rhythms).toHaveLength(4);
+    for (const r of rhythms) {
+      const parts = r.split("->").map((s) => s.trim());
+      const middleCount = parts.length - 2;
+      expect(middleCount).toBeGreaterThanOrEqual(4);
+      expect(middleCount).toBeLessThanOrEqual(6);
+    }
+
+    // Theme-to-subgenre hints present in system prompt
+    const sysPrompt = buildGameGeneratorSystemPrompt();
+    expect(sysPrompt).toContain("-> jumper");
+    expect(sysPrompt).toContain("-> runner");
+    expect(sysPrompt).toContain("-> obby");
+    expect(sysPrompt).toContain("6–8 блоков на уровень");
+  });
+
+  it("prevents overlapping thin platforms, coins on checkpoints, flyer-through-mystery collisions, and enemies near checkpoints", () => {
+    const bp = makeBaseBlueprint({
+      seed: 20261,
+      levels: [
+        {
+          name: "Башня с летучими",
+          biome: "castle",
+          weather: "rain",
+          itemSprite: "crown",
+          enemySprite: "bat",
+          goalSprite: "trophy",
+          powerUp: "shield",
+          bossSprite: "golem",
+          bossPattern: "hop",
+          bossHp: 4,
+          blocks: ["start", "stairs", "key_high", "mystery_boxes", "hazard_moving", "boss_goal"],
+        },
+      ],
+    });
+    const sanitized = validateAndSanitizePlatformerGame(
+      buildPlatformerFromBlueprint(bp)
+    );
+    const lvl = sanitized.levels![0];
+
+    // 1. No overlapping thin static solid shelves with other non-hazard platforms
+    const nonHazard = lvl.platforms.filter((p) => p.kind !== "hazard");
+    for (let i = 0; i < nonHazard.length; i += 1) {
+      const a = nonHazard[i];
+      if (a.kind !== "solid" || a.h > 10) continue;
+      for (let j = 0; j < nonHazard.length; j += 1) {
+        if (i === j) continue;
+        const b = nonHazard[j];
+        const overlaps =
+          a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+        expect(overlaps).toBe(false);
+      }
+    }
+
+    // 2. No coins within 16px of any checkpoint
+    for (const cp of lvl.checkpoints) {
+      for (const c of lvl.coins) {
+        expect(Math.abs(c.x - cp.x) < 16 && Math.abs(c.y - cp.y) < 16).toBe(false);
+      }
+    }
+
+    // 3. No flyer enemy sweep intersecting mystery/breakable/solid platforms
+    for (const en of lvl.enemies) {
+      if (en.behavior === "flyer") {
+        const sweepX = en.x - en.range - 2;
+        const sweepW = en.range * 2 + 12;
+        const hitsPlat = nonHazard.some(
+          (p) =>
+            sweepX < p.x + p.w &&
+            sweepX + sweepW > p.x &&
+            en.y - 6 < p.y + p.h &&
+            en.y + 14 > p.y
+        );
+        expect(hitsPlat).toBe(false);
+      }
+
+      // 4. No enemy patrolling inside checkpoint safety zone
+      for (const cp of lvl.checkpoints) {
+        const nearCp =
+          en.x + en.range >= cp.x - 32 &&
+          en.x - en.range <= cp.x + 36 &&
+          Math.abs(en.y - cp.y) <= 32;
+        expect(nearCp).toBe(false);
+      }
+    }
+  });
+
+  it("uses 50% boss chance when unspecified in prompt and honors explicit boss requests", () => {
+    expect(resolveIncludeBoss({ freeIdea: "Котик прыгает по лесу" }, () => 0.1)).toBe(true);
+    expect(resolveIncludeBoss({ freeIdea: "Котик прыгает по лесу" }, () => 0.9)).toBe(false);
+    expect(resolveIncludeBoss({ freeIdea: "Битва с боссом драконом" }, () => 0.99)).toBe(true);
+    expect(resolveIncludeBoss({ freeIdea: "Спокойный паркур без босса" }, () => 0.01)).toBe(false);
+
+    const noBossRhythms = pickSuggestedBlockRhythms(3, () => 0.5, false, false);
+    expect(noBossRhythms[2].endsWith("-> goal")).toBe(true);
+
+    const noBossBp = makeBaseBlueprint({
+      seed: 777,
+      levels: [
+        {
+          name: "Уровень 1",
+          biome: "forest",
+          weather: "clouds",
+          itemSprite: "coin",
+          enemySprite: "slime",
+          goalSprite: "flag",
+          blocks: ["start", "gap", "stairs", "key_high", "goal"],
+        },
+        {
+          name: "Финал без босса",
+          biome: "castle",
+          weather: "none",
+          itemSprite: "crown",
+          enemySprite: "bat",
+          goalSprite: "trophy",
+          blocks: ["start", "stairs", "split_path", "bounce", "goal"],
+        },
+      ],
+    });
+    const builtNoBoss = buildPlatformerFromBlueprint(noBossBp);
+    expect(builtNoBoss.levels![1].boss).toBeUndefined();
+    expect(builtNoBoss.levels![1].goal.sprite).toBe("trophy");
   });
 });

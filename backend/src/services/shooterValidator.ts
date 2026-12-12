@@ -2,17 +2,16 @@ import {
   normalizeCustomSpriteHalf,
   SHOOTER_BOSS_ATTACK_PATTERNS,
   SHOOTER_WAVE_PATTERNS,
+  stripEmojis,
   type GameDefinition,
   type HeroDef,
   type ShooterDef,
   type ShooterWaveDef,
 } from "@kids-game/shared";
-
-const EMOJI_REGEX =
-  /[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2300}-\u{23FF}\u{2B00}-\u{2BFF}\u{FE0E}\u{FE0F}\u{200D}\u{20E3}]/gu;
+import { sanitizeRussianStoryLine } from "./builders/common.js";
 
 function cleanText(raw: string): string {
-  return raw.replace(EMOJI_REGEX, "").replace(/[ \t]{2,}/g, " ").trim();
+  return stripEmojis(raw);
 }
 
 function clamp(n: number, min: number, max: number): number {
@@ -20,9 +19,7 @@ function clamp(n: number, min: number, max: number): number {
 }
 
 function sanitizeStoryLine(raw?: string): string | undefined {
-  if (!raw) return undefined;
-  const cleaned = cleanText(raw).slice(0, 110).trim();
-  return cleaned.length >= 4 ? cleaned : undefined;
+  return sanitizeRussianStoryLine(raw);
 }
 
 function makeDefaultWaves(): ShooterWaveDef[] {
@@ -115,6 +112,10 @@ export function validateAndSanitizeShooterGame(
     hero: cleanHero,
     shooter: cleanShooter,
   };
+
+  delete out.level;
+  delete out.levels;
+  delete out.blueprint;
 
   if (cleanIntroLine) out.introLine = cleanIntroLine;
   else delete out.introLine;

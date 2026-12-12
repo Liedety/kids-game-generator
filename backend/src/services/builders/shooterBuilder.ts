@@ -2,7 +2,6 @@ import {
   SHOOTER_DROP_KINDS,
   SHOOTER_WAVE_PATTERNS,
   type BiomeType,
-  type Difficulty,
   type EnemySpriteId,
   type GameDefinition,
   type ShooterBlueprint,
@@ -11,6 +10,7 @@ import {
   type ShooterWaveDef,
   type ShooterWavePattern,
 } from "@kids-game/shared";
+import { diffMult, generateFreshSeed, mulberry32 } from "./common.js";
 
 function defaultBossAttackForBiome(biome: BiomeType): ShooterBossAttackPattern {
   switch (biome) {
@@ -41,41 +41,11 @@ const BIOME_ALT_ENEMIES: Record<BiomeType, EnemySpriteId[]> = {
   underwater: ["shark_bot", "crab", "slime", "ghost"],
 };
 
-function mulberry32(seed: number): () => number {
-  let a = seed >>> 0;
-  return () => {
-    a |= 0;
-    a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-function diffMult(difficulty: Difficulty): number {
-  if (difficulty === "easy") return 0.85;
-  if (difficulty === "hard") return 1.18;
-  return 1.0;
-}
-
-const SHOOTER_STUB_LEVEL = {
-  width: 160,
-  height: 120,
-  spawn: { x: 76, y: 96 },
-  goal: { x: 76, y: 16, sprite: "trophy" as const },
-  itemSprite: "star" as const,
-  platforms: [{ x: 0, y: 112, w: 160, h: 8, kind: "solid" as const }],
-  enemies: [],
-  coins: [],
-  checkpoints: [],
-  teleports: [],
-};
-
 /**
  * Deterministically builds a balanced Radiant-lite GameDefinition from a ShooterBlueprint.
  */
 export function buildShooterFromBlueprint(bp: ShooterBlueprint): GameDefinition {
-  const seed = bp.seed ?? Math.floor(1000 + Math.random() * 900000);
+  const seed = bp.seed ?? generateFreshSeed();
   const rng = mulberry32(seed);
   const mult = diffMult(bp.difficulty);
 
@@ -95,9 +65,11 @@ export function buildShooterFromBlueprint(bp: ShooterBlueprint): GameDefinition 
   // Ensure varied wave patterns (no consecutive duplicates and >= 4 distinct patterns)
   const usedPatterns = new Set<ShooterWavePattern>();
   const usedDrops = new Set<ShooterDropKind>();
-  const waves: ShooterWaveDef[] = rawWaves.map((w, idx) => {
+  const waves: ShooterWaveDef[] = [];
+  for (let idx = 0; idx < rawWaves.length; idx += 1) {
+    const w = rawWaves[idx];
     let pattern: ShooterWavePattern = w.pattern;
-    const prevPattern = idx > 0 ? rawWaves[idx - 1].pattern : undefined;
+    const prevPattern = idx > 0 ? waves[idx - 1].pattern : undefined;
     if (idx > 0 && pattern === prevPattern) {
       const unused = SHOOTER_WAVE_PATTERNS.filter(
         (p) => p !== prevPattern && !usedPatterns.has(p)
@@ -110,19 +82,19 @@ export function buildShooterFromBlueprint(bp: ShooterBlueprint): GameDefinition 
     }
     usedPatterns.add(pattern);
 
-    let drop = w.drop;
+    const drop = w.drop;
     if (drop) usedDrops.add(drop);
     const speedScale = mult * (1 + idx * 0.04);
 
-    return {
+    waves.push({
       pattern,
       enemySprite: w.enemySprite,
       count: Math.max(3, Math.min(9, w.count)),
       speed: Math.max(18, Math.min(60, Math.round(w.speed * speedScale))),
       fireRate: Math.max(0, Math.min(2.0, Number((w.fireRate * mult).toFixed(2)))),
       ...(drop ? { drop } : {}),
-    };
-  });
+    });
+  }
 
   // Guarantee at least 4 distinct formations across a 5-7 wave run
   const targetUnique = Math.min(4, waves.length);
@@ -207,7 +179,6 @@ export function buildShooterFromBlueprint(bp: ShooterBlueprint): GameDefinition 
       action: "shoot",
       projectileKind: bp.hero.projectileKind ?? bp.projectileKind,
     },
-    level: SHOOTER_STUB_LEVEL,
     shooter: {
       biome: bp.biome,
       weather: bp.weather,

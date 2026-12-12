@@ -1,6 +1,8 @@
 import {
   getGameLevels,
   normalizeCustomSpriteHalf,
+  stripEmojis,
+  stripEmojisDeep,
   type BossDef,
   type GameDefinition,
   type HeroDef,
@@ -8,70 +10,10 @@ import {
   type PlatformerSubgenre,
   type PlatformTile,
 } from "@kids-game/shared";
+import { sanitizeRussianLabel, sanitizeRussianStoryLine } from "./builders/common.js";
 import { validateAndSanitizeShooterGame } from "./shooterValidator.js";
 
-const EMOJI_REGEX =
-  /[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2300}-\u{23FF}\u{2B00}-\u{2BFF}\u{FE0E}\u{FE0F}\u{200D}\u{20E3}]/gu;
-
-export function stripEmojis(text: string): string {
-  return text.replace(EMOJI_REGEX, "").replace(/[ \t]{2,}/g, " ").trim();
-}
-
-const PRESERVED_KEYS = new Set([
-  "themeId",
-  "mode",
-  "subgenre",
-  "accentColor",
-  "coverArt",
-  "difficulty",
-  "sprite",
-  "behavior",
-  "kind",
-  "moveAxis",
-  "itemSprite",
-  "color",
-  "sky",
-  "ground",
-  "platform",
-  "accent",
-  "hazard",
-  "biome",
-  "weather",
-  "action",
-  "projectileKind",
-  "pattern",
-  "backdrop",
-  "bgMotif",
-  "tileStyle",
-  "propStyle",
-  "hazardStyle",
-  "hat",
-  "accessory",
-  "accessoryColor",
-  "customSpriteHalf",
-  "reward",
-]);
-
-export function stripEmojisDeep<T>(value: T): T {
-  if (typeof value === "string") {
-    return stripEmojis(value) as T;
-  }
-  if (Array.isArray(value)) {
-    return value.map((item) => stripEmojisDeep(item)) as T;
-  }
-  if (value !== null && typeof value === "object") {
-    const out: Record<string, unknown> = {};
-    for (const [key, val] of Object.entries(value)) {
-      if (PRESERVED_KEYS.has(key)) {
-        out[key] = structuredClone(val);
-      } else {
-        out[key] = stripEmojisDeep(val);
-      }
-    }
-    return out as T;
-  }
-  return value;
-}
+export { stripEmojis, stripEmojisDeep };
 
 const SUBGENRE_GENRES: Record<PlatformerSubgenre, string> = {
   classic: "Классика",
@@ -680,6 +622,24 @@ function sanitizeLevel(
   platforms = clearHazardsNearPoint(platforms, spawnX, spawnY, 18, 14);
   platforms = clearHazardsNearPoint(platforms, goalX, goalY, 14, 12);
 
+  // Drop secondary overlapping thin solid shelves that collide with existing platforms
+  const dedupedPlatforms: PlatformTile[] = [];
+  for (const p of platforms) {
+    if (
+      p.kind === "solid" &&
+      p.h <= 10 &&
+      dedupedPlatforms.some(
+        (kept) =>
+          kept.kind !== "hazard" &&
+          rectsOverlap(p.x, p.y, p.w, p.h, kept.x, kept.y, kept.w, kept.h)
+      )
+    ) {
+      continue;
+    }
+    dedupedPlatforms.push(p);
+  }
+  platforms = dedupedPlatforms;
+
   const spawnPt = { x: spawnX, y: spawnY };
   const goalPt = { x: goalX, y: goalY };
 
@@ -787,20 +747,49 @@ function sanitizeLevel(
     targetY: clamp(tp.targetY, 10, height - 20),
   }));
 
-  // Remove enemies patrolling right on top of a teleport destination
-  const safeEnemies =
-    teleports.length === 0
-      ? enemies
-      : enemies.filter((en) => {
-          const enMinX = en.x - en.range;
-          const enMaxX = en.x + en.range;
-          return !teleports.some(
-            (tp) =>
-              enMaxX >= tp.targetX - 28 &&
-              enMinX <= tp.targetX + 28 &&
-              Math.abs(en.y - tp.targetY) <= 26
-          );
-        });
+  // Remove enemies patrolling right on top of a teleport destination or checkpoint,
+  // and lift/remove flyers whose sweep intersects ?/breakable/solid platforms
+  const nonHazardPlatforms = platforms.filter((p) => p.kind !== "hazard");
+  const safeEnemies = enemies
+    .map((en) => {
+      if (en.behavior !== "flyer") return en;
+      const sweepX = en.x - en.range - 2;
+      const sweepW = en.range * 2 + 12;
+      const hitPlats = nonHazardPlatforms.filter((p) =>
+        rectsOverlap(sweepX, en.y - 6, sweepW, 20, p.x, p.y, p.w, p.h)
+      );
+      if (hitPlats.length === 0) return en;
+      const minObstructY = Math.min(...hitPlats.map((p) => p.y));
+      const liftedY = minObstructY - 16;
+      if (
+        liftedY >= 22 &&
+        !nonHazardPlatforms.some((p) =>
+          rectsOverlap(sweepX, liftedY - 6, sweepW, 20, p.x, p.y, p.w, p.h)
+        )
+      ) {
+        return { ...en, y: liftedY };
+      }
+      return null;
+    })
+    .filter((en): en is NonNullable<typeof en> => {
+      if (!en) return false;
+      const enMinX = en.x - en.range;
+      const enMaxX = en.x + en.range;
+      const hitsTeleport = teleports.some(
+        (tp) =>
+          enMaxX >= tp.targetX - 28 &&
+          enMinX <= tp.targetX + 28 &&
+          Math.abs(en.y - tp.targetY) <= 26
+      );
+      if (hitsTeleport) return false;
+      const nearCheckpoint = checkpoints.some(
+        (cp) =>
+          enMaxX >= cp.x - 32 &&
+          enMinX <= cp.x + 36 &&
+          Math.abs(en.y - cp.y) <= 32
+      );
+      return !nearCheckpoint;
+    });
 
   const keys =
     subgenre === "runner" || !level.keys
@@ -857,6 +846,9 @@ function sanitizeLevel(
     (c) =>
       !reservedItems.some(
         (it) => Math.abs(c.x - it.x) < 12 && Math.abs(c.y - it.y) < 12
+      ) &&
+      !checkpoints.some(
+        (cp) => Math.abs(c.x - cp.x) < 16 && Math.abs(c.y - cp.y) < 16
       )
   );
 
@@ -975,13 +967,16 @@ export function validateAndSanitizePlatformerGame(
       ? "Крестовина — бег, A — прыжок, B — выстрел"
       : "Крестовина — бег, A — прыжок, B — рывок";
 
-  const sanitizeStoryLine = (raw?: string): string | undefined => {
-    if (!raw) return undefined;
-    const cleaned = stripEmojis(raw).trim().slice(0, 110).trim();
-    return cleaned.length >= 4 ? cleaned : undefined;
-  };
-  const cleanIntroLine = sanitizeStoryLine(definition.introLine);
-  const cleanVictoryLine = sanitizeStoryLine(definition.victoryLine);
+  const cleanIntroLine = sanitizeRussianStoryLine(definition.introLine);
+  const cleanVictoryLine = sanitizeRussianStoryLine(definition.victoryLine);
+  for (let i = 0; i < sanitizedLevels.length; i += 1) {
+    if (sanitizedLevels[i].name) {
+      sanitizedLevels[i] = {
+        ...sanitizedLevels[i],
+        name: sanitizeRussianLabel(sanitizedLevels[i].name, `Уровень ${i + 1}`),
+      };
+    }
+  }
 
   const out: GameDefinition = {
     ...definition,

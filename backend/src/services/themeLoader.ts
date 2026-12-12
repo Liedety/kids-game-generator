@@ -1,9 +1,13 @@
 import fs from "node:fs";
 import path from "node:path";
-import { ThemeConfigSchema, type ThemeConfig } from "@kids-game/shared";
+import {
+  EMOJI_REGEX,
+  ThemeConfigSchema,
+  type ThemeConfig,
+} from "@kids-game/shared";
 import { REPO_ROOT } from "../config.js";
 
-export const EMOJI_REGEX = /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u;
+export { EMOJI_REGEX };
 
 export interface ThemeLoader {
   getThemes(): ThemeConfig[];
