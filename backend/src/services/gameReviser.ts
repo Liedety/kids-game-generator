@@ -159,6 +159,7 @@ function buildReviseMessages(
   "blueprint": { ...StickerPlatformerBlueprint... }
 }
 Правила:
+- СТРОГАЯ ДЕТСКАЯ БЕЗОПАСНОСТЬ (6–13 лет): запрещены политика, реальные политики и конфликты, войны, жестокость, кровь, реальное оружие, насилие, экстремизм, наркотики, алкоголь, курение, 18+, контакты и ссылки.
 - Ровно 3 акта в blueprint.acts. Весь текст на русском, БЕЗ эмодзи.
 - Обязательно используй поля, чтобы правка реально меняла геймплей и картинку:
   * twist: "classic" | "floor_is_lava" (лава снизу!) | "low_gravity" (низкая гравитация/невесомость) | "speed_chase" (погоня сзади) | "dark_lantern" (ночь с фонариком!) | "ice_slip" (скользкий лёд) | "trampoline_chaos" (много батутов) | "boss_rush"
@@ -712,10 +713,10 @@ export async function reviseGame(
     difficulty: revisedBp.difficulty,
     controlsHint:
       repairedSticker.ability === "shoot"
-        ? "Стик — бег, A — прыжок, B — выстрел"
+        ? "Стик — бег и удар вниз, A — двойной прыжок и от стен, B — выстрел"
         : repairedSticker.ability === "dash"
-          ? "Стик — бег, A — прыжок, B — рывок"
-          : "Стик — бег, A — прыжок, B — двойной прыжок",
+          ? "Стик — бег и удар вниз, A — двойной прыжок и от стен, B — рывок"
+          : "Стик — бег и удар вниз, A — двойной прыжок и от стен, B — звёздный рывок",
     palette: {
       sky: act0.skyTop,
       ground: act0.groundTop,

@@ -723,7 +723,7 @@ describe("E2E full user cycle, resilience, themes, and deployment configs (T11)"
       path.join(REPO_ROOT, "frontend/nginx.conf"),
       "utf-8"
     );
-    expect(nginxConf).toContain("client_max_body_size 6m;");
+    expect(nginxConf).toContain("client_max_body_size 8m;");
     expect(nginxConf).toContain("location /api/");
     expect(nginxConf).toContain("proxy_pass http://backend:3001;");
     expect(nginxConf).toContain("try_files $uri $uri/ /index.html;");
@@ -744,6 +744,7 @@ describe("E2E full user cycle, resilience, themes, and deployment configs (T11)"
       "utf-8"
     );
     expect(caddyfile).toContain("{$APP_DOMAIN:localhost}");
+    expect(caddyfile).toContain("max_size 8MB");
     expect(caddyfile).toContain("reverse_proxy backend:3001");
     expect(caddyfile).toContain("reverse_proxy frontend:80");
     expect(caddyfile).toContain("microphone=(self)");

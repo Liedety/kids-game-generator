@@ -277,11 +277,11 @@ function repairTargetReachability(
     const w = 136;
     const stepX = Math.max(-maxBridgeStepX, Math.min(maxBridgeStepX, dx));
     const nextCx = Math.round(fromEdgeX + (Math.abs(stepX) < 30 ? 0 : stepX * 0.78));
-    const bx = Math.max(0, Math.min(nextAct.worldWidth - w, Math.round(nextCx - w / 2)));
+    let bx = Math.max(0, Math.min(nextAct.worldWidth - w, Math.round(nextCx - w / 2)));
     let by = Math.round(pFrom.y + Math.max(-maxBridgeClimb, Math.min(85, dy)));
     by = Math.max(120, Math.min(nextAct.worldHeight - 40, by));
 
-    // Avoid placing a repair bridge directly on top of spikes or timed_spikes traps
+    // Avoid placing a repair stepping stone directly on top of spikes, timed_spikes, existing platforms, or updrafts
     for (const hz of nextAct.hazards) {
       if (bx < hz.x + hz.w && bx + w > hz.x && by + 22 > hz.y && by < hz.y + hz.h) {
         by = Math.max(120, hz.y - 28);
@@ -293,6 +293,31 @@ function repairTargetReachability(
         const th = tr.h ?? 18;
         if (bx < tr.x + tw && bx + w > tr.x && by + 22 > tr.y && by < tr.y + th) {
           by = Math.max(120, tr.y - 28);
+        }
+      }
+    }
+    for (const p of nextAct.platforms) {
+      if (p.kind === "bounce" || p.kind === "boost") continue;
+      const rx = p.kind === "moving" && p.moveAxis === "x" ? (p.moveRange ?? 60) : 0;
+      const ry = p.kind === "moving" && p.moveAxis === "y" ? (p.moveRange ?? 48) : 0;
+      const pad = p.kind === "qblock" || p.kind === "breakable" ? 8 : 2;
+      if (
+        bx < p.x + p.w + rx + pad &&
+        bx + w > p.x - rx - pad &&
+        by + 22 > p.y - ry - pad &&
+        by < p.y + p.h + ry + pad
+      ) {
+        by = Math.max(120, p.y - ry - 34);
+      }
+    }
+    for (const up of nextAct.updrafts ?? []) {
+      if (bx < up.x + up.w + 8 && bx + w > up.x - 8 && by + 22 > up.y && by < up.y + up.h) {
+        const shiftRight = up.x + up.w + 14;
+        const shiftLeft = up.x - w - 14;
+        if (shiftRight + w <= nextAct.worldWidth) {
+          bx = shiftRight;
+        } else if (shiftLeft >= 0) {
+          bx = shiftLeft;
         }
       }
     }

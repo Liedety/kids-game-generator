@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { SAMPLE_GAMES, type StickerGameDef } from "@kids-game/shared";
 import {
+  advanceNextAct,
   computeVictoryStars,
   continueFromCheckpoint,
   createStickerWorld,
@@ -278,7 +279,7 @@ describe("Sticker Platformer Engine (svgCache + physics)", () => {
           hazards: [],
           platforms: [
             { id: "g", x: 0, y: 420, w: 900, h: 60, kind: "solid" },
-            { id: "qb_shield", x: 95, y: 318, w: 46, h: 36, kind: "qblock", qReward: "shield" },
+            { id: "qb_shield", x: 610, y: 318, w: 46, h: 36, kind: "qblock", qReward: "shield" },
             { id: "bs", x: 210, y: 406, w: 96, h: 14, kind: "boost" },
           ],
           updrafts: [{ id: "up1", x: 350, y: 180, w: 80, h: 240, power: 1600 }],
@@ -293,7 +294,7 @@ describe("Sticker Platformer Engine (svgCache + physics)", () => {
 
     const w = createStickerWorld(toyDef);
     // Bonk ?-block from below to gain shield
-    w.player.x = 100;
+    w.player.x = 615;
     w.player.y = 355;
     w.player.vy = -240;
     stepStickerWorld(w, IDLE, 0.02);
@@ -767,7 +768,7 @@ describe("Sticker Platformer Engine (svgCache + physics)", () => {
           hazards: [],
           platforms: [
             { id: "g", x: 0, y: 420, w: 900, h: 60, kind: "solid" },
-            { id: "qb", x: 200, y: 318, w: 46, h: 36, kind: "qblock", qReward: "coins" },
+            { id: "qb", x: 260, y: 318, w: 46, h: 36, kind: "qblock", qReward: "coins" },
           ],
           checkpoints: [{ id: "cp-cont", x: 420, y: 420 }],
           spawn: { x: 60, y: 376 },
@@ -788,7 +789,7 @@ describe("Sticker Platformer Engine (svgCache + physics)", () => {
 
     const w = createStickerWorld(def);
     // 1. Falling fast from above onto ?-block lands cleanly on top
-    w.player.x = 205;
+    w.player.x = 265;
     w.player.y = 260;
     w.player.vy = 500;
     for (let i = 0; i < 12; i += 1) {
@@ -799,14 +800,14 @@ describe("Sticker Platformer Engine (svgCache + physics)", () => {
     expect(w.player.y).toBe(318 - w.player.h);
 
     // 2. Walking horizontally into the left side of ?-block stops cleanly at its wall
-    w.player.x = 155;
+    w.player.x = 215;
     w.player.y = 314;
     w.player.vy = 0;
     w.player.vx = 0;
     for (let i = 0; i < 12; i += 1) {
       stepStickerWorld(w, { ...IDLE, moveX: 1 }, 0.016);
     }
-    expect(w.player.x + w.player.w).toBeLessThanOrEqual(200);
+    expect(w.player.x + w.player.w).toBeLessThanOrEqual(260);
     expect(w.player.vx).toBe(0);
 
     // 3. Activate checkpoint, lose all lives -> gameover, then continueFromCheckpoint restores lives at checkpoint
@@ -1115,5 +1116,399 @@ describe("Sticker Platformer Engine (svgCache + physics)", () => {
     });
     const lowLedge = wBoss.platforms.find((p) => p.id === "low-ledge")!;
     expect(lowLedge.curY + lowLedge.h).toBeLessThanOrEqual(wBoss.boss!.y - 8);
+  });
+
+  it("supports wall-slide and wall-jump on tall pillars and cleans legacy qblock/updraft overlaps at runtime", () => {
+    const baseAct = SAMPLE_GAMES[0]!.stickerPlatformer!.acts[0]!;
+    const bossBase = SAMPLE_GAMES[0]!.stickerPlatformer!.acts[2]!;
+
+    // 1. Wall slide & wall jump on tall solid pillar (h >= 60)
+    const wallDef = makeFixtureGame({
+      acts: [
+        {
+          ...baseAct,
+          enemies: [],
+          hazards: [],
+          platforms: [
+            { id: "g", x: 0, y: 420, w: 600, h: 60, kind: "solid" },
+            { id: "wall", x: 220, y: 200, w: 80, h: 220, kind: "solid" },
+          ],
+          spawn: { x: 150, y: 376 },
+          goal: { x: 520, y: 356 },
+        },
+        baseAct,
+        baseAct,
+      ],
+    });
+    const wWall = createStickerWorld(wallDef);
+    wWall.player.x = 220 - wWall.player.w - 1;
+    wWall.player.y = 260;
+    wWall.player.vy = 260;
+    wWall.player.onGround = false;
+
+    // Pushing right into tall wall triggers smooth wall-slide (caps vy to <= 135)
+    for (let i = 0; i < 4; i += 1) {
+      stepStickerWorld(wWall, { ...IDLE, moveX: 1 }, 0.016);
+    }
+    expect(wWall.player.wallSlideDir).toBe(1);
+    expect(wWall.player.vy).toBeLessThanOrEqual(140);
+
+    // Pressing jump kicks away left and upward, resetting airJumpsUsed
+    stepStickerWorld(wWall, { ...IDLE, moveX: 1, jumpPressed: true, jumpHeld: true }, 0.016);
+    expect(wWall.player.vx).toBeLessThan(-180);
+    expect(wWall.player.vy).toBeLessThan(-450);
+    expect(wWall.player.airJumpsUsed).toBe(0);
+    expect(wWall.sfxEvents).toContain("jump");
+
+    // 2. Legacy overlapping qblock + updraft slicing platform + boss qblock over spawn are cleaned on init
+    const legacyOverlapDef = makeFixtureGame({
+      acts: [
+        {
+          ...baseAct,
+          enemies: [],
+          hazards: [],
+          platforms: [
+            { id: "g", x: 0, y: 420, w: 900, h: 60, kind: "solid" },
+            { id: "ledge", x: 300, y: 310, w: 185, h: 22, kind: "solid" },
+            { id: "bad-qb", x: 360, y: 300, w: 46, h: 36, kind: "qblock", qReward: "shield" },
+          ],
+          updrafts: [{ id: "bad-up", x: 320, y: 200, w: 76, h: 200, power: 1500 }],
+          spawn: { x: 60, y: 376 },
+          goal: { x: 820, y: 356 },
+        },
+        baseAct,
+        {
+          ...bossBase,
+          platforms: [
+            { id: "arena", x: 0, y: 420, w: 1120, h: 60, kind: "solid" },
+            { id: "tl", x: 130, y: 310, w: 165, h: 22, kind: "solid" },
+            { id: "tr", x: 700, y: 310, w: 165, h: 22, kind: "solid" },
+            { id: "spawn-qb", x: 30, y: 294, w: 46, h: 36, kind: "qblock", qReward: "heart" },
+          ],
+          spawn: { x: 70, y: 360 },
+          goal: { x: 1010, y: 356 },
+        },
+      ],
+    });
+
+    const wLegacy = createStickerWorld(legacyOverlapDef);
+    expect(wLegacy.platforms.some((p) => p.id === "bad-qb")).toBe(false);
+    // Updraft was shifted clear of ledge [300..485] or removed cleanly
+    for (const up of wLegacy.updrafts) {
+      const ledge = wLegacy.platforms.find((p) => p.id === "ledge")!;
+      const stillOverlaps =
+        up.x + up.w > ledge.curX &&
+        up.x < ledge.curX + ledge.w &&
+        up.y + up.h > ledge.curY &&
+        up.y < ledge.curY + ledge.h;
+      expect(stillOverlaps).toBe(false);
+    }
+
+    const wBossCleanQb = createStickerWorld({
+      ...legacyOverlapDef,
+      acts: [legacyOverlapDef.acts[2]!, baseAct, legacyOverlapDef.acts[2]!],
+    });
+    const relocatedQb = wBossCleanQb.platforms.find((p) => p.id === "spawn-qb");
+    if (relocatedQb) {
+      expect(relocatedQb.curX).toBeGreaterThanOrEqual(300);
+    }
+  });
+
+  it("supports wall-coyote wall-jump, air-dive crate slam & super-bounce, dash-jump synergy, and shifts legacy spawn updrafts", () => {
+    const baseAct = SAMPLE_GAMES[0]!.stickerPlatformer!.acts[0]!;
+    const bossBase = SAMPLE_GAMES[0]!.stickerPlatformer!.acts[2]!;
+
+    // 1. Wall-coyote allows wall-jump even 1-3 frames after releasing directional input
+    const wallDef = makeFixtureGame({
+      acts: [
+        {
+          ...baseAct,
+          enemies: [],
+          hazards: [],
+          platforms: [
+            { id: "g", x: 0, y: 420, w: 700, h: 60, kind: "solid" },
+            { id: "wall", x: 220, y: 200, w: 80, h: 220, kind: "solid" },
+          ],
+          spawn: { x: 150, y: 376 },
+          goal: { x: 600, y: 356 },
+        },
+        baseAct,
+        baseAct,
+      ],
+    });
+    const wCoyote = createStickerWorld(wallDef);
+    wCoyote.player.x = 220 - wCoyote.player.w - 1;
+    wCoyote.player.y = 260;
+    wCoyote.player.vy = 200;
+    wCoyote.player.onGround = false;
+    for (let i = 0; i < 3; i += 1) stepStickerWorld(wCoyote, { ...IDLE, moveX: 1 }, 0.016);
+    expect(wCoyote.player.wallSlideDir).toBe(1);
+    // Release stick for 2 frames before pressing Jump
+    stepStickerWorld(wCoyote, IDLE, 0.016);
+    stepStickerWorld(wCoyote, IDLE, 0.016);
+    expect(wCoyote.player.wallSlideDir).toBe(0);
+    expect(wCoyote.player.wallCoyoteTime).toBeGreaterThan(0);
+    stepStickerWorld(wCoyote, { ...IDLE, jumpPressed: true, jumpHeld: true }, 0.016);
+    expect(wCoyote.player.vx).toBeLessThan(-180);
+    expect(wCoyote.player.vy).toBeLessThan(-450);
+
+    // 2. Air-dive shatters breakable crate on impact and super-charges bounce pad
+    const diveDef = makeFixtureGame({
+      acts: [
+        {
+          ...baseAct,
+          enemies: [],
+          hazards: [],
+          platforms: [
+            { id: "g", x: 0, y: 420, w: 800, h: 60, kind: "solid" },
+            { id: "crate", x: 200, y: 384, w: 36, h: 36, kind: "breakable", qReward: "coins" },
+            { id: "bpad", x: 400, y: 404, w: 64, h: 16, kind: "bounce" },
+          ],
+          spawn: { x: 60, y: 376 },
+          goal: { x: 720, y: 356 },
+        },
+        baseAct,
+        baseAct,
+      ],
+    });
+    const wDive = createStickerWorld(diveDef);
+    wDive.player.x = 202;
+    wDive.player.y = 260;
+    wDive.player.vy = 20;
+    wDive.player.onGround = false;
+    stepStickerWorld(wDive, { ...IDLE, moveY: 1 }, 0.016);
+    expect(wDive.player.diving).toBe(true);
+    for (let i = 0; i < 16; i += 1) stepStickerWorld(wDive, { ...IDLE, moveY: 1 }, 0.016);
+    expect(wDive.platforms.find((p) => p.id === "crate")!.broken).toBe(true);
+
+    // Super-bounce from air-dive
+    wDive.player.x = 415;
+    wDive.player.y = 290;
+    wDive.player.vy = 20;
+    wDive.player.onGround = false;
+    wDive.player.diving = false;
+    stepStickerWorld(wDive, { ...IDLE, moveY: 1 }, 0.016);
+    expect(wDive.player.diving).toBe(true);
+    let maxUpVy = 0;
+    for (let i = 0; i < 16; i += 1) {
+      stepStickerWorld(wDive, { ...IDLE, moveY: 1 }, 0.016);
+      maxUpVy = Math.min(maxUpVy, wDive.player.vy);
+    }
+    expect(maxUpVy).toBeLessThan(-700);
+    expect(wDive.popups.some((p) => p.text === "СУПЕР!")).toBe(true);
+
+    // 3. Dash-jump converts dash into long forward jump
+    const wDash = createStickerWorld(makeFixtureGame({ ability: "dash" }));
+    for (let i = 0; i < 10; i += 1) stepStickerWorld(wDash, IDLE, 0.016);
+    stepStickerWorld(wDash, { ...IDLE, moveX: 1, abilityPressed: true }, 0.016);
+    expect(wDash.player.dashTime).toBeGreaterThan(0);
+    stepStickerWorld(wDash, { ...IDLE, moveX: 1, jumpPressed: true, jumpHeld: true }, 0.016);
+    expect(wDash.player.dashTime).toBe(0);
+    expect(wDash.player.vx).toBeGreaterThan(wDash.game.speed * 1.2);
+    expect(wDash.player.vy).toBeLessThan(-450);
+
+    // 4. Legacy Boss Variant 2 updraft placed on top of spawn/checkpoint is shifted clear on init
+    const legacyBossUp = makeFixtureGame({
+      acts: [
+        {
+          ...bossBase,
+          updrafts: [{ id: "u-spawn", x: 58, y: 165, w: 72, h: 245, power: 1480 }],
+          spawn: { x: 70, y: 360 },
+          checkpoints: [{ id: "bcp", x: 70, y: 420 }],
+        },
+        baseAct,
+        bossBase,
+      ],
+    });
+    const wBossUp = createStickerWorld(legacyBossUp);
+    for (const up of wBossUp.updrafts) {
+      const overlapsSpawn = up.x + up.w > 70 && up.x < 104 && up.y + up.h > 360 && up.y < 404;
+      expect(overlapsSpawn).toBe(false);
+    }
+  });
+
+  it("ignores diagonal virtual joystick for Air-Dive while allowing straight-down stick and keyboard Down+horizontal", () => {
+    const baseAct = SAMPLE_GAMES[0]!.stickerPlatformer!.acts[0]!;
+    const def = makeFixtureGame({
+      acts: [
+        {
+          ...baseAct,
+          enemies: [],
+          hazards: [],
+          platforms: [{ id: "g", x: 0, y: 420, w: 900, h: 60, kind: "solid" }],
+          spawn: { x: 80, y: 376 },
+          goal: { x: 820, y: 356 },
+        },
+        baseAct,
+        baseAct,
+      ],
+    });
+
+    const makeMidAirWorld = () => {
+      const w = createStickerWorld(def);
+      w.player.x = 240;
+      w.player.y = 220;
+      w.player.vx = 200;
+      w.player.vy = 20;
+      w.player.onGround = false;
+      return w;
+    };
+
+    // 1. Diagonal 45° down-right joystick (0.71, 0.71) must NOT trigger Air-Dive
+    const wDiag45 = makeMidAirWorld();
+    stepStickerWorld(wDiag45, { ...IDLE, moveX: 0.71, moveY: 0.71 }, 0.016);
+    expect(wDiag45.player.diving).toBe(false);
+    expect(wDiag45.player.vy).toBeLessThan(200);
+
+    // 2. Diagonal 55° down-right (0.58, 0.81) and down-left (-0.71, 0.71) must NOT trigger Air-Dive
+    const wDiag55 = makeMidAirWorld();
+    stepStickerWorld(wDiag55, { ...IDLE, moveX: 0.58, moveY: 0.81 }, 0.016);
+    expect(wDiag55.player.diving).toBe(false);
+
+    const wDiagLeft = makeMidAirWorld();
+    stepStickerWorld(wDiagLeft, { ...IDLE, moveX: -0.71, moveY: 0.71 }, 0.016);
+    expect(wDiagLeft.player.diving).toBe(false);
+
+    // 3. Predominantly downward joystick (0.2, 0.85) and straight-down (0, 0.9) MUST trigger Air-Dive
+    const wDownCone = makeMidAirWorld();
+    stepStickerWorld(wDownCone, { ...IDLE, moveX: 0.2, moveY: 0.85 }, 0.016);
+    expect(wDownCone.player.diving).toBe(true);
+    expect(wDownCone.player.vy).toBeGreaterThanOrEqual(640);
+
+    const wStraightDown = makeMidAirWorld();
+    stepStickerWorld(wStraightDown, { ...IDLE, moveX: 0, moveY: 0.9 }, 0.016);
+    expect(wStraightDown.player.diving).toBe(true);
+
+    // 4. Explicit keyboard Down (diveHeld: true) MUST trigger Air-Dive even when holding A/D simultaneously
+    const wKeyRightDown = makeMidAirWorld();
+    stepStickerWorld(wKeyRightDown, { ...IDLE, moveX: 1, moveY: 1, diveHeld: true }, 0.016);
+    expect(wKeyRightDown.player.diving).toBe(true);
+    expect(wKeyRightDown.player.vy).toBeGreaterThanOrEqual(640);
+
+    const wKeyLeftDown = makeMidAirWorld();
+    stepStickerWorld(wKeyLeftDown, { ...IDLE, moveX: -1, moveY: 1, diveHeld: true }, 0.016);
+    expect(wKeyLeftDown.player.diving).toBe(true);
+  });
+
+  it("removes or relocates legacy near-spawn ?-blocks on ALL act archetypes (run, obby, tower, boss) while keeping distant ?-blocks", () => {
+    const baseRun = SAMPLE_GAMES[0]!.stickerPlatformer!.acts[0]!;
+    const baseObby = SAMPLE_GAMES[0]!.stickerPlatformer!.acts[1]!;
+    const baseTower = SAMPLE_GAMES[1]!.stickerPlatformer!.acts[1]!;
+    const baseBoss = SAMPLE_GAMES[0]!.stickerPlatformer!.acts[2]!;
+
+    const archetypes = [
+      { name: "run", base: baseRun },
+      { name: "obby", base: baseObby },
+      { name: "tower", base: baseTower },
+      { name: "boss", base: baseBoss },
+    ] as const;
+
+    for (const { name, base } of archetypes) {
+      const spawn = { x: 80, y: 360 };
+      const act = {
+        ...base,
+        archetype: name,
+        worldWidth: 1120,
+        worldHeight: 480,
+        spawn,
+        goal: { x: 1000, y: 356 },
+        enemies: [],
+        hazards: [],
+        platforms: [
+          { id: "g", x: 0, y: 420, w: 1120, h: 60, kind: "solid" as const },
+          { id: "qb-spawn-top", x: 85, y: 295, w: 46, h: 36, kind: "qblock" as const, qReward: "coins" as const },
+          { id: "qb-spawn-left", x: 30, y: 310, w: 46, h: 36, kind: "qblock" as const, qReward: "heart" as const },
+          { id: "qb-far", x: 520, y: 310, w: 46, h: 36, kind: "qblock" as const, qReward: "shield" as const },
+        ],
+      };
+
+      const w = createStickerWorld(makeFixtureGame({ acts: [act, baseObby, baseBoss] }));
+      // Every remaining qblock must be strictly outside the spawn clearance zone
+      for (const qb of w.platforms.filter((p) => p.kind === "qblock")) {
+        const cx = qb.x + qb.w / 2;
+        const cy = qb.y + qb.h / 2;
+        const dist = Math.hypot(cx - (spawn.x + 17), cy - (spawn.y + 22));
+        expect(dist, `Archetype ${name} kept near-spawn qblock ${qb.id}`).toBeGreaterThanOrEqual(170);
+      }
+      // Distant valid qblock must remain intact
+      expect(w.platforms.some((p) => p.id === "qb-far"), `Archetype ${name} dropped valid distant qblock`).toBe(true);
+    }
+  });
+
+  it("clears Air-Dive state cleanly on boost pad landing, mid-air dash cancel, and damage/shield knockback, and preserves sample boss ?-blocks", () => {
+    const baseAct = SAMPLE_GAMES[0]!.stickerPlatformer!.acts[0]!;
+    const def = makeFixtureGame({
+      ability: "dash",
+      acts: [
+        {
+          ...baseAct,
+          enemies: [],
+          hazards: [{ x: 460, y: 402, w: 54, h: 18 }],
+          platforms: [
+            { id: "g", x: 0, y: 420, w: 900, h: 60, kind: "solid" },
+            { id: "bs", x: 240, y: 406, w: 96, h: 14, kind: "boost" },
+          ],
+          spawn: { x: 80, y: 376 },
+          goal: { x: 820, y: 356 },
+        },
+        baseAct,
+        baseAct,
+      ],
+    });
+
+    // 1. Air-diving onto a boost pad must clear diving so stepping off a ledge doesn't slam straight down
+    const wBoost = createStickerWorld(def);
+    wBoost.player.x = 260;
+    wBoost.player.y = 354;
+    wBoost.player.vy = 680;
+    wBoost.player.diving = true;
+    wBoost.player.onGround = false;
+    stepStickerWorld(wBoost, { ...IDLE, moveX: 1 }, 0.016);
+    expect(wBoost.player.onGround).toBe(true);
+    expect(wBoost.player.diving).toBe(false);
+    expect(wBoost.player.speedBoostTime).toBeGreaterThan(0);
+
+    // 2. Activating dash while Air-Diving must cancel diving permanently (no delayed plummet after dash ends)
+    const wDash = createStickerWorld(def);
+    wDash.player.x = 180;
+    wDash.player.y = 180;
+    wDash.player.vy = 680;
+    wDash.player.diving = true;
+    wDash.player.onGround = false;
+    stepStickerWorld(wDash, { ...IDLE, moveX: 1, abilityPressed: true }, 0.016);
+    expect(wDash.player.dashTime).toBeGreaterThan(0);
+    expect(wDash.player.diving).toBe(false);
+
+    // 3. Taking damage (or losing shield) while Air-Diving must clear diving so upward knockback works
+    const wHurt = createStickerWorld(def);
+    wHurt.player.x = 470;
+    wHurt.player.y = 365;
+    wHurt.player.vy = 680;
+    wHurt.player.diving = true;
+    wHurt.player.hasShield = true;
+    wHurt.player.onGround = false;
+    stepStickerWorld(wHurt, IDLE, 0.016);
+    expect(wHurt.player.hasShield).toBe(false);
+    expect(wHurt.player.diving).toBe(false);
+    expect(wHurt.player.vy).toBeLessThan(0);
+    // Next frame must keep rising/normal gravity instead of snapping back to 680
+    stepStickerWorld(wHurt, IDLE, 0.016);
+    expect(wHurt.player.diving).toBe(false);
+    expect(wHurt.player.vy).toBeLessThan(0);
+
+    // 4. All starter SAMPLE_GAMES boss acts keep both heart & shield ?-blocks intact (none near spawn)
+    for (const sample of SAMPLE_GAMES) {
+      const sp = sample.stickerPlatformer!;
+      const bossIdx = sp.acts.findIndex((a) => a.archetype === "boss");
+      if (bossIdx < 0) continue;
+      let wSample = createStickerWorld(sp);
+      for (let step = 0; step < bossIdx; step += 1) {
+        wSample = advanceNextAct(wSample);
+      }
+      const qbs = wSample.platforms.filter((p) => p.kind === "qblock");
+      expect(qbs.length, `${sample.title} lost boss qblocks at runtime`).toBe(
+        sp.acts[bossIdx]!.platforms.filter((p) => p.kind === "qblock").length
+      );
+    }
   });
 });

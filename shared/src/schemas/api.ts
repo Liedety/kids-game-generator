@@ -20,7 +20,15 @@ import { StickerBiomeSchema, StickerSvgMarkupSchema } from "./stickerPlatformer.
 
 // --- Ошибки и модерация ---
 export const ModerationViolationSchema = z.object({
-  type: z.enum(["contact", "link", "profanity", "invalid_schema"]),
+  type: z.enum([
+    "contact",
+    "link",
+    "profanity",
+    "politics",
+    "violence",
+    "unsafe_content",
+    "invalid_schema",
+  ]),
   field: z.string(),
   reason: z.string(),
 });

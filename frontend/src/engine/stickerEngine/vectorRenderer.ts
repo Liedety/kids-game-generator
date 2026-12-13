@@ -1119,12 +1119,53 @@ export function renderStickerWorld(
     player.onGround && Math.abs(player.vx) > 30
       ? Math.sin(player.walkCycle) * 0.09
       : 0;
+  const wallTilt =
+    !player.onGround && player.wallSlideDir !== 0 ? -player.wallSlideDir * 0.16 : 0;
   const spinProgress =
     player.spinTimer > 0 && player.spinDuration > 0
       ? 1 - player.spinTimer / player.spinDuration
       : 0;
   const spinEased = 1 - Math.pow(1 - spinProgress, 3);
   const spinAngle = player.spinTimer > 0 ? spinEased * Math.PI * 2 * player.spinDir : 0;
+
+  // Wall-slide friction grip lines
+  if (!player.onGround && player.wallSlideDir !== 0) {
+    const edgeX = player.wallSlideDir > 0 ? player.x + player.w + 2 : player.x - 2;
+    ctx.save();
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.85)";
+    ctx.lineWidth = 2.4;
+    ctx.lineCap = "round";
+    const drift = (world.time * 48) % 14;
+    for (let s = 0; s < 2; s += 1) {
+      const sy = player.y + 8 + s * 16 - drift * 0.4;
+      ctx.beginPath();
+      ctx.moveTo(edgeX, sy);
+      ctx.lineTo(edgeX, sy - 9);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // Air-dive speed lines & slam chevron
+  if (player.diving) {
+    const cx = player.x + player.w / 2;
+    ctx.save();
+    ctx.strokeStyle = "#FACC15";
+    ctx.lineWidth = 2.6;
+    ctx.lineCap = "round";
+    for (const dx of [-14, 14]) {
+      ctx.beginPath();
+      ctx.moveTo(cx + dx, player.y - 12);
+      ctx.lineTo(cx + dx, player.y + 8);
+      ctx.stroke();
+    }
+    ctx.beginPath();
+    ctx.moveTo(cx - 10, player.y + player.h + 2);
+    ctx.lineTo(cx, player.y + player.h + 10);
+    ctx.lineTo(cx + 10, player.y + player.h + 2);
+    ctx.stroke();
+    ctx.restore();
+  }
 
   drawStickerOrFallback(
     ctx,
@@ -1136,7 +1177,7 @@ export function renderStickerWorld(
     "#FF5A36",
     {
       flipX: player.facing < 0,
-      tilt: runTilt + spinAngle,
+      tilt: runTilt + wallTilt + spinAngle,
       squashX: player.squashX,
       squashY: player.squashY,
       alpha: blinkAlpha,

@@ -90,8 +90,10 @@ export function StickerPlatformerStage({
   const worldRef = useRef<StickerWorldState | null>(null);
 
   const stickMoveXRef = useRef(0);
+  const stickMoveYRef = useRef(0);
   const keyMoveLeftRef = useRef(false);
   const keyMoveRightRef = useRef(false);
+  const keyMoveDownRef = useRef(false);
   const jumpHeldRef = useRef(false);
   const jumpPressedRef = useRef(false);
   const abilityPressedRef = useRef(false);
@@ -292,6 +294,7 @@ export function StickerPlatformerStage({
       }
       if (e.code === "ArrowLeft" || e.code === "KeyA") keyMoveLeftRef.current = true;
       if (e.code === "ArrowRight" || e.code === "KeyD") keyMoveRightRef.current = true;
+      if (e.code === "ArrowDown" || e.code === "KeyS") keyMoveDownRef.current = true;
       if (e.code === "Space" || e.code === "ArrowUp" || e.code === "KeyW") {
         e.preventDefault();
         if (!jumpHeldRef.current) jumpPressedRef.current = true;
@@ -317,18 +320,46 @@ export function StickerPlatformerStage({
     const onKeyUp = (e: KeyboardEvent) => {
       if (e.code === "ArrowLeft" || e.code === "KeyA") keyMoveLeftRef.current = false;
       if (e.code === "ArrowRight" || e.code === "KeyD") keyMoveRightRef.current = false;
+      if (e.code === "ArrowDown" || e.code === "KeyS") keyMoveDownRef.current = false;
       if (e.code === "Space" || e.code === "ArrowUp" || e.code === "KeyW") {
         jumpHeldRef.current = false;
       }
     };
 
+    const clearHeldInputs = () => {
+      keyMoveLeftRef.current = false;
+      keyMoveRightRef.current = false;
+      keyMoveDownRef.current = false;
+      jumpHeldRef.current = false;
+      jumpPressedRef.current = false;
+      abilityPressedRef.current = false;
+    };
+
+    const onVisibilityChange = () => {
+      if (document.hidden) clearHeldInputs();
+    };
+
     window.addEventListener("keydown", onKeyDown);
     window.addEventListener("keyup", onKeyUp);
+    window.addEventListener("blur", clearHeldInputs);
+    document.addEventListener("visibilitychange", onVisibilityChange);
     return () => {
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);
+      window.removeEventListener("blur", clearHeldInputs);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
     };
   }, [initWorld, paused, handleClosePause]);
+
+  useEffect(() => {
+    if (!effectivelyPaused) return;
+    keyMoveLeftRef.current = false;
+    keyMoveRightRef.current = false;
+    keyMoveDownRef.current = false;
+    jumpHeldRef.current = false;
+    jumpPressedRef.current = false;
+    abilityPressedRef.current = false;
+  }, [effectivelyPaused]);
 
   // Main animation loop
   useEffect(() => {
@@ -346,12 +377,16 @@ export function StickerPlatformerStage({
       if (world && canvas) {
         const keyAxis = (keyMoveRightRef.current ? 1 : 0) - (keyMoveLeftRef.current ? 1 : 0);
         const moveX = keyAxis !== 0 ? keyAxis : stickMoveXRef.current;
+        const moveY = keyMoveDownRef.current ? 1 : stickMoveYRef.current;
+        const diveHeld = keyMoveDownRef.current;
 
         if (!pausedRef.current) {
           stepStickerWorld(
             world,
             {
               moveX,
+              moveY,
+              diveHeld,
               jumpHeld: jumpHeldRef.current,
               jumpPressed: jumpPressedRef.current,
               abilityPressed: abilityPressedRef.current,
@@ -455,7 +490,9 @@ export function StickerPlatformerStage({
       dy = (dy / dist) * STICK_RADIUS;
     }
     const normX = dx / STICK_RADIUS;
+    const normY = dy / STICK_RADIUS;
     stickMoveXRef.current = Math.abs(normX) < STICK_DEADZONE ? 0 : normX;
+    stickMoveYRef.current = Math.abs(normY) < STICK_DEADZONE ? 0 : normY;
     setStickThumb({ x: dx, y: dy * 0.45, active: true });
   };
 
@@ -476,6 +513,7 @@ export function StickerPlatformerStage({
     if (stickPointerIdRef.current !== e.pointerId) return;
     stickPointerIdRef.current = null;
     stickMoveXRef.current = 0;
+    stickMoveYRef.current = 0;
     setStickThumb({ x: 0, y: 0, active: false });
   };
 

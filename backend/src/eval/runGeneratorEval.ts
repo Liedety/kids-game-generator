@@ -65,12 +65,19 @@ async function main() {
   let bossClutter = 0;
   let misalignedBridges = 0;
   let lowBossPlatforms = 0;
+  let qblocksNearSpawn = 0;
+  let platformOverlaps = 0;
+  let updraftPlatformOverlaps = 0;
+  let uselessBridges = 0;
+  let totalElevationSpan = 0;
+  let horizActsCount = 0;
   let totalMs = 0;
 
   const uniqueBiomes = new Set<string>();
   const uniqueTwists = new Set<string>();
   const uniqueHeroSvgs = new Set<string>();
   const uniqueBossSvgs = new Set<string>();
+  const uniqueOpeners = new Set<string>();
 
   for (const idea of NON_MEME_SUBSET) {
     if (findMatchingTrend(idea) !== null) {
@@ -170,6 +177,101 @@ async function main() {
         if (sw && Math.abs(p.y - sw.y) > 1) {
           misalignedBridges += 1;
         }
+        if (p.w < 210) {
+          uselessBridges += 1;
+        } else {
+          // Verify via BFS that the bridge is actually required (cannot be trivially skipped)
+          const actWithoutBridge = {
+            ...act,
+            platforms: act.platforms.filter((pl) => pl.id !== p.id),
+          };
+          const withoutReport = validateAndRepairStickerPlatformer({
+            ...definition,
+            acts: [actWithoutBridge],
+          }).report;
+          if (withoutReport.repairedActs.length === 0) {
+            uselessBridges += 1;
+          }
+        }
+      }
+
+      // Check qblock near spawn & ALL platform-vs-platform overlaps (moving sweeps included)
+      for (let pi = 0; pi < act.platforms.length; pi += 1) {
+        const p = act.platforms[pi]!;
+        if (p.kind === "qblock") {
+          const cx = p.x + p.w / 2;
+          const cy = p.y + p.h / 2;
+          if (
+            Math.hypot(cx - (act.spawn.x + 17), cy - (act.spawn.y + 22)) < 170 ||
+            (p.x < act.spawn.x + 125 && Math.abs(cy - act.spawn.y) < 150)
+          ) {
+            qblocksNearSpawn += 1;
+          }
+        }
+        if (p.kind === "bounce" || p.kind === "boost") continue;
+        const prx = p.kind === "moving" && p.moveAxis === "x" ? (p.moveRange ?? 60) : 0;
+        const pry = p.kind === "moving" && p.moveAxis === "y" ? (p.moveRange ?? 48) : 0;
+        for (let pj = pi + 1; pj < act.platforms.length; pj += 1) {
+          const o = act.platforms[pj]!;
+          if (o.kind === "bounce" || o.kind === "boost") continue;
+          const orx = o.kind === "moving" && o.moveAxis === "x" ? (o.moveRange ?? 60) : 0;
+          const ory = o.kind === "moving" && o.moveAxis === "y" ? (o.moveRange ?? 48) : 0;
+          const overlaps =
+            p.x + p.w + prx > o.x - orx &&
+            p.x - prx < o.x + o.w + orx &&
+            p.y + p.h + pry > o.y - ory &&
+            p.y - pry < o.y + o.h + ory;
+          if (!overlaps) continue;
+          const pOnO = p.kind === "breakable" && Math.abs(p.y + p.h - o.y) <= 2;
+          const oOnP = o.kind === "breakable" && Math.abs(o.y + o.h - p.y) <= 2;
+          if (!pOnO && !oOnP) {
+            platformOverlaps += 1;
+          }
+        }
+      }
+
+      // Check updraft overlapping any platform, spawn, or checkpoint
+      for (const up of act.updrafts ?? []) {
+        const hitsSpawn =
+          up.x + up.w > act.spawn.x &&
+          up.x < act.spawn.x + 34 &&
+          up.y + up.h > act.spawn.y &&
+          up.y < act.spawn.y + 44;
+        const hitsCp = act.checkpoints.some(
+          (cp) =>
+            up.x + up.w > cp.x - 10 &&
+            up.x < cp.x + 24 &&
+            up.y + up.h > cp.y - 44 &&
+            up.y < cp.y
+        );
+        const hitsPlat = act.platforms.some((o) => {
+          if (o.kind === "bounce" || o.kind === "boost") return false;
+          const rx = o.kind === "moving" && o.moveAxis === "x" ? (o.moveRange ?? 60) : 0;
+          const ry = o.kind === "moving" && o.moveAxis === "y" ? (o.moveRange ?? 48) : 0;
+          return (
+            up.x + up.w > o.x - rx &&
+            up.x < o.x + o.w + rx &&
+            up.y + up.h > o.y - ry &&
+            up.y < o.y + o.h + ry
+          );
+        });
+        if (hitsSpawn || hitsCp || hitsPlat) {
+          updraftPlatformOverlaps += 1;
+        }
+      }
+
+      if (act.archetype === "run" || act.archetype === "obby") {
+        horizActsCount += 1;
+        const ys = act.platforms
+          .filter((p) => p.kind === "solid" || p.kind === "moving" || p.kind === "crumbling")
+          .map((p) => p.y);
+        if (ys.length > 0) {
+          totalElevationSpan += Math.max(...ys) - Math.min(...ys);
+        }
+        const firstChunkPlat = act.platforms.find((p) => /-c0-/.test(p.id));
+        if (firstChunkPlat) {
+          uniqueOpeners.add(firstChunkPlat.id.replace(/^a\d+-c0-/, ""));
+        }
       }
 
       for (const sw of act.switches ?? []) {
@@ -248,6 +350,12 @@ async function main() {
     bossClutter,
     misalignedBridges,
     lowBossPlatforms,
+    qblocksNearSpawn,
+    platformOverlaps,
+    updraftPlatformOverlaps,
+    uselessBridges,
+    uniqueOpeners: uniqueOpeners.size,
+    avgHorizElevationSpan: Math.round(totalElevationSpan / Math.max(1, horizActsCount)),
     uniqueBiomes: uniqueBiomes.size,
     uniqueTwists: uniqueTwists.size,
     uniqueHeroSvgs: uniqueHeroSvgs.size,
@@ -273,7 +381,11 @@ async function main() {
     switchBounceConflicts > 0 ||
     bossClutter > 0 ||
     misalignedBridges > 0 ||
-    lowBossPlatforms > 0
+    lowBossPlatforms > 0 ||
+    qblocksNearSpawn > 0 ||
+    platformOverlaps > 0 ||
+    updraftPlatformOverlaps > 0 ||
+    uselessBridges > 0
   ) {
     process.exitCode = 1;
   }

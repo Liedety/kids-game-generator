@@ -321,11 +321,37 @@ export const gamesCatalogRoutes: FastifyPluginAsync = async (app) => {
           message: "Исходная игра повреждена и не может быть скопирована.",
         });
       }
-      if (!GameDefinitionSchema.safeParse(rawDefinition).success) {
+      const remixDefParsed = GameDefinitionSchema.safeParse(rawDefinition);
+      if (!remixDefParsed.success) {
         throw new AppError({
           statusCode: 422,
           code: "INVALID_GAME_DEFINITION",
           message: "Исходная игра повреждена и не может быть скопирована.",
+        });
+      }
+      const remixViolations: ModerationViolation[] = [
+        ...app.ctx.moderationService.moderateGameDefinition(remixDefParsed.data)
+          .violations,
+      ];
+      if (row.title !== remixDefParsed.data.title) {
+        remixViolations.push(
+          ...app.ctx.moderationService.moderateText(row.title, "title")
+            .violations
+        );
+      }
+      if (row.summary !== remixDefParsed.data.summary) {
+        remixViolations.push(
+          ...app.ctx.moderationService.moderateText(row.summary, "summary")
+            .violations
+        );
+      }
+      if (remixViolations.length > 0) {
+        throw new AppError({
+          statusCode: 422,
+          code: "MODERATION_REJECTED",
+          message:
+            "Эту игру нельзя скопировать: она не прошла проверку детской безопасности.",
+          violations: remixViolations,
         });
       }
 

@@ -1095,4 +1095,138 @@ describe("Sticker Platformer Pipeline & Trends", () => {
       db.close();
     }
   });
+
+  it("prevents qblocks near spawn, eliminates qblock/platform and updraft/platform overlaps, avoids useless short bridges, and diversifies elevation/openers", () => {
+    const dummySprites = {
+      heroSvg: STICKER_HERO_SVGS.cat_ninja,
+      enemySvg: STICKER_HERO_SVGS.creeper_block,
+      itemSvg: STICKER_HERO_SVGS.electric_mouse,
+      goalSvg: STICKER_HERO_SVGS.ballerina_cappuccina,
+      heroLabel: "Герой",
+      enemyLabel: "Враг",
+      itemLabel: "Звезда",
+      goalLabel: "Портал",
+    };
+
+    const ideas = [
+      "лисёнок в сказочном лесу",
+      "космо-робот на астероидах",
+      "пингвин на ледяной горке",
+      "акула в океане",
+      "рыцарь в замке против дракона",
+      "единорог на конфетных батутах",
+      "пират в пустыне ищет клад",
+      "побег от лавы в вулкане",
+      "ниндзя бежит по крышам",
+      "волшебник в облачной башне",
+    ];
+
+    const openerSet = new Set<string>();
+    const elevationSpans: number[] = [];
+
+    for (let i = 0; i < 30; i += 1) {
+      const seed = 3000 + i * 197;
+      const bp = buildOfflineStickerBlueprint({ freeIdea: ideas[i % ideas.length]! }, seed);
+      const built = buildStickerPlatformer(bp, dummySprites, seed);
+      const { definition, report } = validateAndRepairStickerPlatformer(built);
+      expect(report.ok).toBe(true);
+      expect(report.repairedActs, `seed ${seed} needed unexpected validator repair`).toHaveLength(0);
+
+      for (const act of definition.acts) {
+        // 1. No qblock near spawn & ZERO platform-vs-platform overlaps across ALL platform types
+        for (let pi = 0; pi < act.platforms.length; pi += 1) {
+          const p = act.platforms[pi]!;
+          if (p.kind === "qblock") {
+            const cx = p.x + p.w / 2;
+            const cy = p.y + p.h / 2;
+            expect(Math.hypot(cx - (act.spawn.x + 17), cy - (act.spawn.y + 22))).toBeGreaterThanOrEqual(170);
+            expect(p.x < act.spawn.x + 125 && Math.abs(cy - act.spawn.y) < 150).toBe(false);
+          }
+
+          if (p.kind !== "bounce" && p.kind !== "boost") {
+            const prx = p.kind === "moving" && p.moveAxis === "x" ? (p.moveRange ?? 60) : 0;
+            const pry = p.kind === "moving" && p.moveAxis === "y" ? (p.moveRange ?? 48) : 0;
+            for (let pj = pi + 1; pj < act.platforms.length; pj += 1) {
+              const o = act.platforms[pj]!;
+              if (o.kind === "bounce" || o.kind === "boost") continue;
+              const orx = o.kind === "moving" && o.moveAxis === "x" ? (o.moveRange ?? 60) : 0;
+              const ory = o.kind === "moving" && o.moveAxis === "y" ? (o.moveRange ?? 48) : 0;
+              const overlaps =
+                p.x + p.w + prx > o.x - orx &&
+                p.x - prx < o.x + o.w + orx &&
+                p.y + p.h + pry > o.y - ory &&
+                p.y - pry < o.y + o.h + ory;
+              if (!overlaps) continue;
+              const pOnO = p.kind === "breakable" && Math.abs(p.y + p.h - o.y) <= 2;
+              const oOnP = o.kind === "breakable" && Math.abs(o.y + o.h - p.y) <= 2;
+              expect(
+                pOnO || oOnP,
+                `platform ${p.id} overlapped ${o.id} in seed ${seed} act ${act.index}`
+              ).toBe(true);
+            }
+          }
+
+          // 2. Every switch-triggered bridge spans a real chasm (>=210px wide) AND is BFS-mandatory (cannot be skipped!)
+          if (p.kind === "bridge" && p.triggerId) {
+            expect(p.w, `bridge ${p.id} too short in seed ${seed}`).toBeGreaterThanOrEqual(210);
+            const actWithoutBridge = {
+              ...act,
+              platforms: act.platforms.filter((pl) => pl.id !== p.id),
+            };
+            const withoutReport = validateAndRepairStickerPlatformer({
+              ...definition,
+              acts: [actWithoutBridge],
+            }).report;
+            expect(
+              withoutReport.repairedActs.length,
+              `bridge ${p.id} in seed ${seed} act ${act.index} (${act.archetype}) was skippable without pressing switch`
+            ).toBeGreaterThan(0);
+          }
+        }
+
+        // 3. No updraft overlapping spawn, checkpoints, or solid/moving/crumbling/qblock/breakable/bridge platforms
+        for (const up of act.updrafts ?? []) {
+          const hitsSpawn =
+            up.x + up.w > act.spawn.x &&
+            up.x < act.spawn.x + 34 &&
+            up.y + up.h > act.spawn.y &&
+            up.y < act.spawn.y + 44;
+          expect(hitsSpawn, `updraft ${up.id} overlapped spawn in seed ${seed} act ${act.index}`).toBe(false);
+          for (const cp of act.checkpoints) {
+            const hitsCp =
+              up.x + up.w > cp.x - 10 &&
+              up.x < cp.x + 24 &&
+              up.y + up.h > cp.y - 44 &&
+              up.y < cp.y;
+            expect(hitsCp, `updraft ${up.id} overlapped checkpoint ${cp.id}`).toBe(false);
+          }
+          for (const o of act.platforms) {
+            if (o.kind === "bounce" || o.kind === "boost") continue;
+            const rx = o.kind === "moving" && o.moveAxis === "x" ? (o.moveRange ?? 60) : 0;
+            const ry = o.kind === "moving" && o.moveAxis === "y" ? (o.moveRange ?? 48) : 0;
+            const overlaps =
+              up.x + up.w > o.x - rx &&
+              up.x < o.x + o.w + rx &&
+              up.y + up.h > o.y - ry &&
+              up.y < o.y + o.h + ry;
+            expect(overlaps, `updraft ${up.id} overlapped ${o.id} in seed ${seed} act ${act.index}`).toBe(false);
+          }
+        }
+
+        if (act.archetype === "run" || act.archetype === "obby") {
+          const ys = act.platforms
+            .filter((p) => p.kind === "solid" || p.kind === "moving" || p.kind === "crumbling")
+            .map((p) => p.y);
+          elevationSpans.push(Math.max(...ys) - Math.min(...ys));
+          const c0 = act.platforms.find((p) => /-c0-/.test(p.id));
+          if (c0) openerSet.add(c0.id.replace(/^a\d+-c0-/, ""));
+        }
+      }
+    }
+
+    // Verify genuine level variety (multiple openers and real elevation variation, not flat templates)
+    expect(openerSet.size).toBeGreaterThanOrEqual(4);
+    const avgElev = elevationSpans.reduce((a, b) => a + b, 0) / Math.max(1, elevationSpans.length);
+    expect(avgElev).toBeGreaterThanOrEqual(180);
+  });
 });

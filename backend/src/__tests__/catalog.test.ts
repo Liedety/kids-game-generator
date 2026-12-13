@@ -692,4 +692,75 @@ describe("seed, publish platformer moderation, and catalog API (T4)", () => {
       await app.close();
     }
   });
+
+  it("blocks POST /api/games/:id/remix with 422 MODERATION_REJECTED and violations if stored definition or title fails moderation", async () => {
+    const app = await buildApp({
+      config: { databasePath: ":memory:" },
+    });
+
+    try {
+      const regA = await app.inject({
+        method: "POST",
+        url: "/api/auth/register-nickname",
+        payload: { nickname: "РемиксАвтор" },
+      });
+      const playerA = AuthSessionResponseSchema.parse(regA.json());
+
+      const regB = await app.inject({
+        method: "POST",
+        url: "/api/auth/register-nickname",
+        payload: { nickname: "РемиксИгрок" },
+      });
+      const playerB = AuthSessionResponseSchema.parse(regB.json());
+
+      const now = new Date().toISOString();
+      const safeDef = structuredClone(SAMPLE_GAMES[0]);
+
+      // Case 1: Unsafe definition content (masked politics/violence)
+      const unsafeDef = structuredClone(SAMPLE_GAMES[0]);
+      unsafeDef.summary = "Секретный квест про п*тин и в*йну";
+      app.ctx.db
+        .prepare(
+          `INSERT INTO games (
+            id, author_id, status, version, theme_id, mode, title, summary,
+            definition_json, last_change_summary, plays_count, likes_count,
+            created_at, updated_at, published_at
+          ) VALUES (?, ?, 'published', 1, 'space', 'platformer', ?, ?, ?, NULL, 0, 0, ?, ?, ?)`
+        )
+        .run("unsafe-remix-def", playerA.user.id, unsafeDef.title, unsafeDef.summary, JSON.stringify(unsafeDef), now, now, now);
+
+      const res1 = await app.inject({
+        method: "POST",
+        url: "/api/games/unsafe-remix-def/remix",
+        headers: { authorization: `Bearer ${playerB.token}` },
+      });
+      expect(res1.statusCode).toBe(422);
+      const err1 = ApiErrorResponseSchema.parse(res1.json());
+      expect(err1.error.code).toBe("MODERATION_REJECTED");
+      expect(err1.error.violations && err1.error.violations.length).toBeGreaterThan(0);
+
+      // Case 2: Clean definition JSON, but drifted unsafe row.title in SQLite
+      app.ctx.db
+        .prepare(
+          `INSERT INTO games (
+            id, author_id, status, version, theme_id, mode, title, summary,
+            definition_json, last_change_summary, plays_count, likes_count,
+            created_at, updated_at, published_at
+          ) VALUES (?, ?, 'published', 1, 'space', 'platformer', ?, ?, ?, NULL, 0, 0, ?, ?, ?)`
+        )
+        .run("unsafe-remix-title", playerA.user.id, "Игра b*mb the school", safeDef.summary, JSON.stringify(safeDef), now, now, now);
+
+      const res2 = await app.inject({
+        method: "POST",
+        url: "/api/games/unsafe-remix-title/remix",
+        headers: { authorization: `Bearer ${playerB.token}` },
+      });
+      expect(res2.statusCode).toBe(422);
+      const err2 = ApiErrorResponseSchema.parse(res2.json());
+      expect(err2.error.code).toBe("MODERATION_REJECTED");
+      expect(err2.error.violations?.[0]?.field).toBe("title");
+    } finally {
+      await app.close();
+    }
+  });
 });

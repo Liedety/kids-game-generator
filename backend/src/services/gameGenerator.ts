@@ -337,9 +337,10 @@ function buildStickerBlueprintPrompts(
   ]
 }
 Правила:
+- СТРОГАЯ ДЕТСКАЯ БЕЗОПАСНОСТЬ (6–13 лет): категорически запрещены политика, реальные политики и партии, войны и военная техника, геополитические конфликты, жестокость, кровь, пытки, реальное оружие, насилие, экстремизм, наркотики, алкоголь, курение, 18+, азартные игры, личные контакты и ссылки. Все игровые сюжеты — только добрые мультяшные приключения.
 - Весь текст только на русском языке, БЕЗ эмодзи.
 - Обязательно выбери подходящий "ambient" для фоновой музыки под идею ("volcano" для лавы/битвы, "space" для космоса, "cyber" для неона/роботов, "night" для ночи/мистики, "ocean" для воды, "candy" для сладостей, "adventure" для обычных приключений).
-- СДЕЛАЙ КАЖДУЮ ИГРУ УНИКАЛЬНОЙ! Используй twist, enemyBehavior, secondaryEnemyBehavior, meteors и цвета (hex) под идею:
+- СДЕЛАЙ КАЖДУЮ ИГРУ УНИКАЛЬНОЙ! Используй разные архетипы актов (run, obby, tower, boss), hasMoving/hasCrumbling даже в 1-м акте, twist, enemyBehavior, secondaryEnemyBehavior, meteors и цвета (hex) под идею:
   * вулкан/лава -> twist "floor_is_lava" + оранжево-тёмные цвета;
   * ночь/пещера/страшилка/фонарь -> twist "dark_lantern" + глубокое ночное небо;
   * космос/луна/под водой -> twist "low_gravity";
@@ -453,6 +454,41 @@ export function buildOfflineStickerBlueprint(
   const explicitTraps = hasWordPrefix(ideaText, ["ловуш", "шип", "пушк", "маятник"]);
   const hasTraps = !noTraps && (diff !== "easy" || explicitTraps);
 
+  const secondBiome = secondBiomeMap[biome];
+  const act2ClassicTwistPool: readonly StickerTwist[] =
+    secondBiome === "snow"
+      ? ["ice_slip", "trampoline_chaos", "classic"]
+      : secondBiome === "space" || secondBiome === "underwater"
+        ? ["low_gravity", "classic", "trampoline_chaos"]
+        : secondBiome === "castle"
+          ? ["dark_lantern", "classic", "trampoline_chaos"]
+          : secondBiome === "desert"
+            ? ["speed_chase", "trampoline_chaos", "classic"]
+            : ["trampoline_chaos", "low_gravity", "speed_chase", "classic"];
+  const act2Twist: StickerTwist =
+    flavor.twist === "classic"
+      ? act2ClassicTwistPool[seed % act2ClassicTwistPool.length]!
+      : flavor.twist;
+
+  const act1Titles = [
+    "Стартовый забег",
+    "Тропа приключений",
+    "Первый рывок",
+    "Путь героя",
+  ];
+  const act2Titles = [
+    "Испытание мира",
+    "Высокий маршрут",
+    "Тайный перевал",
+    "Гонка по вершинам",
+  ];
+  const act2Bubbles = [
+    "Полный вперёд!",
+    "Новый маршрут!",
+    "Держим темп!",
+    "К вершине!",
+  ];
+
   return {
     title,
     summary: `Герой ${heroName} проходит 3 акта по твоей идее (${shortIdea}).`.slice(0, 200),
@@ -488,10 +524,17 @@ export function buildOfflineStickerBlueprint(
     ...(flavor.heroScale ? { heroScale: flavor.heroScale } : {}),
     acts: [
       {
-        title: "Стартовый забег",
+        title: act1Titles[seed % act1Titles.length]!,
         introLine: `${heroName} выходит на старт`,
         storyBubble: storyBubble1.slice(0, 28),
-        archetype: flavor.twist === "floor_is_lava" ? "tower" : "run",
+        archetype:
+          flavor.twist === "floor_is_lava"
+            ? "tower"
+            : flavor.twist === "speed_chase"
+              ? "run"
+              : seed % 3 === 1
+                ? "obby"
+                : "run",
         biome,
         twist: flavor.twist,
         enemyBehavior: flavor.enemyBehavior,
@@ -501,20 +544,20 @@ export function buildOfflineStickerBlueprint(
         enemyCount: diff === "easy" ? 2 : 3,
         itemCount: 10,
         hasBounce: true,
-        hasMoving: false,
-        hasCrumbling: false,
+        hasMoving: seed % 2 === 0 || biome === "space" || biome === "underwater",
+        hasCrumbling: seed % 3 === 0 || biome === "castle" || biome === "desert",
         hasSwitches: true,
         hasBreakables: true,
         hasChests: true,
         hasTraps,
       },
       {
-        title: "Испытание мира",
+        title: act2Titles[(seed + 1) % act2Titles.length]!,
         introLine: "Прыгай по платформам к цели",
-        storyBubble: "Полный вперёд",
-        archetype: flavor.twist === "speed_chase" ? "run" : seed % 2 === 0 ? "obby" : "tower",
-        biome: secondBiomeMap[biome],
-        twist: flavor.twist === "classic" ? "trampoline_chaos" : flavor.twist,
+        storyBubble: act2Bubbles[(seed + 2) % act2Bubbles.length]!,
+        archetype: act2Twist === "speed_chase" ? "run" : seed % 2 === 0 ? "obby" : "tower",
+        biome: secondBiome,
+        twist: act2Twist,
         enemyBehavior: flavor.enemyBehavior,
         ...(flavor.secondaryEnemyBehavior ? { secondaryEnemyBehavior: flavor.secondaryEnemyBehavior } : {}),
         meteors: flavor.meteors,
@@ -712,10 +755,10 @@ export async function generateGame(
       coverArt: input.coverArt ?? null,
       controlsHint:
         repairedSticker.ability === "shoot"
-          ? "Стик — бег, A — прыжок, B — выстрел"
+          ? "Стик — бег и удар вниз, A — двойной прыжок и от стен, B — выстрел"
           : repairedSticker.ability === "dash"
-            ? "Стик — бег, A — прыжок, B — рывок"
-            : "Стик — бег, A — прыжок, B — двойной прыжок",
+            ? "Стик — бег и удар вниз, A — двойной прыжок и от стен, B — рывок"
+            : "Стик — бег и удар вниз, A — двойной прыжок и от стен, B — звёздный рывок",
       difficulty: bp.difficulty,
       palette: {
         sky: firstAct.skyTop || actPal.skyTop,

@@ -13,6 +13,8 @@ export const STICKER_VIEW_H = 450;
 
 export interface StickerInputState {
   moveX: number;
+  moveY?: number;
+  diveHeld?: boolean;
   jumpHeld: boolean;
   jumpPressed: boolean;
   abilityPressed: boolean;
@@ -240,6 +242,12 @@ export interface PlayerState {
   squashX: number;
   squashY: number;
   walkCycle: number;
+  wallSlideDir: -1 | 0 | 1;
+  wallCoyoteTime: number;
+  lastWallDir: -1 | 0 | 1;
+  wallJumpLockTimer: number;
+  diving: boolean;
+  diveBounceTimer: number;
 }
 
 export type GamePlayStatus = "playing" | "act_clear" | "victory" | "gameover";
@@ -467,6 +475,134 @@ function initActState(
           p.curY = nextY;
         }
       }
+    }
+  }
+
+  // Runtime anti-overlap for legacy ?-blocks (never near boss spawn, never clipping inside solid/moving platforms)
+  const platOverlapsBox = (
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    other: RuntimePlatform,
+    padX = 4,
+    padY = 4
+  ): boolean => {
+    const rx = other.kind === "moving" && other.moveAxis === "x" ? (other.moveRange ?? 60) : 0;
+    const ry = other.kind === "moving" && other.moveAxis === "y" ? (other.moveRange ?? 48) : 0;
+    return (
+      x + w + padX > other.x - rx &&
+      x - padX < other.x + other.w + rx &&
+      y + h + padY > other.y - ry &&
+      y - padY < other.y + other.h + ry
+    );
+  };
+
+  for (let i = platforms.length - 1; i >= 0; i -= 1) {
+    const qb = platforms[i]!;
+    if (qb.kind !== "qblock") continue;
+
+    // 1. Legacy ?-block placed too close to spawn across ALL archetypes (run, obby, tower, boss)
+    const cx = qb.x + qb.w / 2;
+    const cy = qb.y + qb.h / 2;
+    const nearSpawn =
+      Math.hypot(cx - (act.spawn.x + 17), cy - (act.spawn.y + 22)) < 170 ||
+      (qb.x < act.spawn.x + 130 && Math.abs(qb.y - act.spawn.y) < 160);
+    if (nearSpawn) {
+      if (isBossAct) {
+        const targetTerrace = platforms.find(
+          (p) =>
+            p.kind === "solid" &&
+            p.h < 40 &&
+            p.x >= act.spawn.x + 220 &&
+            p.x + p.w <= act.goal.x - 40 &&
+            p.y >= 240
+        );
+        if (targetTerrace) {
+          const nx = Math.round(targetTerrace.x + (targetTerrace.w - qb.w) / 2);
+          const ny = targetTerrace.y - 106;
+          const clear = !platforms.some(
+            (o) => o.id !== qb.id && platOverlapsBox(nx, ny, qb.w, qb.h, o, 6, 6)
+          );
+          if (clear) {
+            qb.x = nx;
+            qb.baseX = nx;
+            qb.curX = nx;
+            qb.y = ny;
+            qb.baseY = ny;
+            qb.curY = ny;
+            continue;
+          }
+        }
+      }
+      platforms.splice(i, 1);
+      continue;
+    }
+
+    // 2. Legacy qblock clipping inside another solid/moving/crumbling/breakable/bridge platform
+    const overlapsSolid = platforms.some(
+      (o) =>
+        o.id !== qb.id &&
+        o.kind !== "bounce" &&
+        o.kind !== "boost" &&
+        platOverlapsBox(qb.x, qb.y, qb.w, qb.h, o, 3, 3)
+    );
+    if (overlapsSolid) {
+      platforms.splice(i, 1);
+    }
+  }
+
+  // Runtime anti-overlap for legacy updrafts slicing through platforms, spawn, or checkpoints
+  // (updrafts merely seated flush on top of a floor, up.y + up.h <= p.y + 4, are valid wind vents)
+  for (let i = updrafts.length - 1; i >= 0; i -= 1) {
+    const up = updrafts[i]!;
+    const hitsObstruction = (ux: number, uy: number, uw: number, uh: number): boolean => {
+      if (
+        ux + uw + 24 > act.spawn.x &&
+        ux - 24 < act.spawn.x + 34 &&
+        uy + uh + 10 > act.spawn.y &&
+        uy - 10 < act.spawn.y + 48
+      ) {
+        return true;
+      }
+      if (
+        act.checkpoints.some(
+          (cp) =>
+            ux + uw + 16 > cp.x - 10 &&
+            ux - 16 < cp.x + 26 &&
+            uy + uh + 8 > cp.y - 50 &&
+            uy - 8 < cp.y + 6
+        )
+      ) {
+        return true;
+      }
+      return platforms.some((p) => {
+        if (p.kind === "bounce" || p.kind === "boost") return false;
+        const rx = p.kind === "moving" && p.moveAxis === "x" ? (p.moveRange ?? 60) : 0;
+        const ry = p.kind === "moving" && p.moveAxis === "y" ? (p.moveRange ?? 48) : 0;
+        const pTop = p.y - ry;
+        const pBot = p.y + p.h + ry;
+        return (
+          ux + uw > p.x - rx &&
+          ux < p.x + p.w + rx &&
+          uy + uh > pTop + 8 &&
+          uy < pBot - 2
+        );
+      });
+    };
+    if (!hitsObstruction(up.x, up.y, up.w, up.h)) continue;
+
+    let fixed = false;
+    for (const dx of [48, -48, 96, -96, 160, -160, 240, -240, 280, -280]) {
+      const nx = clamp(up.x + dx, 20, Math.max(20, act.worldWidth - up.w - 20));
+      if (!hitsObstruction(nx, up.y, up.w, up.h)) {
+        up.x = nx;
+        fixed = true;
+        break;
+      }
+    }
+    if (!fixed) {
+      updrafts.splice(i, 1);
     }
   }
 
@@ -928,6 +1064,12 @@ function initActState(
     squashX: 1,
     squashY: 1,
     walkCycle: 0,
+    wallSlideDir: 0,
+    wallCoyoteTime: 0,
+    lastWallDir: 0,
+    wallJumpLockTimer: 0,
+    diving: false,
+    diveBounceTimer: 0,
   };
 
   const totalItemsAvailable = game.acts.reduce(
@@ -1185,12 +1327,14 @@ function triggerBouncePad(
   world: StickerWorldState,
   plat: RuntimePlatform,
   effectiveGravity: number,
-  activeTwist: string
+  activeTwist: string,
+  fromDive = false
 ): void {
   const { player } = world;
-  const desiredBounceHeight = activeTwist === "trampoline_chaos" ? 260 : 215;
-  const minBounceVy = 640;
-  const maxBounceVy = Math.sqrt(2 * effectiveGravity * 310);
+  const baseHeight = activeTwist === "trampoline_chaos" ? 260 : 215;
+  const desiredBounceHeight = fromDive ? baseHeight * 1.24 : baseHeight;
+  const minBounceVy = fromDive ? 720 : 640;
+  const maxBounceVy = Math.sqrt(2 * effectiveGravity * (fromDive ? 360 : 310));
   const bounceVy = clamp(
     Math.sqrt(2 * effectiveGravity * desiredBounceHeight),
     minBounceVy,
@@ -1199,14 +1343,27 @@ function triggerBouncePad(
   player.y = plat.curY - player.h;
   player.vy = -bounceVy;
   player.bounceLaunch = true;
+  player.diving = false;
   player.airJumpsUsed = 0;
-  player.spinTimer = 0;
-  player.squashX = 0.72;
-  player.squashY = 1.34;
+  player.spinTimer = fromDive ? 0.34 : 0;
+  player.spinDuration = 0.34;
+  player.spinDir = player.facing;
+  player.squashX = fromDive ? 0.68 : 0.72;
+  player.squashY = fromDive ? 1.38 : 1.34;
   plat.bounceAnimTimer = 0.24;
   world.sfxEvents.push("bounce");
-  spawnRing(world, player.x + player.w / 2, plat.curY, 34, "#FACC15", 0.26);
-  spawnParticles(world, player.x + player.w / 2, plat.curY, "#FACC15", 10, 160);
+  spawnRing(
+    world,
+    player.x + player.w / 2,
+    plat.curY,
+    fromDive ? 48 : 34,
+    fromDive ? "#FF5A36" : "#FACC15",
+    0.28
+  );
+  spawnParticles(world, player.x + player.w / 2, plat.curY, "#FACC15", fromDive ? 14 : 10, fromDive ? 200 : 160);
+  if (fromDive) {
+    spawnPopup(world, player.x + player.w / 2, plat.curY - 18, "СУПЕР!", "#FF5A36");
+  }
 }
 
 function spawnPopup(
@@ -1236,6 +1393,7 @@ function damagePlayer(world: StickerWorldState): void {
   if (player.hasShield) {
     player.hasShield = false;
     player.invulnTime = 1.25;
+    player.diving = false;
     player.vy = -world.game.jumpPower * 0.52;
     player.squashX = 1.24;
     player.squashY = 0.78;
@@ -1252,6 +1410,7 @@ function damagePlayer(world: StickerWorldState): void {
   world.shakeTime = 0.25;
   world.hitstop = 0.05;
   player.invulnTime = 1.2;
+  player.diving = false;
   player.vy = -world.game.jumpPower * 0.58;
   player.vx = -player.facing * world.game.speed * 0.65;
   player.bounceLaunch = false;
@@ -1294,6 +1453,12 @@ function respawnAtCheckpoint(world: StickerWorldState): void {
   player.airJumpsUsed = 0;
   player.coyoteTime = 0;
   player.jumpBuffer = 0;
+  player.wallSlideDir = 0;
+  player.wallCoyoteTime = 0;
+  player.lastWallDir = 0;
+  player.wallJumpLockTimer = 0;
+  player.diving = false;
+  player.diveBounceTimer = 0;
   player.invulnTime = 1.4;
   world.chaseX = Math.min(world.chaseX, world.respawnX - 220);
   world.lavaY = Math.max(world.lavaY, world.respawnY + 190);
@@ -1576,6 +1741,9 @@ export function stepStickerWorld(
   if (player.abilityCooldown > 0) player.abilityCooldown = Math.max(0, player.abilityCooldown - dt);
   if (player.dashTime > 0) player.dashTime = Math.max(0, player.dashTime - dt);
   if (player.speedBoostTime > 0) player.speedBoostTime = Math.max(0, player.speedBoostTime - dt);
+  if (player.wallJumpLockTimer > 0) player.wallJumpLockTimer = Math.max(0, player.wallJumpLockTimer - dt);
+  if (player.wallCoyoteTime > 0) player.wallCoyoteTime = Math.max(0, player.wallCoyoteTime - dt);
+  if (player.diveBounceTimer > 0) player.diveBounceTimer = Math.max(0, player.diveBounceTimer - dt);
   if (player.comboTimer > 0) {
     player.comboTimer = Math.max(0, player.comboTimer - dt);
     if (player.comboTimer === 0) player.combo = 0;
@@ -1635,6 +1803,7 @@ export function stepStickerWorld(
       // Star Spin Dash: distinct burst move even though double jump is universal on A
       player.dashTime = 0.15;
       player.abilityCooldown = 0.85;
+      player.diving = false;
       player.vx = player.facing * game.speed * 2.15;
       player.vy = Math.min(player.vy, 0);
       player.spinDuration = 0.24;
@@ -1648,6 +1817,7 @@ export function stepStickerWorld(
     } else if (game.ability === "dash") {
       player.dashTime = 0.17;
       player.abilityCooldown = 0.72;
+      player.diving = false;
       player.vx = player.facing * game.speed * 2.4;
       player.vy = Math.min(player.vy, 0);
       player.squashX = 1.32;
@@ -1673,7 +1843,7 @@ export function stepStickerWorld(
 
   // Horizontal movement (slippery ice inertia when twist === "ice_slip")
   const activeTwist = act.twist ?? game.twist ?? "classic";
-  if (player.dashTime <= 0) {
+  if (player.dashTime <= 0 && player.wallJumpLockTimer <= 0) {
     const maxSpeed = player.speedBoostTime > 0 ? game.speed * 1.62 : game.speed;
     const targetVx = moveX * maxSpeed;
     const isIce = activeTwist === "ice_slip" && player.onGround;
@@ -1688,21 +1858,65 @@ export function stepStickerWorld(
     player.walkCycle += dt * (Math.abs(player.vx) / 22);
   }
 
-  // Jump execution (coyote or universal double jump)
+  // Jump execution (ground/coyote + dash-jump + dive-rebound, wall-jump with wall-coyote, or universal double jump)
   if (player.jumpBuffer > 0) {
     if (player.onGround || player.coyoteTime > 0) {
-      player.vy = -game.jumpPower;
+      const fromDash = player.dashTime > 0;
+      const fromDiveRebound = player.diveBounceTimer > 0;
+      const boostMul = fromDiveRebound ? 1.08 : player.speedBoostTime > 0 ? 1.07 : fromDash ? 1.04 : 1.0;
+      player.vy = -game.jumpPower * boostMul;
+      if (fromDash) {
+        player.dashTime = 0;
+        player.vx = player.facing * game.speed * 1.38;
+        player.spinDuration = 0.3;
+        player.spinTimer = 0.3;
+        player.spinDir = player.facing;
+        spawnRing(world, player.x + player.w / 2, player.y + player.h, 36, "#22D3EE", 0.25);
+      } else {
+        player.spinTimer = 0;
+      }
       player.onGround = false;
       player.standingPlatformId = null;
       player.coyoteTime = 0;
       player.jumpBuffer = 0;
       player.bounceLaunch = false;
-      player.spinTimer = 0;
+      player.diving = false;
+      player.diveBounceTimer = 0;
+      player.wallSlideDir = 0;
+      player.wallCoyoteTime = 0;
       player.squashX = 0.78;
       player.squashY = 1.26;
       world.sfxEvents.push("jump");
-      spawnParticles(world, player.x + player.w / 2, player.y + player.h, "#FFFFFF", 5, 90);
+      spawnParticles(
+        world,
+        player.x + player.w / 2,
+        player.y + player.h,
+        player.speedBoostTime > 0 || fromDiveRebound ? "#FACC15" : "#FFFFFF",
+        player.speedBoostTime > 0 || fromDiveRebound ? 9 : 5,
+        player.speedBoostTime > 0 || fromDiveRebound ? 135 : 90
+      );
+    } else if (player.wallSlideDir !== 0 || (player.wallCoyoteTime > 0 && player.lastWallDir !== 0)) {
+      const wallDir = player.wallSlideDir !== 0 ? player.wallSlideDir : player.lastWallDir;
+      const kickDir = (-wallDir) as 1 | -1;
+      player.vx = kickDir * game.speed * 1.18;
+      player.vy = -game.jumpPower * 0.96;
+      player.facing = kickDir;
+      player.airJumpsUsed = 0;
+      player.wallSlideDir = 0;
+      player.wallCoyoteTime = 0;
+      player.lastWallDir = 0;
+      player.wallJumpLockTimer = 0.14;
+      player.diving = false;
+      player.jumpBuffer = 0;
+      player.bounceLaunch = false;
+      player.spinTimer = 0;
+      player.squashX = 0.76;
+      player.squashY = 1.26;
+      world.sfxEvents.push("jump");
+      spawnRing(world, player.x + player.w / 2, player.y + player.h / 2, 30, "#22D3EE", 0.24);
+      spawnParticles(world, player.x + player.w / 2, player.y + player.h / 2, "#FFFFFF", 7, 120);
     } else if (player.airJumpsUsed < 1) {
+      player.diving = false;
       triggerDoubleJump(world);
     }
   }
@@ -1715,6 +1929,45 @@ export function stepStickerWorld(
     ) {
       activeUpdraftPower = Math.max(activeUpdraftPower, up.power);
       player.airJumpsUsed = 0;
+      player.diving = false;
+    }
+  }
+
+  // Air-Dive / Ground-Pound (explicit keyboard Down or predominantly downward joystick cone to prevent accidental diagonal dives)
+  const moveY = clamp(input.moveY ?? 0, -1, 1);
+  const diveRequested =
+    Boolean(input.diveHeld) || (moveY > 0.74 && Math.abs(moveX) < 0.5);
+  if (
+    !player.onGround &&
+    !player.diving &&
+    player.dashTime <= 0 &&
+    activeUpdraftPower === 0 &&
+    diveRequested &&
+    player.vy > -180
+  ) {
+    player.diving = true;
+    player.vy = Math.max(player.vy, 640);
+    player.vx *= 0.45;
+    player.bounceLaunch = false;
+    player.spinTimer = 0;
+    player.squashX = 0.72;
+    player.squashY = 1.32;
+    world.sfxEvents.push("dash");
+    spawnRing(world, player.x + player.w / 2, player.y + player.h / 2, 28, "#FACC15", 0.2);
+  }
+  if (player.diving) {
+    player.vy = Math.max(player.vy, 680);
+    if (Math.random() < 0.35) {
+      world.particles.push({
+        x: player.x + player.w * (0.25 + Math.random() * 0.5),
+        y: player.y + 4,
+        vx: (Math.random() - 0.5) * 30,
+        vy: -80 - Math.random() * 50,
+        size: 3,
+        color: "#FACC15",
+        life: 0.18,
+        maxLife: 0.18,
+      });
     }
   }
 
@@ -1743,6 +1996,7 @@ export function stepStickerWorld(
 
   // 3. Move & resolve collisions X then Y
   player.x = clamp(player.x + player.vx * dt, 0, act.worldWidth - player.w);
+  let touchedWallDir: -1 | 0 | 1 = 0;
 
   // Soft side collision for thick solid blocks (pillars/walls h >= 44), ?-blocks, and breakable crates
   for (const plat of world.platforms) {
@@ -1769,8 +2023,10 @@ export function stepStickerWorld(
       const platCx = plat.curX + plat.w / 2;
       if (pCx < platCx) {
         player.x = Math.max(0, plat.curX - player.w);
+        if (plat.kind === "solid" && plat.h >= 60) touchedWallDir = 1;
       } else {
         player.x = Math.min(act.worldWidth - player.w, plat.curX + plat.w);
+        if (plat.kind === "solid" && plat.h >= 60) touchedWallDir = -1;
       }
       player.vx = 0;
     }
@@ -1799,7 +2055,7 @@ export function stepStickerWorld(
       player.y + player.h >= plat.curY - 1 &&
       player.y + player.h <= plat.curY + plat.h + 4
     ) {
-      triggerBouncePad(world, plat, effectiveGravity, activeTwist);
+      triggerBouncePad(world, plat, effectiveGravity, activeTwist, player.diving);
       continue;
     }
 
@@ -1812,6 +2068,7 @@ export function stepStickerWorld(
       player.y = plat.curY - player.h;
       player.vy = 0;
       player.onGround = true;
+      player.diving = false;
       player.standingPlatformId = plat.id;
       const freshBoost = player.speedBoostTime <= 0.12;
       player.speedBoostTime = 0.78;
@@ -1883,20 +2140,32 @@ export function stepStickerWorld(
     ) {
       if (
         plat.kind === "breakable" &&
-        (player.airJumpsUsed > 0 || player.spinTimer > 0) &&
+        (player.diving || player.airJumpsUsed > 0 || player.spinTimer > 0) &&
         player.vy > 120
       ) {
+        const wasDiving = player.diving;
         shatterCrate(world, plat);
-        player.vy = -game.jumpPower * 0.62;
+        player.diving = false;
+        player.vy = -game.jumpPower * (wasDiving ? 0.72 : 0.62);
         player.airJumpsUsed = 0;
         continue;
       }
       player.y = plat.curY - player.h;
 
       if (plat.kind === "bounce") {
-        triggerBouncePad(world, plat, effectiveGravity, activeTwist);
+        triggerBouncePad(world, plat, effectiveGravity, activeTwist, player.diving);
       } else {
-        if (!wasOnGround && player.vy > 180) {
+        const landedFromDive = player.diving;
+        player.diving = false;
+        if (landedFromDive) {
+          player.squashX = 1.34;
+          player.squashY = 0.68;
+          player.diveBounceTimer = 0.18;
+          world.shakeTime = Math.max(world.shakeTime, 0.08);
+          world.sfxEvents.push("stomp");
+          spawnRing(world, player.x + player.w / 2, plat.curY, 42, "#FFFFFF", 0.24);
+          spawnParticles(world, player.x + player.w / 2, plat.curY, "#FACC15", 8, 150);
+        } else if (!wasOnGround && player.vy > 180) {
           player.squashX = 1.22;
           player.squashY = 0.8;
         }
@@ -1921,6 +2190,50 @@ export function stepStickerWorld(
           plat.crumbleDustTimer = 0.08;
         }
       }
+    }
+  }
+
+  // Smooth wall-slide detection on tall solid walls/pillars (h >= 60) when pushing into wall mid-air
+  if (player.onGround || player.dashTime > 0) {
+    player.wallSlideDir = 0;
+  } else {
+    let slideDir: -1 | 0 | 1 = touchedWallDir;
+    if (slideDir === 0 && Math.abs(moveX) > 0.2) {
+      const pushDir = (moveX > 0 ? 1 : -1) as 1 | -1;
+      const probeX = pushDir > 0 ? player.x + player.w + 2 : player.x - 2;
+      const touchingTallWall = world.platforms.some(
+        (p) =>
+          p.kind === "solid" &&
+          p.h >= 60 &&
+          probeX >= p.curX &&
+          probeX <= p.curX + p.w &&
+          player.y + player.h > p.curY + 10 &&
+          player.y < p.curY + p.h - 8
+      );
+      if (touchingTallWall) slideDir = pushDir;
+    }
+    if (slideDir !== 0 && ((slideDir === 1 && moveX > 0.2) || (slideDir === -1 && moveX < -0.2))) {
+      player.wallSlideDir = slideDir;
+      player.wallCoyoteTime = 0.14;
+      player.lastWallDir = slideDir;
+      player.diving = false;
+      if (player.vy > 135) {
+        player.vy = 135;
+        if (Math.random() < 0.28) {
+          world.particles.push({
+            x: slideDir > 0 ? player.x + player.w : player.x,
+            y: player.y + player.h * 0.6,
+            vx: -slideDir * (18 + Math.random() * 22),
+            vy: -15 - Math.random() * 20,
+            size: 2.5 + Math.random() * 2,
+            color: "#FFFFFF",
+            life: 0.22,
+            maxLife: 0.22,
+          });
+        }
+      }
+    } else {
+      player.wallSlideDir = 0;
     }
   }
 
@@ -2297,13 +2610,18 @@ export function stepStickerWorld(
     }
 
     if (rectsOverlap(player.x + 2, player.y + 2, player.w - 4, player.h - 4, en.x + 2, en.y + 2, en.w - 4, en.h - 4)) {
-      const stomped = player.vy > 0 && prevBottom <= en.y + en.h * 0.52;
+      const stomped = (player.vy > 0 && prevBottom <= en.y + en.h * 0.52) || player.diving;
       const dashed = player.dashTime > 0;
       if (stomped || dashed) {
         en.alive = false;
         if (stomped) {
-          player.vy = -game.jumpPower * 0.85;
+          const superBounce = input.jumpHeld || player.diving;
+          player.diving = false;
+          player.vy = -game.jumpPower * (superBounce ? 1.04 : 0.85);
           player.airJumpsUsed = 0;
+          if (superBounce) {
+            spawnRing(world, en.x + en.w / 2, en.y + en.h / 2, 38, "#FACC15", 0.24);
+          }
         }
         world.hitstop = 0.045;
         world.score += 200;
@@ -2494,8 +2812,12 @@ export function stepStickerWorld(
     }
 
     if (rectsOverlap(player.x + 2, player.y + 2, player.w - 4, player.h - 4, b.x + 4, b.y + 4, b.w - 8, b.h - 8)) {
-      const stompedBoss = player.vy > 0 && prevBottom <= b.y + b.h * 0.48;
+      const stompedBoss =
+        (player.vy > 0 && prevBottom <= b.y + b.h * 0.48) ||
+        (player.diving && prevBottom <= b.y + b.h * 0.72);
       if (stompedBoss) {
+        const fromDive = player.diving;
+        player.diving = false;
         if (b.invulnTimer <= 0) {
           b.hp -= 1;
           b.hurtFlash = 0.25;
@@ -2503,14 +2825,17 @@ export function stepStickerWorld(
           world.hitstop = 0.05;
           world.shakeTime = 0.2;
           world.sfxEvents.push("bossHit");
-          spawnParticles(world, b.x + b.w / 2, b.y + b.h / 2, "#FACC15", 12, 190);
+          spawnParticles(world, b.x + b.w / 2, b.y + b.h / 2, "#FACC15", fromDive ? 16 : 12, 190);
+          if (fromDive) {
+            spawnRing(world, b.x + b.w / 2, b.y + b.h / 2, 48, "#FF5A36", 0.26);
+          }
           if (b.hp <= 0) {
             b.alive = false;
             world.score += 500;
             spawnParticles(world, b.x + b.w / 2, b.y + b.h / 2, "#00A896", 20, 240);
           }
         }
-        player.vy = -game.jumpPower * 0.92;
+        player.vy = -game.jumpPower * (fromDive ? 1.02 : 0.92);
         player.airJumpsUsed = 0;
       } else {
         damagePlayer(world);

@@ -40,6 +40,17 @@ const QUICK_EDIT_IDEAS = [
   { label: "Полегче", prompt: "Сделай уровни полегче" },
 ];
 
+export function formatApiErrorMessage(err: unknown, fallback: string): string {
+  if (!(err instanceof ApiClientError)) {
+    return fallback;
+  }
+  const firstReason = err.violations?.[0]?.reason?.trim();
+  if (firstReason && !err.message.includes(firstReason)) {
+    return `${err.message} — ${firstReason}`;
+  }
+  return err.message;
+}
+
 export interface PlayPageProps {
   initialTab?: "play" | "edit";
 }
@@ -194,9 +205,7 @@ export function PlayPage({ initialTab }: PlayPageProps = {}) {
       setChangeBanner("Выложено в ленту!");
     } catch (err) {
       setActionError(
-        err instanceof ApiClientError
-          ? err.message
-          : "Не удалось выложить игру в ленту."
+        formatApiErrorMessage(err, "Не удалось выложить игру в ленту.")
       );
     } finally {
       setPublishing(false);
@@ -218,9 +227,7 @@ export function PlayPage({ initialTab }: PlayPageProps = {}) {
       });
     } catch (err) {
       setActionError(
-        err instanceof ApiClientError
-          ? err.message
-          : "Не удалось сделать копию игры."
+        formatApiErrorMessage(err, "Не удалось сделать копию игры.")
       );
     } finally {
       setRemixing(false);

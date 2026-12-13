@@ -19,7 +19,7 @@
 	}
 
 	request_body {
-		max_size 6MB
+		max_size 8MB
 	}
 
 	handle /api/* {

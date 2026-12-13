@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { SAMPLE_GAMES } from "@kids-game/shared";
 import { ApiClientError, apiClient, setAuthToken } from "../../api/client.ts";
 import { definitionToCatalogCover } from "../../components/LiveCover.tsx";
+import { formatApiErrorMessage } from "../catalog/PlayPage.tsx";
 import { shareGameLink } from "../catalog/shareLink.ts";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -154,6 +155,20 @@ describe("T9 Roblox Catalog, /play/:id & Profile/My Games", () => {
     expect(apiErr.code).toBe("MODERATION_REJECTED");
     expect(apiErr.violations).toHaveLength(1);
     expect(apiErr.violations?.[0].field).toBe("npc.hintText");
+    expect(formatApiErrorMessage(apiErr, "Ошибка")).toBe(
+      "В игре найдены недопустимые контакты или ссылки. — Номер телефона запрещён"
+    );
+    expect(
+      formatApiErrorMessage(
+        new ApiClientError({
+          status: 422,
+          code: "MODERATION_REJECTED",
+          message: "Запрещено",
+        }),
+        "Ошибка"
+      )
+    ).toBe("Запрещено");
+    expect(formatApiErrorMessage(new Error("boom"), "Фолбэк")).toBe("Фолбэк");
   });
 
   it("calls remixGame and refineVoiceText endpoints with expected payloads", async () => {
