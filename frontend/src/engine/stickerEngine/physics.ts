@@ -3,6 +3,8 @@ import type {
   StickerBossPattern,
   StickerGameDef,
   StickerPlatform,
+  StickerQBlockReward,
+  StickerTrap,
 } from "@kids-game/shared";
 import type { RetroSfxKind } from "../retroAudio.ts";
 
@@ -32,6 +34,9 @@ export interface RuntimePlatform extends StickerPlatform {
   crumbleRespawnAnim: number;
   crumbleDustTimer: number;
   bounceAnimTimer: number;
+  broken: boolean;
+  bridgeOpen: boolean;
+  bridgeAnim: number;
 }
 
 export interface RuntimeEnemy {
@@ -167,6 +172,46 @@ export interface RuntimeAfterimage {
   maxLife: number;
 }
 
+export interface RuntimeSwitch {
+  id: string;
+  x: number;
+  y: number;
+  targetId: string;
+  color: string;
+  pressed: boolean;
+  pressAnim: number;
+}
+
+export interface RuntimeChest {
+  id: string;
+  x: number;
+  y: number;
+  reward: StickerQBlockReward;
+  opened: boolean;
+  openAnim: number;
+}
+
+export interface RuntimeTrap extends StickerTrap {
+  state: "idle" | "warn" | "active";
+  anim: number;
+  ballX: number;
+  ballY: number;
+  fireCooldown: number;
+}
+
+export interface RuntimeConfetti {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  size: number;
+  color: string;
+  rot: number;
+  vrot: number;
+  life: number;
+  maxLife: number;
+}
+
 export interface PlayerState {
   x: number;
   y: number;
@@ -218,6 +263,8 @@ export interface StickerWorldState {
   maxLives: number;
   score: number;
   collectedTotal: number;
+  totalItemsAvailable: number;
+  chestsOpenedTotal: number;
   respawnX: number;
   respawnY: number;
   cameraX: number;
@@ -229,12 +276,16 @@ export interface StickerWorldState {
   checkpoints: RuntimeCheckpoint[];
   updrafts: RuntimeUpdraft[];
   keys: RuntimeKey[];
+  switches: RuntimeSwitch[];
+  chests: RuntimeChest[];
+  traps: RuntimeTrap[];
   boss: RuntimeBoss | null;
   projectiles: RuntimeProjectile[];
   particles: RuntimeParticle[];
   popups: RuntimePopup[];
   rings: RuntimeRing[];
   afterimages: RuntimeAfterimage[];
+  confetti: RuntimeConfetti[];
   sfxEvents: RetroSfxKind[];
 }
 
@@ -260,7 +311,8 @@ function initActState(
   actIndex: number,
   carryLives: number,
   carryScore: number,
-  carryCollected: number
+  carryCollected: number,
+  carryChests = 0
 ): StickerWorldState {
   const safeIndex = clamp(actIndex, 0, Math.max(0, game.acts.length - 1));
   const act = game.acts[safeIndex]!;
@@ -282,6 +334,9 @@ function initActState(
     crumbleRespawnAnim: 0,
     crumbleDustTimer: 0,
     bounceAnimTimer: 0,
+    broken: false,
+    bridgeOpen: p.kind === "bridge" ? !p.triggerId : true,
+    bridgeAnim: p.kind === "bridge" && p.triggerId ? 0 : 1,
   }));
 
   // Separate any floating ledge overlapping the goal portal (e.g. boss arena right shelf)
@@ -305,6 +360,31 @@ function initActState(
   const keys: RuntimeKey[] = (act.keys ?? []).map((k) => ({
     ...k,
     collected: false,
+  }));
+  const switches: RuntimeSwitch[] = (act.switches ?? []).map((sw) => ({
+    id: sw.id,
+    x: sw.x,
+    y: sw.y,
+    targetId: sw.targetId,
+    color: sw.color ?? "#FF5A36",
+    pressed: false,
+    pressAnim: 0,
+  }));
+  const chests: RuntimeChest[] = (act.chests ?? []).map((ch) => ({
+    id: ch.id,
+    x: ch.x,
+    y: ch.y,
+    reward: ch.reward ?? "coins",
+    opened: false,
+    openAnim: 0,
+  }));
+  const traps: RuntimeTrap[] = (act.traps ?? []).map((t) => ({
+    ...t,
+    state: "idle",
+    anim: 0,
+    ballX: t.x,
+    ballY: t.y + (t.length ?? 92),
+    fireCooldown: (t.period ?? 3.0) * 0.65,
   }));
 
   const enemies: RuntimeEnemy[] = act.enemies.map((e, idx) => ({
@@ -592,6 +672,8 @@ function initActState(
     walkCycle: 0,
   };
 
+  const totalItemsAvailable = game.acts.reduce((sum, a) => sum + a.items.length, 0);
+
   return {
     game,
     actIndex: safeIndex,
@@ -611,6 +693,8 @@ function initActState(
     maxLives: game.lives,
     score: carryScore,
     collectedTotal: carryCollected,
+    totalItemsAvailable,
+    chestsOpenedTotal: carryChests,
     respawnX: act.spawn.x,
     respawnY: adjustedSpawnY,
     cameraX: clamp(player.x - STICKER_VIEW_W * 0.35, 0, Math.max(0, act.worldWidth - STICKER_VIEW_W)),
@@ -622,18 +706,22 @@ function initActState(
     checkpoints,
     updrafts,
     keys,
+    switches,
+    chests,
+    traps,
     boss,
     projectiles: [],
     particles: [],
     popups: [],
     rings: [],
     afterimages: [],
+    confetti: [],
     sfxEvents: [],
   };
 }
 
 export function createStickerWorld(game: StickerGameDef): StickerWorldState {
-  return initActState(game, 0, game.lives, 0, 0);
+  return initActState(game, 0, game.lives, 0, 0, 0);
 }
 
 export function resetCurrentAct(world: StickerWorldState): StickerWorldState {
@@ -642,7 +730,8 @@ export function resetCurrentAct(world: StickerWorldState): StickerWorldState {
     world.actIndex,
     world.lives,
     world.score,
-    world.collectedTotal
+    world.collectedTotal,
+    world.chestsOpenedTotal
   );
 }
 
@@ -656,8 +745,86 @@ export function advanceNextAct(world: StickerWorldState): StickerWorldState {
     world.actIndex + 1,
     world.lives,
     world.score,
-    world.collectedTotal
+    world.collectedTotal,
+    world.chestsOpenedTotal
   );
+}
+
+export function computeVictoryStars(world: StickerWorldState): 1 | 2 | 3 {
+  const ratio =
+    world.totalItemsAvailable > 0 ? world.collectedTotal / world.totalItemsAvailable : 0;
+  if ((ratio >= 0.65 || world.chestsOpenedTotal >= 2) && world.lives >= 2) {
+    return 3;
+  }
+  if (ratio >= 0.35 || world.chestsOpenedTotal >= 1) {
+    return 2;
+  }
+  return 1;
+}
+
+function shatterCrate(world: StickerWorldState, plat: RuntimePlatform): void {
+  if (plat.broken) return;
+  plat.broken = true;
+  world.hitstop = 0.025;
+  world.score += 150;
+  world.sfxEvents.push("stomp");
+  const cx = plat.curX + plat.w / 2;
+  const cy = plat.curY + plat.h / 2;
+  const splinters = ["#D97706", "#B45309", "#FDE68A"];
+  for (let i = 0; i < 10; i += 1) {
+    const ang = (Math.PI * 2 * i) / 10 + Math.random() * 0.35;
+    const spd = 85 + Math.random() * 120;
+    world.particles.push({
+      x: cx + (Math.random() - 0.5) * 14,
+      y: cy + (Math.random() - 0.5) * 14,
+      vx: Math.cos(ang) * spd,
+      vy: Math.sin(ang) * spd - 65,
+      size: 3.5 + Math.random() * 3.5,
+      color: splinters[i % splinters.length]!,
+      life: 0.44,
+      maxLife: 0.44,
+    });
+  }
+  spawnRing(world, cx, cy, 32, "#F59E0B", 0.25);
+
+  const reward = plat.qReward ?? "coins";
+  if (reward === "shield") {
+    world.player.hasShield = true;
+    world.sfxEvents.push("powerup");
+    spawnPopup(world, cx, plat.curY - 12, "ЩИТ!", "#00A896");
+  } else if (reward === "heart") {
+    world.lives = Math.min(world.maxLives, world.lives + 1);
+    world.sfxEvents.push("powerup");
+    spawnPopup(world, cx, plat.curY - 12, "+1!", "#FF5A36");
+  } else if (reward === "boost") {
+    world.player.speedBoostTime = Math.max(world.player.speedBoostTime, 2.6);
+    world.sfxEvents.push("dash");
+    spawnPopup(world, cx, plat.curY - 12, "ТУРБО!", "#FF5A36");
+  } else {
+    world.collectedTotal += 2;
+    world.score += 150;
+    world.sfxEvents.push("coin");
+    spawnPopup(world, cx, plat.curY - 12, "+2", "#D97706");
+  }
+}
+
+function spawnVictoryConfetti(world: StickerWorldState): void {
+  const colors = ["#FF5A36", "#00A896", "#FACC15", "#22D3EE", "#A855F7", "#FFFFFF"];
+  for (let i = 0; i < 48; i += 1) {
+    const life = 1.8 + Math.random() * 1.4;
+    world.confetti.push({
+      x: world.cameraX + Math.random() * STICKER_VIEW_W,
+      y: world.cameraY + 20 + Math.random() * 160,
+      vx: (Math.random() - 0.5) * 180,
+      vy: -110 - Math.random() * 140,
+      size: 5 + Math.random() * 5,
+      color: colors[i % colors.length]!,
+      rot: Math.random() * Math.PI * 2,
+      vrot: (Math.random() - 0.5) * 10,
+      life,
+      maxLife: life,
+    });
+  }
 }
 
 function spawnParticles(
@@ -959,6 +1126,17 @@ export function stepStickerWorld(
       world.afterimages.splice(i, 1);
     }
   }
+  for (let i = world.confetti.length - 1; i >= 0; i -= 1) {
+    const cf = world.confetti[i]!;
+    cf.life -= dt;
+    cf.vy += 140 * dt;
+    cf.x += (cf.vx + Math.sin(world.time * 6 + cf.rot) * 28) * dt;
+    cf.y += cf.vy * dt;
+    cf.rot += cf.vrot * dt;
+    if (cf.life <= 0) {
+      world.confetti.splice(i, 1);
+    }
+  }
 
   if (world.shakeTime > 0) {
     world.shakeTime = Math.max(0, world.shakeTime - dt);
@@ -1079,6 +1257,9 @@ export function stepStickerWorld(
       }
     }
 
+    if (plat.kind === "bridge" && plat.bridgeOpen && plat.bridgeAnim < 1) {
+      plat.bridgeAnim = Math.min(1, plat.bridgeAnim + dt / 0.42);
+    }
     if (plat.crumbleRespawnAnim > 0) {
       plat.crumbleRespawnAnim = Math.max(0, plat.crumbleRespawnAnim - dt);
     }
@@ -1268,20 +1449,27 @@ export function stepStickerWorld(
   // 3. Move & resolve collisions X then Y
   player.x = clamp(player.x + player.vx * dt, 0, act.worldWidth - player.w);
 
-  // Soft side collision for thick solid blocks (pillars/walls h >= 44) and ?-blocks
+  // Soft side collision for thick solid blocks (pillars/walls h >= 44), ?-blocks, and breakable crates
   for (const plat of world.platforms) {
-    if (plat.crumbleState === "fallen") continue;
+    if (plat.crumbleState === "fallen" || plat.broken) continue;
+    if (plat.kind === "bridge" && !plat.bridgeOpen) continue;
     const isSideSolid =
-      (plat.kind === "solid" && plat.h >= 44) || plat.kind === "qblock";
+      (plat.kind === "solid" && plat.h >= 44) ||
+      plat.kind === "qblock" ||
+      plat.kind === "breakable";
     if (!isSideSolid) continue;
-    const topForgive = plat.kind === "qblock" ? 10 : 8;
-    const botForgive = plat.kind === "qblock" ? 3 : 4;
+    const topForgive = plat.kind === "qblock" || plat.kind === "breakable" ? 10 : 8;
+    const botForgive = plat.kind === "qblock" || plat.kind === "breakable" ? 3 : 4;
     if (
       player.x + player.w > plat.curX &&
       player.x < plat.curX + plat.w &&
       player.y + player.h > plat.curY + topForgive &&
       player.y < plat.curY + plat.h - botForgive
     ) {
+      if (plat.kind === "breakable" && player.dashTime > 0) {
+        shatterCrate(world, plat);
+        continue;
+      }
       const pCx = player.x + player.w / 2;
       const platCx = plat.curX + plat.w / 2;
       if (pCx < platCx) {
@@ -1301,8 +1489,9 @@ export function stepStickerWorld(
   player.standingPlatformId = null;
 
   for (const plat of world.platforms) {
-    if (plat.crumbleState === "fallen") continue;
-    const xInset = plat.kind === "qblock" ? 0 : 3;
+    if (plat.crumbleState === "fallen" || plat.broken) continue;
+    if (plat.kind === "bridge" && !plat.bridgeOpen) continue;
+    const xInset = plat.kind === "qblock" || plat.kind === "breakable" ? 0 : 3;
     const overlapX =
       player.x + player.w > plat.curX + xInset &&
       player.x < plat.curX + plat.w - xInset;
@@ -1377,13 +1566,36 @@ export function stepStickerWorld(
       continue;
     }
 
+    // Breakable crate hit from below
+    if (
+      plat.kind === "breakable" &&
+      player.vy < 0 &&
+      prevTop >= plat.curY + plat.h - headTolerance &&
+      player.y <= plat.curY + plat.h
+    ) {
+      player.y = plat.curY + plat.h + 1;
+      player.vy = 80;
+      shatterCrate(world, plat);
+      continue;
+    }
+
     // Landing on top of platform
-    const landingTolerance = plat.kind === "qblock" ? 22 : 14;
+    const landingTolerance = plat.kind === "qblock" || plat.kind === "breakable" ? 22 : 14;
     if (
       player.vy >= 0 &&
       prevBottom <= plat.curY + landingTolerance + Math.max(0, plat.dy) &&
       player.y + player.h >= plat.curY
     ) {
+      if (
+        plat.kind === "breakable" &&
+        (player.airJumpsUsed > 0 || player.spinTimer > 0) &&
+        player.vy > 120
+      ) {
+        shatterCrate(world, plat);
+        player.vy = -game.jumpPower * 0.62;
+        player.airJumpsUsed = 0;
+        continue;
+      }
       player.y = plat.curY - player.h;
 
       if (plat.kind === "bounce") {
@@ -1574,6 +1786,169 @@ export function stepStickerWorld(
       spawnParticles(world, k.x, k.y, "#FACC15", 14, 180);
       const allKeysReady = world.keys.every((item) => item.collected);
       spawnPopup(world, k.x, k.y - 14, allKeysReady ? "ОТКРЫТО!" : "КЛЮЧ!", "#00A896");
+    }
+  }
+
+  // 6b. Pressure Switches -> Extend Bridges
+  for (const sw of world.switches) {
+    if (sw.pressAnim > 0) {
+      sw.pressAnim = Math.max(0, sw.pressAnim - dt);
+    }
+    if (
+      !sw.pressed &&
+      rectsOverlap(player.x, player.y, player.w, player.h, sw.x - 18, sw.y - 26, 36, 30)
+    ) {
+      sw.pressed = true;
+      sw.pressAnim = 0.35;
+      world.sfxEvents.push("switch");
+      spawnRing(world, sw.x, sw.y - 6, 34, "#00A896", 0.3);
+      spawnParticles(world, sw.x, sw.y - 6, "#00A896", 10, 140);
+      spawnPopup(world, sw.x, sw.y - 32, "МОСТ!", "#00A896");
+      for (const plat of world.platforms) {
+        if (plat.kind === "bridge" && plat.triggerId === sw.targetId) {
+          plat.bridgeOpen = true;
+          plat.bridgeAnim = 0.05;
+          spawnRing(
+            world,
+            plat.curX + plat.w / 2,
+            plat.curY + plat.h / 2,
+            40,
+            "#00A896",
+            0.35
+          );
+          spawnParticles(
+            world,
+            plat.curX + plat.w / 2,
+            plat.curY + plat.h / 2,
+            "#5EEAD4",
+            10,
+            150
+          );
+        }
+      }
+    }
+  }
+
+  // 6c. Secret Treasure Chests
+  for (const ch of world.chests) {
+    if (ch.openAnim > 0) {
+      ch.openAnim = Math.max(0, ch.openAnim - dt);
+    }
+    if (
+      !ch.opened &&
+      rectsOverlap(player.x, player.y, player.w, player.h, ch.x - 20, ch.y - 34, 44, 38)
+    ) {
+      ch.opened = true;
+      ch.openAnim = 0.55;
+      world.chestsOpenedTotal += 1;
+      world.score += 400;
+      world.collectedTotal += 4;
+      world.sfxEvents.push("powerup");
+      spawnRing(world, ch.x, ch.y - 14, 44, "#FACC15", 0.36);
+      spawnParticles(world, ch.x, ch.y - 16, "#FACC15", 10, 190);
+      spawnParticles(world, ch.x, ch.y - 16, "#00A896", 6, 170);
+
+      if (ch.reward === "shield") {
+        player.hasShield = true;
+        spawnPopup(world, ch.x, ch.y - 40, "СУНДУК: ЩИТ!", "#00A896");
+      } else if (ch.reward === "heart") {
+        world.lives = Math.min(world.maxLives, world.lives + 1);
+        spawnPopup(world, ch.x, ch.y - 40, "СУНДУК: +1!", "#FF5A36");
+      } else if (ch.reward === "boost") {
+        player.speedBoostTime = Math.max(player.speedBoostTime, 3.2);
+        spawnPopup(world, ch.x, ch.y - 40, "СУНДУК: ТУРБО!", "#FF5A36");
+      } else {
+        world.collectedTotal += 3;
+        spawnPopup(world, ch.x, ch.y - 40, "СУНДУК +400!", "#D97706");
+      }
+    }
+  }
+
+  // 6d. Rhythm Traps (timed_spikes, pendulum, cannon)
+  for (const trap of world.traps) {
+    if (trap.kind === "timed_spikes") {
+      const period = Math.max(1.2, trap.period ?? 3.0);
+      const frac = ((world.time + (trap.phase ?? 0)) % period) / period;
+      const tw = trap.w ?? 52;
+      const th = trap.h ?? 18;
+      if (frac < 0.52) {
+        trap.state = "idle";
+        trap.anim = 0;
+      } else if (frac < 0.72) {
+        trap.state = "warn";
+        trap.anim = (frac - 0.52) / 0.2;
+      } else if (frac < 0.94) {
+        trap.state = "active";
+        trap.anim = 1;
+        if (
+          rectsOverlap(
+            player.x + 4,
+            player.y + 4,
+            player.w - 8,
+            player.h - 4,
+            trap.x + 2,
+            trap.y + 2,
+            tw - 4,
+            th - 2
+          )
+        ) {
+          damagePlayer(world);
+          if (world.status === "playing") {
+            player.vy = -game.jumpPower * 0.65;
+          }
+        }
+      } else {
+        trap.state = "idle";
+        trap.anim = Math.max(0, (1 - frac) / 0.06);
+      }
+    } else if (trap.kind === "pendulum") {
+      const period = Math.max(1.2, trap.period ?? 3.0);
+      const len = trap.length ?? 92;
+      const swing = trap.swingAngle ?? 0.75;
+      const ang = Math.sin((world.time * Math.PI * 2) / period + (trap.phase ?? 0)) * swing;
+      trap.ballX = trap.x + Math.sin(ang) * len;
+      trap.ballY = trap.y + Math.cos(ang) * len;
+      trap.state = "active";
+      if (
+        rectsOverlap(
+          player.x + 4,
+          player.y + 4,
+          player.w - 8,
+          player.h - 4,
+          trap.ballX - 10,
+          trap.ballY - 10,
+          20,
+          20
+        )
+      ) {
+        damagePlayer(world);
+      }
+    } else if (trap.kind === "cannon") {
+      trap.fireCooldown -= dt;
+      if (trap.fireCooldown <= 0.55 && trap.fireCooldown > 0) {
+        trap.state = "warn";
+        trap.anim = 1 - trap.fireCooldown / 0.55;
+      } else if (trap.fireCooldown <= 0) {
+        trap.fireCooldown = trap.period ?? 3.2;
+        trap.state = "active";
+        trap.anim = 0;
+        if (Math.abs(player.x - trap.x) <= 620) {
+          const dir = trap.dir ?? -1;
+          world.projectiles.push({
+            x: trap.x + dir * 18,
+            y: trap.y - 16,
+            vx: dir * 195,
+            vy: 0,
+            r: 8,
+            fromPlayer: false,
+            ttl: 2.6,
+          });
+          spawnParticles(world, trap.x + dir * 16, trap.y - 16, "#F97316", 6, 95);
+        }
+      } else {
+        trap.state = "idle";
+        trap.anim = 0;
+      }
     }
   }
 
@@ -1849,15 +2224,26 @@ export function stepStickerWorld(
     let remove = pr.ttl <= 0 || pr.x < 0 || pr.x > act.worldWidth;
 
     if (!remove && pr.fromPlayer) {
-      // Stop player shots against thick solid walls/pillars
-      const hitWall = world.platforms.some(
+      // Break crates or stop player shots against thick solid walls/pillars
+      const hitCrate = world.platforms.find(
         (p) =>
-          p.kind === "solid" &&
-          p.h >= 44 &&
+          !p.broken &&
+          p.kind === "breakable" &&
           rectsOverlap(pr.x - pr.r, pr.y - pr.r, pr.r * 2, pr.r * 2, p.curX, p.curY, p.w, p.h)
       );
-      if (hitWall) {
+      if (hitCrate) {
+        shatterCrate(world, hitCrate);
         remove = true;
+      } else {
+        const hitWall = world.platforms.some(
+          (p) =>
+            p.kind === "solid" &&
+            p.h >= 44 &&
+            rectsOverlap(pr.x - pr.r, pr.y - pr.r, pr.r * 2, pr.r * 2, p.curX, p.curY, p.w, p.h)
+        );
+        if (hitWall) {
+          remove = true;
+        }
       }
     }
 
@@ -1916,6 +2302,7 @@ export function stepStickerWorld(
     if (world.actIndex + 1 >= game.acts.length) {
       world.status = "victory";
       world.sfxEvents.push("win");
+      spawnVictoryConfetti(world);
     } else {
       world.status = "act_clear";
       world.actClearTimer = 1.55;

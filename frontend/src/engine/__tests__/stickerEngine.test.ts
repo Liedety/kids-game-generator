@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { SAMPLE_GAMES, type StickerGameDef } from "@kids-game/shared";
 import {
+  computeVictoryStars,
   continueFromCheckpoint,
   createStickerWorld,
   stepStickerWorld,
@@ -834,5 +835,134 @@ describe("Sticker Platformer Engine (svgCache + physics)", () => {
     });
     const br = wBoss.platforms.find((p) => p.id === "br")!;
     expect(br.curX + br.w).toBeLessThanOrEqual(800);
+  });
+
+  it("supports switches/bridges, breakable crates, secret chests, rhythm traps, victory stars, and confetti", () => {
+    const baseAct = SAMPLE_GAMES[0]!.stickerPlatformer!.acts[0]!;
+    const def = makeFixtureGame({
+      ability: "shoot",
+      lives: 3,
+      acts: [
+        {
+          ...baseAct,
+          archetype: "run",
+          enemies: [],
+          hazards: [],
+          platforms: [
+            { id: "g", x: 0, y: 420, w: 1200, h: 60, kind: "solid" },
+            { id: "br1", x: 260, y: 340, w: 130, h: 20, kind: "bridge", triggerId: "t1" },
+            { id: "cr1", x: 460, y: 384, w: 36, h: 36, kind: "breakable", qReward: "shield" },
+            { id: "cr2", x: 540, y: 318, w: 36, h: 36, kind: "breakable", qReward: "coins" },
+          ],
+          switches: [{ id: "sw1", x: 160, y: 420, targetId: "t1" }],
+          chests: [{ id: "ch1", x: 640, y: 420, reward: "boost" }],
+          traps: [
+            { id: "tr_sp", kind: "timed_spikes", x: 760, y: 402, w: 52, h: 18, period: 2.0, phase: 0 },
+            { id: "tr_pn", kind: "pendulum", x: 900, y: 260, length: 90, swingAngle: 0.7, period: 2.0, phase: 0 },
+            { id: "tr_cn", kind: "cannon", x: 1080, y: 420, dir: -1, period: 2.0, phase: 0 },
+          ],
+          items: [
+            { id: "i1", x: 120, y: 376 },
+            { id: "i2", x: 200, y: 376 },
+          ],
+          spawn: { x: 60, y: 376 },
+          goal: { x: 1140, y: 356 },
+        },
+        {
+          ...baseAct,
+          enemies: [],
+          hazards: [],
+          platforms: [{ id: "g2", x: 0, y: 420, w: 800, h: 60, kind: "solid" }],
+          items: [],
+          keys: [],
+          spawn: { x: 60, y: 376 },
+          goal: { x: 300, y: 356 },
+        },
+        {
+          ...baseAct,
+          enemies: [],
+          hazards: [],
+          platforms: [{ id: "g3", x: 0, y: 420, w: 800, h: 60, kind: "solid" }],
+          items: [],
+          keys: [],
+          spawn: { x: 60, y: 376 },
+          goal: { x: 300, y: 356 },
+        },
+      ],
+    });
+
+    const w = createStickerWorld(def);
+    const bridge = w.platforms.find((p) => p.id === "br1")!;
+    expect(bridge.bridgeOpen).toBe(false);
+
+    // 1. Switch opens bridge
+    w.player.x = 148;
+    w.player.y = 420 - w.player.h;
+    stepStickerWorld(w, IDLE, 0.016);
+    expect(w.switches[0]!.pressed).toBe(true);
+    expect(bridge.bridgeOpen).toBe(true);
+    expect(w.popups.some((p) => p.text === "МОСТ!")).toBe(true);
+
+    // 2. Breakable crate shatters from shoot projectile (cr1) and bottom bonk (cr2)
+    w.player.x = 400;
+    w.player.y = 384;
+    w.player.facing = 1;
+    w.player.abilityCooldown = 0;
+    stepStickerWorld(w, { ...IDLE, abilityPressed: true }, 0.016);
+    for (let i = 0; i < 12; i += 1) stepStickerWorld(w, IDLE, 0.016);
+    const cr1 = w.platforms.find((p) => p.id === "cr1")!;
+    expect(cr1.broken).toBe(true);
+    expect(w.player.hasShield).toBe(true);
+
+    w.player.x = 540;
+    w.player.y = 358;
+    w.player.vy = -320;
+    for (let i = 0; i < 3; i += 1) stepStickerWorld(w, IDLE, 0.016);
+    const cr2 = w.platforms.find((p) => p.id === "cr2")!;
+    expect(cr2.broken).toBe(true);
+
+    // 3. Secret chest opens and grants speed boost + chestsOpenedTotal
+    w.player.x = 630;
+    w.player.y = 420 - w.player.h;
+    stepStickerWorld(w, IDLE, 0.016);
+    expect(w.chests[0]!.opened).toBe(true);
+    expect(w.chestsOpenedTotal).toBe(1);
+    expect(w.player.speedBoostTime).toBeGreaterThan(1);
+
+    // 4. Timed spikes cycle idle -> warn (safe) -> active (damages player)
+    w.time = 1.1; // frac = 0.55 -> warn
+    w.player.hasShield = false;
+    w.player.invulnTime = 0;
+    const livesBeforeWarn = w.lives;
+    w.player.x = 768;
+    w.player.y = 420 - w.player.h;
+    stepStickerWorld(w, IDLE, 0.016);
+    expect(w.traps[0]!.state).toBe("warn");
+    expect(w.lives).toBe(livesBeforeWarn);
+
+    w.time = 1.6; // frac = 0.80 -> active
+    stepStickerWorld(w, IDLE, 0.016);
+    expect(w.traps[0]!.state).toBe("active");
+    expect(w.lives).toBe(livesBeforeWarn - 1);
+
+    // 5. Cannon fires slow enemy projectile when cooldown expires
+    const cannon = w.traps.find((t) => t.kind === "cannon")!;
+    w.hitstop = 0;
+    cannon.fireCooldown = 0.01;
+    w.player.x = 980;
+    stepStickerWorld(w, IDLE, 0.02);
+    expect(w.projectiles.some((pr) => !pr.fromPlayer)).toBe(true);
+
+    // 6. Victory stars & confetti
+    expect(computeVictoryStars(w)).toBe(3);
+    w.actIndex = 2;
+    w.act = def.acts[2]!;
+    w.player.x = 300;
+    w.player.y = 356;
+    w.boss = null;
+    w.keys = [];
+    stepStickerWorld(w, IDLE, 0.016);
+    expect(w.status).toBe("victory");
+    expect(w.confetti.length).toBeGreaterThan(20);
   });
 });

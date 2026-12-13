@@ -3,6 +3,7 @@ import type {
   StickerActDef,
   StickerAmbient,
   StickerBiome,
+  StickerChest,
   StickerEnemy,
   StickerEnemyBehavior,
   StickerGameDef,
@@ -12,6 +13,8 @@ import type {
   StickerPlatform,
   StickerPlatformerBlueprint,
   StickerSprites,
+  StickerSwitch,
+  StickerTrap,
   StickerTwist,
   StickerUpdraft,
 } from "@kids-game/shared";
@@ -139,6 +142,9 @@ function placeEnemiesCleanly(params: {
   behavior?: StickerEnemyBehavior;
   secondaryBehavior?: StickerEnemyBehavior;
   checkpoints?: Array<{ x: number; y: number }>;
+  switches?: StickerSwitch[];
+  chests?: StickerChest[];
+  traps?: StickerTrap[];
   rng: () => number;
 }): StickerEnemy[] {
   const {
@@ -155,6 +161,9 @@ function placeEnemiesCleanly(params: {
     behavior,
     secondaryBehavior,
     checkpoints,
+    switches,
+    chests,
+    traps,
     rng,
   } = params;
   if (enemyCount <= 0) {
@@ -184,6 +193,21 @@ function placeEnemiesCleanly(params: {
           Math.abs(cp.y - p.y) <= 24
       );
       if (hasCheckpoint) return false;
+      const hasInteractive =
+        (switches ?? []).some(
+          (sw) => sw.x >= p.x - 12 && sw.x <= p.x + p.w + 12 && Math.abs(sw.y - p.y) <= 24
+        ) ||
+        (chests ?? []).some(
+          (ch) => ch.x >= p.x - 12 && ch.x <= p.x + p.w + 12 && Math.abs(ch.y - p.y) <= 24
+        ) ||
+        (traps ?? []).some(
+          (tr) =>
+            tr.kind !== "pendulum" &&
+            tr.x >= p.x - 20 &&
+            tr.x <= p.x + p.w + 20 &&
+            Math.abs(tr.y - p.y) <= 28
+        );
+      if (hasInteractive) return false;
       const blockedAbove = platforms.some(
         (other) =>
           other.id !== p.id &&
@@ -279,7 +303,10 @@ function placeEnemiesCleanly(params: {
 function pickSafeCheckpointX(
   plat: StickerPlatform,
   hazards: StickerHazard[],
-  platforms: StickerPlatform[]
+  platforms: StickerPlatform[],
+  switches: StickerSwitch[] = [],
+  chests: StickerChest[] = [],
+  traps: StickerTrap[] = []
 ): number {
   const minX = plat.x + 20;
   const maxX = Math.max(minX, plat.x + plat.w - 38);
@@ -292,6 +319,23 @@ function pickSafeCheckpointX(
         cx > hz.x - 28 &&
         cx < hz.x + hz.w + 28 &&
         Math.abs(hz.y + hz.h - plat.y) <= 24
+    ) ||
+    traps.some(
+      (tr) =>
+        tr.kind !== "pendulum" &&
+        cx > tr.x - 36 &&
+        cx < tr.x + (tr.w ?? 48) + 36 &&
+        Math.abs(tr.y - plat.y) <= 28
+    );
+  const hasInteractiveAt = (cx: number): boolean =>
+    switches.some((sw) => Math.abs(sw.x - cx) < 42 && Math.abs(sw.y - plat.y) <= 24) ||
+    chests.some((ch) => Math.abs(ch.x - cx) < 44 && Math.abs(ch.y - plat.y) <= 24) ||
+    platforms.some(
+      (o) =>
+        o.kind === "breakable" &&
+        cx > o.x - 26 &&
+        cx < o.x + o.w + 26 &&
+        Math.abs(o.y + o.h - plat.y) <= 24
     );
   const hasLowQblockAbove = (cx: number): boolean =>
     platforms.some(
@@ -303,7 +347,8 @@ function pickSafeCheckpointX(
         plat.y - (qb.y + qb.h) <= 115
     );
   return (
-    candidates.find((cx) => !hasHazardAt(cx) && !hasLowQblockAbove(cx)) ??
+    candidates.find((cx) => !hasHazardAt(cx) && !hasInteractiveAt(cx) && !hasLowQblockAbove(cx)) ??
+    candidates.find((cx) => !hasHazardAt(cx) && !hasInteractiveAt(cx)) ??
     candidates.find((cx) => !hasHazardAt(cx)) ??
     candidates[0]!
   );
@@ -317,12 +362,15 @@ function collectCleanItems(
   goalX: number,
   targetCount: number,
   keys: StickerKey[] = [],
-  checkpoints: Array<{ x: number; y: number }> = []
+  checkpoints: Array<{ x: number; y: number }> = [],
+  switches: StickerSwitch[] = [],
+  chests: StickerChest[] = [],
+  traps: StickerTrap[] = []
 ): StickerItem[] {
   const items: StickerItem[] = [];
-  const cap = Math.min(12, targetCount + 2);
+  const cap = Math.min(28, Math.max(targetCount + 6, 16));
 
-  const canPlace = (ix: number, iy: number): boolean => {
+  const canPlace = (ix: number, iy: number, minItemDist = 64): boolean => {
     const overlapsPlat = platforms.some(
       (o) =>
         ix > o.x - 16 &&
@@ -344,7 +392,21 @@ function collectCleanItems(
       (hz) => ix > hz.x - 14 && ix < hz.x + hz.w + 14 && iy > hz.y - 36 && iy < hz.y + hz.h + 12
     );
     if (overlapsHazard) return false;
+    const overlapsTrap = traps.some((tr) => {
+      if (tr.kind === "pendulum") {
+        return Math.hypot(ix - tr.x, iy - (tr.y + (tr.length ?? 80) * 0.5)) < 44;
+      }
+      return (
+        ix > tr.x - 20 &&
+        ix < tr.x + (tr.w ?? 48) + 20 &&
+        iy > tr.y - 38 &&
+        iy < tr.y + (tr.h ?? 24) + 14
+      );
+    });
+    if (overlapsTrap) return false;
     if (keys.some((k) => Math.hypot(k.x - ix, k.y - iy) < 58)) return false;
+    if (switches.some((sw) => Math.hypot(sw.x - ix, sw.y - iy) < 48)) return false;
+    if (chests.some((ch) => Math.hypot(ch.x - ix, ch.y - iy) < 54)) return false;
     if (
       checkpoints.some(
         (cp) => Math.abs(ix - cp.x) < 48 && iy >= cp.y - 68 && iy <= cp.y + 12
@@ -352,12 +414,20 @@ function collectCleanItems(
     ) {
       return false;
     }
-    return items.every((it) => Math.hypot(it.x - ix, it.y - iy) >= 72);
+    return items.every((it) => Math.hypot(it.x - ix, it.y - iy) >= minItemDist);
   };
 
   for (const p of platforms) {
     if (items.length >= targetCount) break;
-    if (p.kind === "bounce" || p.kind === "boost" || p.kind === "qblock") continue;
+    if (
+      p.kind === "bounce" ||
+      p.kind === "boost" ||
+      p.kind === "qblock" ||
+      p.kind === "breakable" ||
+      p.kind === "bridge"
+    ) {
+      continue;
+    }
     if (p.x < spawnX + 120) continue;
     if (p.x > goalX - 80) continue;
 
@@ -372,15 +442,25 @@ function collectCleanItems(
     }
   }
 
-  // Add a graceful 2-coin jump arc above bounce pads if capacity remains
+  // Add graceful 3-coin parabolic jump arcs above bounce pads and bridges
   for (const p of platforms) {
     if (items.length >= cap) break;
-    if (p.kind !== "bounce") continue;
+    if (p.kind !== "bounce" && p.kind !== "bridge") continue;
     if (p.x < spawnX + 100 || p.x > goalX - 100) continue;
-    const ax = Math.floor(p.x + p.w * 0.5);
-    const ay = Math.max(60, p.y - 95);
-    if (canPlace(ax, ay)) {
-      items.push({ id: `a${actIndex}-i${items.length}`, x: ax, y: ay });
+    const cx = Math.floor(p.x + p.w * 0.5);
+    const peakY = p.kind === "bounce" ? Math.max(60, p.y - 118) : Math.max(60, p.y - 54);
+    const arcOffsets = [
+      { dx: -42, dy: 20 },
+      { dx: 0, dy: 0 },
+      { dx: 42, dy: 20 },
+    ];
+    for (const off of arcOffsets) {
+      if (items.length >= cap) break;
+      const ax = cx + off.dx;
+      const ay = peakY + off.dy;
+      if (canPlace(ax, ay, 38)) {
+        items.push({ id: `a${actIndex}-i${items.length}`, x: ax, y: ay });
+      }
     }
   }
 
@@ -405,27 +485,33 @@ type ChunkKind =
   | "ice_slalom"
   | "bubble_ascent"
   | "treasure_vault"
-  | "spike_bridge_rush";
+  | "spike_bridge_rush"
+  | "switch_bridge_gap"
+  | "crate_vault_run"
+  | "sky_fork_chest"
+  | "pendulum_gauntlet"
+  | "cannon_alley"
+  | "spike_rhythm_deck";
 
 function getBiomePreferredChunks(biome: StickerBiome): ChunkKind[] {
   switch (biome) {
     case "underwater":
-      return ["bubble_ascent", "wind_bridge", "qblock_plaza", "moving_ferry"];
+      return ["bubble_ascent", "wind_bridge", "cannon_alley", "switch_bridge_gap", "moving_ferry"];
     case "candy":
-      return ["bounce_canyon", "double_bounce_sky", "qblock_gauntlet", "meadow_steps"];
+      return ["bounce_canyon", "double_bounce_sky", "sky_fork_chest", "pendulum_gauntlet", "crate_vault_run"];
     case "space":
-      return ["moving_ferry", "elevator_lift", "pendulum_corridor", "wind_bridge"];
+      return ["moving_ferry", "elevator_lift", "cannon_alley", "sky_fork_chest", "pendulum_corridor"];
     case "snow":
-      return ["ice_slalom", "speed_ramp", "zig_stairs", "split_route"];
+      return ["ice_slalom", "speed_ramp", "spike_rhythm_deck", "switch_bridge_gap", "zig_stairs"];
     case "castle":
-      return ["pillar_hops", "crumble_dash", "treasure_vault", "qblock_gauntlet"];
+      return ["pillar_hops", "crumble_dash", "spike_rhythm_deck", "treasure_vault", "crate_vault_run"];
     case "desert":
-      return ["pillar_hops", "spike_bridge_rush", "speed_ramp", "bounce_canyon"];
+      return ["pillar_hops", "spike_bridge_rush", "spike_rhythm_deck", "switch_bridge_gap", "speed_ramp"];
     case "forest":
-      return ["meadow_steps", "split_route", "wind_bridge", "treasure_vault"];
+      return ["meadow_steps", "sky_fork_chest", "pendulum_gauntlet", "switch_bridge_gap", "treasure_vault"];
     case "sky":
     default:
-      return ["qblock_plaza", "double_bounce_sky", "wind_bridge", "zig_stairs"];
+      return ["qblock_plaza", "double_bounce_sky", "sky_fork_chest", "pendulum_gauntlet", "wind_bridge"];
   }
 }
 
@@ -438,8 +524,8 @@ function buildModularRunOrObbyAct(
   rng: () => number
 ): StickerActDef {
   const pal = resolveActPalette(actBp);
-  const worldHeight = 490;
-  const groundY = archetype === "obby" ? 405 : 420;
+  const worldHeight = 640;
+  const groundY = archetype === "obby" ? 545 : 560;
   const isObby = archetype === "obby";
 
   const platforms: StickerPlatform[] = [
@@ -448,7 +534,7 @@ function buildModularRunOrObbyAct(
       x: 0,
       y: groundY,
       w: isObby ? 260 : 340,
-      h: isObby ? 48 : 70,
+      h: isObby ? 48 : 80,
       kind: "solid",
     },
   ];
@@ -456,6 +542,9 @@ function buildModularRunOrObbyAct(
   const checkpoints: Array<{ id: string; x: number; y: number }> = [];
   const updrafts: StickerUpdraft[] = [];
   const keys: StickerKey[] = [];
+  const switches: StickerSwitch[] = [];
+  const chests: StickerChest[] = [];
+  const traps: StickerTrap[] = [];
   const protectedPlatformIds = new Set<string>([`a${index}-start`]);
 
   let curX = isObby ? 260 : 340;
@@ -480,17 +569,29 @@ function buildModularRunOrObbyAct(
     "bubble_ascent",
     "treasure_vault",
     "spike_bridge_rush",
+    "switch_bridge_gap",
+    "crate_vault_run",
+    "sky_fork_chest",
+    "pendulum_gauntlet",
+    "cannon_alley",
+    "spike_rhythm_deck",
   ];
 
-  const chunkCount = 4 + (index % 2);
+  const chunkCount = 6 + (index % 2);
   let prevChunk: ChunkKind | null = null;
   let keyPlaced = false;
   const biomePreferred = getBiomePreferredChunks(actBp.biome);
+  const allowSwitches = actBp.hasSwitches !== false;
+  const allowBreakables = actBp.hasBreakables !== false;
+  const allowChests = actBp.hasChests !== false;
+  const allowTraps = actBp.hasTraps !== false;
 
-  for (let c = 0; c < chunkCount && curX < 2380; c += 1) {
+  for (let c = 0; c < chunkCount && curX < 4150; c += 1) {
     let pool = allChunks.filter((k) => k !== prevChunk);
     if (!actBp.hasBounce) {
-      pool = pool.filter((k) => k !== "bounce_canyon" && k !== "double_bounce_sky");
+      pool = pool.filter(
+        (k) => k !== "bounce_canyon" && k !== "double_bounce_sky" && k !== "sky_fork_chest"
+      );
     }
     if (!actBp.hasMoving) {
       pool = pool.filter(
@@ -500,24 +601,60 @@ function buildModularRunOrObbyAct(
     if (!actBp.hasCrumbling) {
       pool = pool.filter((k) => k !== "crumble_dash");
     }
+    if (!allowSwitches) {
+      pool = pool.filter((k) => k !== "switch_bridge_gap");
+    }
+    if (!allowBreakables) {
+      pool = pool.filter((k) => k !== "crate_vault_run");
+    }
+    if (!allowChests) {
+      pool = pool.filter((k) => k !== "sky_fork_chest");
+    }
+    if (!allowTraps) {
+      pool = pool.filter(
+        (k) => k !== "pendulum_gauntlet" && k !== "cannon_alley" && k !== "spike_rhythm_deck"
+      );
+    }
     if (pool.length === 0) {
       pool = ["qblock_plaza", "speed_ramp", "wind_bridge", "meadow_steps"];
     }
 
-    // Pacing curve: welcoming hook -> biome signature -> climax
+    // 4-Zone Pacing Director: Opener -> Interactive Fork -> Biome/Traps -> Climax
     let kind: ChunkKind;
-    if (c === 0 && index === 0 && rng() < 0.55) {
-      kind = pool.includes("qblock_plaza") ? "qblock_plaza" : pool[0]!;
+    if (c === 0) {
+      const openers = pool.filter((k) =>
+        ["qblock_plaza", "crate_vault_run", "meadow_steps"].includes(k)
+      );
+      kind =
+        openers.length > 0
+          ? openers[Math.floor(rng() * openers.length)]!
+          : pool[0]!;
+    } else if (c === 1) {
+      const forks = pool.filter((k) =>
+        ["switch_bridge_gap", "sky_fork_chest", "crate_vault_run", "treasure_vault"].includes(k)
+      );
+      kind =
+        forks.length > 0
+          ? forks[Math.floor(rng() * forks.length)]!
+          : pool[Math.floor(rng() * pool.length)]!;
     } else if (c === chunkCount - 1) {
       const climax = pool.filter((k) =>
-        ["speed_ramp", "bounce_canyon", "double_bounce_sky", "wind_bridge", "treasure_vault", "spike_bridge_rush"].includes(k)
+        [
+          "speed_ramp",
+          "bounce_canyon",
+          "double_bounce_sky",
+          "wind_bridge",
+          "sky_fork_chest",
+          "switch_bridge_gap",
+        ].includes(k)
       );
-      kind = climax.length > 0
-        ? climax[Math.floor(rng() * climax.length)]!
-        : pool[Math.floor(rng() * pool.length)]!;
+      kind =
+        climax.length > 0
+          ? climax[Math.floor(rng() * climax.length)]!
+          : pool[Math.floor(rng() * pool.length)]!;
     } else {
       const preferredInPool = pool.filter((k) => biomePreferred.includes(k));
-      if (preferredInPool.length > 0 && rng() < 0.55) {
+      if (preferredInPool.length > 0 && rng() < 0.65) {
         kind = preferredInPool[Math.floor(rng() * preferredInPool.length)]!;
       } else {
         kind = pool[Math.floor(rng() * pool.length)]!;
@@ -526,7 +663,7 @@ function buildModularRunOrObbyAct(
     prevChunk = kind;
 
     const uid = `a${index}-c${c}`;
-    const safeEntryY = clamp(lastY - Math.floor(rng() * 32), 255, groundY);
+    const safeEntryY = clamp(lastY - Math.floor(rng() * 34), 340, groundY);
     let mainExitPlat: StickerPlatform;
 
     if (kind === "qblock_plaza") {
@@ -784,6 +921,129 @@ function buildModularRunOrObbyAct(
       }
       curX += 400;
       lastY = yBot;
+    } else if (kind === "switch_bridge_gap") {
+      const y1 = safeEntryY;
+      const yOut = clamp(y1 - 15, 340, groundY);
+      const trig = `${uid}-br`;
+      platforms.push({ id: `${uid}-in`, x: curX + 60, y: y1, w: 165, h: 26, kind: "solid" });
+      switches.push({ id: `${uid}-sw`, x: curX + 165, y: y1, targetId: trig });
+      platforms.push({ id: `${uid}-bridge`, x: curX + 245, y: y1 - 8, w: 155, h: 20, kind: "bridge", triggerId: trig });
+      mainExitPlat = { id: `${uid}-out`, x: curX + 425, y: yOut, w: 185, h: 26, kind: "solid" };
+      platforms.push(mainExitPlat);
+      if (allowChests && chests.length < 4) {
+        platforms.push({ id: `${uid}-top`, x: curX + 255, y: y1 - 125, w: 135, h: 22, kind: "solid" });
+        chests.push({
+          id: `${uid}-ch`,
+          x: curX + 322,
+          y: y1 - 125,
+          reward: rng() < 0.5 ? "shield" : "boost",
+        });
+      }
+      curX += 610;
+      lastY = yOut;
+    } else if (kind === "crate_vault_run") {
+      const yBase = isObby ? safeEntryY : groundY;
+      mainExitPlat = { id: `${uid}-g`, x: curX + 60, y: yBase, w: 380, h: isObby ? 26 : 80, kind: "solid" };
+      platforms.push(mainExitPlat);
+      platforms.push({ id: `${uid}-cr1`, x: curX + 145, y: yBase - 36, w: 36, h: 36, kind: "breakable", qReward: "coins" });
+      platforms.push({ id: `${uid}-cr2`, x: curX + 185, y: yBase - 36, w: 36, h: 36, kind: "breakable", qReward: "boost" });
+      platforms.push({ id: `${uid}-cr3`, x: curX + 165, y: yBase - 74, w: 36, h: 36, kind: "breakable", qReward: "shield" });
+      platforms.push({ id: `${uid}-top`, x: curX + 255, y: yBase - 115, w: 145, h: 22, kind: "solid" });
+      if (allowChests && chests.length < 4) {
+        chests.push({
+          id: `${uid}-ch`,
+          x: curX + 328,
+          y: yBase - 115,
+          reward: rng() < 0.5 ? "heart" : "coins",
+        });
+      }
+      curX += 440;
+      lastY = yBase;
+    } else if (kind === "sky_fork_chest") {
+      const yBot = isObby ? safeEntryY : groundY;
+      const yMid = clamp(yBot - 115, 220, yBot - 90);
+      const ySky = clamp(yBot - 210, 145, yMid - 80);
+      mainExitPlat = { id: `${uid}-bot`, x: curX + 60, y: yBot, w: 420, h: isObby ? 26 : 80, kind: "solid" };
+      platforms.push(mainExitPlat);
+      platforms.push({ id: `${uid}-bnc`, x: curX + 100, y: yBot - 16, w: 62, h: 16, kind: "bounce" });
+      platforms.push({ id: `${uid}-mid`, x: curX + 185, y: yMid, w: 120, h: 22, kind: "solid" });
+      platforms.push({ id: `${uid}-sky`, x: curX + 325, y: ySky, w: 155, h: 22, kind: "solid" });
+      if (allowChests && chests.length < 4) {
+        chests.push({
+          id: `${uid}-ch`,
+          x: curX + 402,
+          y: ySky,
+          reward: rng() < 0.5 ? "shield" : "heart",
+        });
+      }
+      curX += 480;
+      lastY = yBot;
+    } else if (kind === "pendulum_gauntlet") {
+      const y1 = safeEntryY;
+      const y2 = clamp(y1 - 24, 340, groundY);
+      platforms.push({ id: `${uid}-d1`, x: curX + 60, y: y1, w: 220, h: 26, kind: "solid" });
+      mainExitPlat = { id: `${uid}-d2`, x: curX + 335, y: y2, w: 220, h: 26, kind: "solid" };
+      platforms.push(mainExitPlat);
+      traps.push({
+        id: `${uid}-p1`,
+        kind: "pendulum",
+        x: curX + 170,
+        y: Math.max(95, y1 - 125),
+        length: 84,
+        swingAngle: difficulty === "easy" ? 0.58 : difficulty === "hard" ? 0.84 : 0.72,
+        period: difficulty === "easy" ? 3.5 : difficulty === "hard" ? 2.5 : 3.0,
+        phase: 0,
+      });
+      if (difficulty !== "easy") {
+        traps.push({
+          id: `${uid}-p2`,
+          kind: "pendulum",
+          x: curX + 445,
+          y: Math.max(95, y2 - 125),
+          length: 84,
+          swingAngle: difficulty === "hard" ? 0.84 : 0.72,
+          period: difficulty === "hard" ? 2.5 : 3.0,
+          phase: 1.5,
+        });
+      }
+      curX += 555;
+      lastY = y2;
+    } else if (kind === "cannon_alley") {
+      const y1 = safeEntryY;
+      const y2 = clamp(y1 - 45, 320, groundY - 30);
+      platforms.push({ id: `${uid}-in`, x: curX + 60, y: y1, w: 185, h: 26, kind: "solid" });
+      platforms.push({ id: `${uid}-hi`, x: curX + 295, y: y2, w: 160, h: 24, kind: "solid" });
+      mainExitPlat = { id: `${uid}-out`, x: curX + 510, y: y1, w: 185, h: 26, kind: "solid" };
+      platforms.push(mainExitPlat);
+      if (allowBreakables) {
+        platforms.push({ id: `${uid}-cr1`, x: curX + 320, y: y2 - 36, w: 36, h: 36, kind: "breakable", qReward: "coins" });
+      }
+      traps.push({
+        id: `${uid}-cn`,
+        kind: "cannon",
+        x: curX + 625,
+        y: y1,
+        dir: -1,
+        period: difficulty === "easy" ? 3.6 : difficulty === "hard" ? 2.6 : 3.1,
+        phase: 0,
+      });
+      curX += 695;
+      lastY = y1;
+    } else if (kind === "spike_rhythm_deck") {
+      const yBase = isObby ? safeEntryY : groundY;
+      mainExitPlat = { id: `${uid}-g`, x: curX + 60, y: yBase, w: 410, h: isObby ? 26 : 80, kind: "solid" };
+      platforms.push(mainExitPlat);
+      platforms.push({ id: `${uid}-top`, x: curX + 195, y: yBase - 98, w: 135, h: 22, kind: "solid" });
+      if (allowBreakables) {
+        platforms.push({ id: `${uid}-cr1`, x: curX + 245, y: yBase - 134, w: 36, h: 36, kind: "breakable", qReward: "boost" });
+      }
+      const period = difficulty === "easy" ? 3.6 : difficulty === "hard" ? 2.6 : 3.1;
+      traps.push(
+        { id: `${uid}-ts1`, kind: "timed_spikes", x: curX + 150, y: yBase - 18, w: 52, h: 18, period, phase: 0 },
+        { id: `${uid}-ts2`, kind: "timed_spikes", x: curX + 315, y: yBase - 18, w: 52, h: 18, period, phase: 1.4 }
+      );
+      curX += 470;
+      lastY = yBase;
     } else {
       // spike_bridge_rush
       const yBase = isObby ? safeEntryY : groundY;
@@ -799,11 +1059,11 @@ function buildModularRunOrObbyAct(
       lastY = yBase;
     }
 
-    if (c === Math.floor(chunkCount / 2)) {
+    if (c === 1 || c === Math.max(3, chunkCount - 2)) {
       protectedPlatformIds.add(mainExitPlat.id);
       checkpoints.push({
-        id: `a${index}-cp`,
-        x: pickSafeCheckpointX(mainExitPlat, hazards, platforms),
+        id: `a${index}-cp${checkpoints.length + 1}`,
+        x: pickSafeCheckpointX(mainExitPlat, hazards, platforms, switches, chests, traps),
         y: mainExitPlat.y,
       });
     }
@@ -811,14 +1071,14 @@ function buildModularRunOrObbyAct(
 
   // Final finish plateau (always at comfortable reachable height)
   const finishX = curX + 70;
-  const finishY = clamp(lastY + 15, 280, groundY);
+  const finishY = clamp(lastY + 15, 360, groundY);
   const finishW = 300;
   const goalPlat: StickerPlatform = {
     id: `a${index}-goalplat`,
     x: finishX,
     y: finishY,
     w: finishW,
-    h: finishY >= groundY - 12 ? 70 : 32,
+    h: finishY >= groundY - 12 ? 80 : 32,
     kind: "solid",
   };
   protectedPlatformIds.add(goalPlat.id);
@@ -872,6 +1132,9 @@ function buildModularRunOrObbyAct(
     behavior: actBp.enemyBehavior,
     secondaryBehavior: actBp.secondaryEnemyBehavior,
     checkpoints,
+    switches,
+    chests,
+    traps,
     rng,
   });
 
@@ -881,9 +1144,12 @@ function buildModularRunOrObbyAct(
     hazards,
     80,
     goalX,
-    Math.max(4, Math.min(actBp.itemCount, 8)),
+    Math.max(12, Math.min(actBp.itemCount + 6, 22)),
     keys,
-    checkpoints
+    checkpoints,
+    switches,
+    chests,
+    traps
   );
 
   const twist = actBp.twist ?? "classic";
@@ -911,6 +1177,9 @@ function buildModularRunOrObbyAct(
     checkpoints,
     ...(updrafts.length > 0 ? { updrafts } : {}),
     ...(keys.length > 0 ? { keys } : {}),
+    ...(switches.length > 0 ? { switches } : {}),
+    ...(chests.length > 0 ? { chests } : {}),
+    ...(traps.length > 0 ? { traps } : {}),
   };
 }
 
@@ -934,8 +1203,8 @@ function buildTowerAct(
     76
   );
   const stepDy = maxSafeRise;
-  const stepCount = 9;
-  const worldHeight = Math.max(920, stepCount * stepDy + 436);
+  const stepCount = 12;
+  const worldHeight = Math.max(1180, stepCount * stepDy + 436);
   const baseY = worldHeight - 80;
   const startLeft = rng() >= 0.4;
   const variant = Math.abs(seed + index + actBp.biome.charCodeAt(0)) % 5;
@@ -944,13 +1213,16 @@ function buildTowerAct(
     { id: `a${index}-base`, x: 0, y: baseY, w: worldWidth, h: 80, kind: "solid" },
   ];
   const stepPlatforms: StickerPlatform[] = [];
+  const switches: StickerSwitch[] = [];
+  const chests: StickerChest[] = [];
+  const traps: StickerTrap[] = [];
 
   const variantXTables: number[][] = [
-    [175, 385, 575, 405, 205, 375, 565, 395, 220], // 0: zigzag_classic
-    [130, 320, 150, 340, 530, 710, 520, 340, 480], // 1: twin_shafts
-    [150, 330, 520, 340, 160, 350, 540, 360, 230], // 2: wind_chimney
-    [220, 430, 620, 440, 240, 430, 610, 420, 250], // 3: spiral_springs
-    [140, 360, 580, 410, 210, 420, 620, 440, 270], // 4: split_citadel
+    [175, 385, 575, 405, 205, 375, 565, 395, 220, 410, 580, 390], // 0: zigzag_classic
+    [130, 320, 150, 340, 530, 710, 520, 340, 480, 290, 490, 350], // 1: twin_shafts
+    [150, 330, 520, 340, 160, 350, 540, 360, 230, 420, 600, 410], // 2: wind_chimney
+    [220, 430, 620, 440, 240, 430, 610, 420, 250, 440, 610, 410], // 3: spiral_springs
+    [140, 360, 580, 410, 210, 420, 620, 440, 270, 460, 280, 440], // 4: split_citadel
   ];
   const rawX = variantXTables[variant]!;
 
@@ -1001,8 +1273,55 @@ function buildTowerAct(
   platforms.push({ id: `a${index}-top`, x: topX, y: topY, w: 320, h: 26, kind: "solid" });
 
   // Dedicated stepPlatforms[] guarantees key & checkpoint sit on real solid steps (never moving/off-by-one!)
-  const keyPlat = stepPlatforms[5] ?? stepPlatforms[stepPlatforms.length - 2]!;
-  const midPlat = stepPlatforms[3] ?? stepPlatforms[1]!;
+  const keyPlat = stepPlatforms[7] ?? stepPlatforms[stepPlatforms.length - 2]!;
+  const midPlat1 = stepPlatforms[3] ?? stepPlatforms[1]!;
+  const midPlat2 = stepPlatforms[8] ?? stepPlatforms[stepPlatforms.length - 3]!;
+  const cratePlat = stepPlatforms[2]!;
+  const switchPlat = stepPlatforms[5]!;
+
+  if (actBp.hasBreakables !== false) {
+    platforms.push(
+      { id: `a${index}-tcr1`, x: cratePlat.x + 24, y: cratePlat.y - 36, w: 36, h: 36, kind: "breakable", qReward: "coins" },
+      { id: `a${index}-tcr2`, x: cratePlat.x + 64, y: cratePlat.y - 36, w: 36, h: 36, kind: "breakable", qReward: "boost" }
+    );
+  }
+
+  if (actBp.hasSwitches !== false) {
+    const trig = `a${index}-tbr1`;
+    const onRight = switchPlat.x + switchPlat.w < 730;
+    const brX = onRight ? switchPlat.x + switchPlat.w + 26 : Math.max(24, switchPlat.x - 146);
+    switches.push({ id: `a${index}-tsw1`, x: switchPlat.x + Math.round(switchPlat.w * 0.5), y: switchPlat.y, targetId: trig });
+    platforms.push({ id: trig, x: brX, y: switchPlat.y - 8, w: 120, h: 20, kind: "bridge", triggerId: trig });
+    if (actBp.hasChests !== false) {
+      chests.push({ id: `a${index}-tch1`, x: brX + 60, y: switchPlat.y - 8, reward: rng() < 0.5 ? "shield" : "heart" });
+    }
+  }
+
+  if (actBp.hasTraps !== false && difficulty !== "easy") {
+    const trapPlat = stepPlatforms[9] ?? stepPlatforms[stepPlatforms.length - 2]!;
+    if (actBp.biome === "space" || actBp.biome === "underwater") {
+      traps.push({
+        id: `a${index}-ttr1`,
+        kind: "cannon",
+        x: trapPlat.x + trapPlat.w - 30,
+        y: trapPlat.y,
+        dir: -1,
+        period: difficulty === "hard" ? 2.7 : 3.3,
+        phase: 0,
+      });
+    } else {
+      traps.push({
+        id: `a${index}-ttr1`,
+        kind: "pendulum",
+        x: trapPlat.x + Math.round(trapPlat.w * 0.5),
+        y: Math.max(60, trapPlat.y - 110),
+        length: 76,
+        swingAngle: 0.68,
+        period: difficulty === "hard" ? 2.6 : 3.2,
+        phase: 0.5,
+      });
+    }
+  }
 
   const keys: StickerKey[] = [
     { id: `a${index}-tk1`, x: keyPlat.x + Math.round(keyPlat.w / 2), y: keyPlat.y - 42 },
@@ -1038,8 +1357,13 @@ function buildTowerAct(
   const checkpoints = [
     {
       id: `a${index}-tcp1`,
-      x: Math.floor(midPlat.x + midPlat.w * 0.5) - 4,
-      y: midPlat.y,
+      x: Math.floor(midPlat1.x + midPlat1.w * 0.5) - 4,
+      y: midPlat1.y,
+    },
+    {
+      id: `a${index}-tcp2`,
+      x: Math.floor(midPlat2.x + midPlat2.w * 0.5) - 4,
+      y: midPlat2.y,
     },
   ];
   const enemies = placeEnemiesCleanly({
@@ -1056,6 +1380,9 @@ function buildTowerAct(
     behavior: actBp.enemyBehavior,
     secondaryBehavior: actBp.secondaryEnemyBehavior,
     checkpoints,
+    switches,
+    chests,
+    traps,
     rng,
   });
 
@@ -1065,9 +1392,12 @@ function buildTowerAct(
     [],
     0,
     worldWidth,
-    Math.max(4, Math.min(actBp.itemCount, 7)),
+    Math.max(10, Math.min(actBp.itemCount + 4, 18)),
     keys,
-    checkpoints
+    checkpoints,
+    switches,
+    chests,
+    traps
   );
 
   const twist = actBp.twist ?? "classic";
@@ -1095,6 +1425,9 @@ function buildTowerAct(
     checkpoints,
     updrafts,
     keys,
+    ...(switches.length > 0 ? { switches } : {}),
+    ...(chests.length > 0 ? { chests } : {}),
+    ...(traps.length > 0 ? { traps } : {}),
   };
 }
 
@@ -1117,7 +1450,7 @@ function buildBossAct(
   seed: number
 ): StickerActDef {
   const pal = resolveActPalette(actBp);
-  const worldWidth = 920;
+  const worldWidth = 1120;
   const worldHeight = 480;
   const groundY = 420;
   const hp = difficulty === "easy" ? 3 : difficulty === "hard" ? 5 : 4;
@@ -1127,61 +1460,91 @@ function buildBossAct(
   const platforms: StickerPlatform[] = [];
   const hazards: StickerHazard[] = [];
   const updrafts: StickerUpdraft[] = [];
+  const switches: StickerSwitch[] = [];
+  const chests: StickerChest[] = [];
+  const traps: StickerTrap[] = [];
 
   if (arenaVariant === 1) {
     // 3 solid islands with narrow canyon gaps + bounce bridges (wide room to dodge)
     platforms.push(
-      { id: `a${index}-i1`, x: 0, y: groundY, w: 270, h: 60, kind: "solid" },
-      { id: `a${index}-i2`, x: 325, y: groundY, w: 270, h: 60, kind: "solid" },
-      { id: `a${index}-i3`, x: 650, y: groundY, w: 270, h: 60, kind: "solid" },
-      { id: `a${index}-ml`, x: 185, y: 334, w: 155, h: 22, kind: "solid" },
-      { id: `a${index}-mr`, x: 580, y: 334, w: 155, h: 22, kind: "solid" },
-      { id: `a${index}-b1`, x: 205, y: groundY - 16, w: 58, h: 16, kind: "bounce" },
-      { id: `a${index}-b2`, x: 656, y: groundY - 16, w: 58, h: 16, kind: "bounce" }
+      { id: `a${index}-i1`, x: 0, y: groundY, w: 320, h: 60, kind: "solid" },
+      { id: `a${index}-i2`, x: 375, y: groundY, w: 340, h: 60, kind: "solid" },
+      { id: `a${index}-i3`, x: 770, y: groundY, w: 350, h: 60, kind: "solid" },
+      { id: `a${index}-ml`, x: 205, y: 334, w: 155, h: 22, kind: "solid" },
+      { id: `a${index}-mr`, x: 640, y: 334, w: 155, h: 22, kind: "solid" },
+      { id: `a${index}-b1`, x: 245, y: groundY - 16, w: 58, h: 16, kind: "bounce" },
+      { id: `a${index}-b2`, x: 790, y: groundY - 16, w: 58, h: 16, kind: "bounce" }
     );
     hazards.push(
-      { x: 274, y: 454, w: 48, h: 26 },
-      { x: 599, y: 454, w: 48, h: 26 }
+      { x: 324, y: 454, w: 48, h: 26 },
+      { x: 719, y: 454, w: 48, h: 26 }
     );
   } else if (arenaVariant === 2) {
     // Updraft twin-ledges for smooth aerial boss stomps
     platforms.push(
       { id: `a${index}-arena`, x: 0, y: groundY, w: worldWidth, h: 60, kind: "solid" },
-      { id: `a${index}-ul`, x: 135, y: 328, w: 170, h: 22, kind: "solid" },
-      { id: `a${index}-ur`, x: 615, y: 328, w: 170, h: 22, kind: "solid" },
-      { id: `a${index}-uc`, x: 385, y: 268, w: 150, h: 22, kind: "solid" }
+      { id: `a${index}-ul`, x: 145, y: 328, w: 170, h: 22, kind: "solid" },
+      { id: `a${index}-ur`, x: 685, y: 328, w: 170, h: 22, kind: "solid" },
+      { id: `a${index}-uc`, x: 430, y: 268, w: 160, h: 22, kind: "solid" }
     );
     updrafts.push(
-      { id: `a${index}-u1`, x: 54, y: 190, w: 72, h: 220, power: 1480 },
-      { id: `a${index}-u2`, x: 794, y: 190, w: 72, h: 220, power: 1480 }
+      { id: `a${index}-u1`, x: 58, y: 190, w: 72, h: 220, power: 1480 },
+      { id: `a${index}-u2`, x: 874, y: 190, w: 72, h: 220, power: 1480 }
     );
   } else if (arenaVariant === 3) {
     // Moving decks arena for vertical & horizontal dodges
     platforms.push(
       { id: `a${index}-arena`, x: 0, y: groundY, w: worldWidth, h: 60, kind: "solid" },
-      { id: `a${index}-md1`, x: 185, y: 334, w: 150, h: 22, kind: "moving", moveAxis: "x", moveRange: 48, moveSpeed: 58 },
-      { id: `a${index}-md2`, x: 585, y: 318, w: 150, h: 22, kind: "moving", moveAxis: "y", moveRange: 38, moveSpeed: 52 },
-      { id: `a${index}-mb`, x: 430, y: groundY - 16, w: 62, h: 16, kind: "bounce" }
+      { id: `a${index}-md1`, x: 200, y: 334, w: 150, h: 22, kind: "moving", moveAxis: "x", moveRange: 48, moveSpeed: 58 },
+      { id: `a${index}-md2`, x: 660, y: 318, w: 150, h: 22, kind: "moving", moveAxis: "y", moveRange: 38, moveSpeed: 52 },
+      { id: `a${index}-mb`, x: 480, y: groundY - 16, w: 62, h: 16, kind: "bounce" }
     );
   } else if (arenaVariant === 4) {
     // Sky terraces with clean side ?-blocks (never blocking mid-arena stomps)
     platforms.push(
       { id: `a${index}-arena`, x: 0, y: groundY, w: worldWidth, h: 60, kind: "solid" },
-      { id: `a${index}-tl`, x: 115, y: 346, w: 165, h: 22, kind: "solid" },
-      { id: `a${index}-tc`, x: 375, y: 286, w: 170, h: 22, kind: "solid" },
-      { id: `a${index}-tr`, x: 600, y: 346, w: 155, h: 22, kind: "solid" },
+      { id: `a${index}-tl`, x: 130, y: 346, w: 165, h: 22, kind: "solid" },
+      { id: `a${index}-tc`, x: 425, y: 286, w: 170, h: 22, kind: "solid" },
+      { id: `a${index}-tr`, x: 700, y: 346, w: 165, h: 22, kind: "solid" },
       { id: `a${index}-qb1`, x: 30, y: 318, w: 46, h: 36, kind: "qblock", qReward: "heart" }
     );
   } else {
     // Variant 0: Classic wide stair arena + 2 side bounces
     platforms.push(
       { id: `a${index}-arena`, x: 0, y: groundY, w: worldWidth, h: 60, kind: "solid" },
-      { id: `a${index}-bl`, x: 95, y: 346, w: 160, h: 22, kind: "solid" },
-      { id: `a${index}-bm`, x: 370, y: 282, w: 180, h: 22, kind: "solid" },
-      { id: `a${index}-br`, x: 605, y: 346, w: 155, h: 22, kind: "solid" },
-      { id: `a${index}-bb1`, x: 280, y: groundY - 16, w: 58, h: 16, kind: "bounce" },
-      { id: `a${index}-bb2`, x: 582, y: groundY - 16, w: 58, h: 16, kind: "bounce" }
+      { id: `a${index}-bl`, x: 120, y: 346, w: 160, h: 22, kind: "solid" },
+      { id: `a${index}-bm`, x: 420, y: 282, w: 180, h: 22, kind: "solid" },
+      { id: `a${index}-br`, x: 705, y: 346, w: 160, h: 22, kind: "solid" },
+      { id: `a${index}-bb1`, x: 310, y: groundY - 16, w: 58, h: 16, kind: "bounce" },
+      { id: `a${index}-bb2`, x: 642, y: groundY - 16, w: 58, h: 16, kind: "bounce" }
     );
+  }
+
+  if (actBp.hasBreakables !== false) {
+    platforms.push(
+      { id: `a${index}-bcr1`, x: 375, y: groundY - 36, w: 36, h: 36, kind: "breakable", qReward: "boost" },
+      { id: `a${index}-bcr2`, x: 416, y: groundY - 36, w: 36, h: 36, kind: "breakable", qReward: "coins" }
+    );
+  }
+  if (actBp.hasSwitches !== false) {
+    const trig = `a${index}-bbr1`;
+    switches.push({ id: `a${index}-bsw1`, x: 175, y: groundY, targetId: trig });
+    platforms.push({ id: trig, x: 460, y: 210, w: 125, h: 20, kind: "bridge", triggerId: trig });
+    if (actBp.hasChests !== false) {
+      chests.push({ id: `a${index}-bch1`, x: 522, y: 210, reward: "shield" });
+    }
+  }
+  if (actBp.hasTraps !== false && difficulty !== "easy") {
+    traps.push({
+      id: `a${index}-btr1`,
+      kind: "timed_spikes",
+      x: 540,
+      y: groundY - 18,
+      w: 52,
+      h: 18,
+      period: difficulty === "hard" ? 2.8 : 3.4,
+      phase: 0,
+    });
   }
 
   return {
@@ -1197,16 +1560,19 @@ function buildBossAct(
     worldWidth,
     worldHeight,
     spawn: { x: 70, y: groundY - 60 },
-    goal: { x: 820, y: groundY - 64 },
+    goal: { x: 1010, y: groundY - 64 },
     platforms,
     hazards,
     enemies: [],
-    items: collectCleanItems(index, platforms, hazards, 0, worldWidth, 4, [], [{ x: 70, y: groundY }]),
+    items: collectCleanItems(index, platforms, hazards, 0, worldWidth, 6, [], [{ x: 70, y: groundY }], switches, chests, traps),
     checkpoints: [{ id: `a${index}-bcp1`, x: 70, y: groundY }],
     ...(updrafts.length > 0 ? { updrafts } : {}),
+    ...(switches.length > 0 ? { switches } : {}),
+    ...(chests.length > 0 ? { chests } : {}),
+    ...(traps.length > 0 ? { traps } : {}),
     boss: {
       name: (actBp.bossName?.trim() || `Босс ${fallbackBossName}`).slice(0, 40),
-      x: 590,
+      x: 720,
       y: groundY - 78,
       w: 78,
       h: 78,

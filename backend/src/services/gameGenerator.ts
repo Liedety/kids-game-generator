@@ -325,10 +325,14 @@ function buildStickerBlueprintPrompts(
       "groundBody": "#HEX",
       "platColor": "#HEX",
       "enemyCount": 2..5,
-      "itemCount": 4..8,
+      "itemCount": 8..16,
       "hasBounce": true,
       "hasMoving": false,
-      "hasCrumbling": false
+      "hasCrumbling": false,
+      "hasSwitches": true,
+      "hasBreakables": true,
+      "hasChests": true,
+      "hasTraps": true
     }
   ]
 }
@@ -445,6 +449,10 @@ export function buildOfflineStickerBlueprint(
   const themeGoalName =
     themeConfig?.suggestedGoals[seed % Math.max(1, themeConfig.suggestedGoals.length)]?.slice(0, 38);
 
+  const noTraps = hasNegatedConcept(ideaText, ["ловуш", "шип", "пушк", "маятник"]);
+  const explicitTraps = hasWordPrefix(ideaText, ["ловуш", "шип", "пушк", "маятник"]);
+  const hasTraps = !noTraps && (diff !== "easy" || explicitTraps);
+
   return {
     title,
     summary: `Герой ${heroName} проходит 3 акта по твоей идее (${shortIdea}).`.slice(0, 200),
@@ -491,10 +499,14 @@ export function buildOfflineStickerBlueprint(
         meteors: flavor.meteors,
         ...(flavor.palette ?? {}),
         enemyCount: diff === "easy" ? 2 : 3,
-        itemCount: 6,
+        itemCount: 10,
         hasBounce: true,
         hasMoving: false,
         hasCrumbling: false,
+        hasSwitches: true,
+        hasBreakables: true,
+        hasChests: true,
+        hasTraps,
       },
       {
         title: "Испытание мира",
@@ -507,10 +519,14 @@ export function buildOfflineStickerBlueprint(
         ...(flavor.secondaryEnemyBehavior ? { secondaryEnemyBehavior: flavor.secondaryEnemyBehavior } : {}),
         meteors: flavor.meteors,
         enemyCount: diff === "easy" ? 2 : 3,
-        itemCount: 6,
+        itemCount: 12,
         hasBounce: true,
         hasMoving: true,
         hasCrumbling: true,
+        hasSwitches: true,
+        hasBreakables: true,
+        hasChests: true,
+        hasTraps,
       },
       {
         title: thirdArchetype === "boss" ? "Финальная арена" : "Высокая башня",
@@ -533,10 +549,14 @@ export function buildOfflineStickerBlueprint(
         meteors: flavor.meteors || flavor.twist === "floor_is_lava",
         ...(flavor.palette ?? {}),
         enemyCount: 3,
-        itemCount: 5,
+        itemCount: 8,
         hasBounce: true,
         hasMoving: true,
         hasCrumbling: false,
+        hasSwitches: true,
+        hasBreakables: true,
+        hasChests: true,
+        hasTraps,
         ...(thirdArchetype === "boss"
           ? {
               bossName: "Мега-Босс",

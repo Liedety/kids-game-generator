@@ -168,7 +168,7 @@ function buildReviseMessages(
   * speed (180..350), jumpPower (450..670), gravity (750..1650)
   * skyTop, skyBottom, groundTop, groundBody, platColor (любые #HEX цвета атмосферы под просьбу)
   * ambient: "adventure" | "space" | "volcano" | "night" | "ocean" | "candy" | "cyber" | "boss"
-  * heroName, enemyName, itemName, goalName, ability ("double_jump" | "dash" | "shoot"), difficulty, enemyCount (0..8), storyBubble (2-4 слова, до 28 симв., уверенный стиль без "Ой-ой"/"Ух ты"), bossName, bossPattern.`;
+  * heroName, enemyName, itemName, goalName, ability ("double_jump" | "dash" | "shoot"), difficulty, enemyCount (0..8), storyBubble (2-4 слова, до 28 симв., уверенный стиль без "Ой-ой"/"Ух ты"), bossName, bossPattern, hasSwitches, hasBreakables, hasChests, hasTraps.`;
 
   const userPrompt = `Текущий блюпринт:
 ${JSON.stringify(currentBp)}
@@ -383,7 +383,38 @@ function applyDeterministicReviseAdjustments(
       a.hasBounce = true;
       a.twist = "trampoline_chaos";
     });
-    notes.push("добавлено много батутов");
+    notes.push("добавлены батуты");
+  }
+
+  if (hasNegatedConcept(instr, ["ловуш", "шип", "пушк", "маятник"])) {
+    next.acts.forEach((a) => {
+      a.hasTraps = false;
+    });
+    notes.push("ловушки убраны");
+  } else if (hasWordPrefix(instr, ["ловуш", "шип", "пушк", "маятник"])) {
+    next.acts.forEach((a) => {
+      a.hasTraps = true;
+    });
+    notes.push("добавлены ритм-ловушки");
+  }
+
+  if (hasWordPrefix(instr, ["мост", "кнопк", "переключат"]) && !hasNegatedConcept(instr, ["мост", "кнопк"])) {
+    next.acts.forEach((a) => {
+      a.hasSwitches = true;
+    });
+    notes.push("добавлены кнопки и мосты");
+  }
+  if (hasWordPrefix(instr, ["сундук", "сокровищ", "клад"]) && !hasNegatedConcept(instr, ["сундук"])) {
+    next.acts.forEach((a) => {
+      a.hasChests = true;
+    });
+    notes.push("добавлены секретные сундуки");
+  }
+  if (hasWordPrefix(instr, ["ящик", "блок"]) && !hasNegatedConcept(instr, ["ящик"])) {
+    next.acts.forEach((a) => {
+      a.hasBreakables = true;
+    });
+    notes.push("добавлены разрушаемые ящики");
   }
 
   // 5. Enemy behaviors & Meteors & Moving platforms

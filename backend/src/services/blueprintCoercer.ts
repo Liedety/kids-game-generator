@@ -161,15 +161,24 @@ function coerceAct(
   }
 
   if (typeof src.itemCount === "number" && Number.isFinite(src.itemCount)) {
-    const ic = Math.round(clamp(src.itemCount, 3, 12));
+    const ic = Math.round(clamp(src.itemCount, 3, 24));
     if (ic !== src.itemCount) changed = true;
     src.itemCount = ic;
   } else {
-    src.itemCount = 6;
+    src.itemCount = 10;
     changed = true;
   }
 
-  for (const boolKey of ["hasBounce", "hasMoving", "hasCrumbling", "meteors"] as const) {
+  for (const boolKey of [
+    "hasBounce",
+    "hasMoving",
+    "hasCrumbling",
+    "hasSwitches",
+    "hasBreakables",
+    "hasChests",
+    "hasTraps",
+    "meteors",
+  ] as const) {
     if (src[boolKey] !== undefined && typeof src[boolKey] !== "boolean") {
       src[boolKey] = Boolean(src[boolKey]);
       changed = true;

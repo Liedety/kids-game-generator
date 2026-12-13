@@ -860,6 +860,11 @@ describe("Sticker Platformer Pipeline & Trends", () => {
       goalLabel: "Портал",
     };
 
+    let totalSwitches = 0;
+    let totalChests = 0;
+    let totalBreakables = 0;
+    let totalTraps = 0;
+
     for (let i = 0; i < 30; i += 1) {
       const prompt = prompts[i % prompts.length]!;
       const seed = 1000 + i * 37;
@@ -870,6 +875,10 @@ describe("Sticker Platformer Pipeline & Trends", () => {
       expect(definition.gravity).toBeGreaterThanOrEqual(1200);
 
       for (const act of definition.acts) {
+        totalSwitches += act.switches?.length ?? 0;
+        totalChests += act.chests?.length ?? 0;
+        totalBreakables += act.platforms.filter((p) => p.kind === "breakable").length;
+        totalTraps += act.traps?.length ?? 0;
         const keys = act.keys ?? [];
         const qblocks = act.platforms.filter((p) => p.kind === "qblock");
 
@@ -929,7 +938,41 @@ describe("Sticker Platformer Pipeline & Trends", () => {
             p.y + p.h > act.goal.y - 16;
           expect(overlapsGoal).toBe(false);
         }
+
+        if (act.archetype === "run" || act.archetype === "obby") {
+          expect(act.worldWidth).toBeGreaterThanOrEqual(3000);
+          expect(act.worldHeight).toBe(640);
+          expect(act.checkpoints.length).toBeGreaterThanOrEqual(2);
+        }
       }
+    }
+
+    expect(totalSwitches).toBeGreaterThan(0);
+    expect(totalChests).toBeGreaterThan(0);
+    expect(totalBreakables).toBeGreaterThan(0);
+    expect(totalTraps).toBeGreaterThan(0);
+  });
+
+  it("removes traps when reviseGame is asked to remove traps", async () => {
+    const db = createDbClient(":memory:");
+    seedSampleGames(db);
+    try {
+      const baseGame = structuredClone(SAMPLE_GAMES[0]!);
+      baseGame.stickerPlatformer!.acts[0]!.traps = [
+        { id: "tr-test", kind: "timed_spikes", x: 900, y: 406, w: 48, h: 14, periodMs: 2800 },
+      ];
+      const noopLlm = {
+        isConfigured: () => false,
+        config: { baseUrl: "", apiKey: "", model: "test", timeoutMs: 5000, maxRetries: 0, allowTestHeaders: false },
+        chatJson: async () => {
+          throw new Error("Should not call LLM when heuristic applies");
+        },
+      } as unknown as LlmClient;
+
+      const revised = await reviseGame(baseGame, { instruction: "Убери ловушки" }, noopLlm, { db });
+      expect(revised.definition.stickerPlatformer?.acts.every((a) => (a.traps?.length ?? 0) === 0)).toBe(true);
+    } finally {
+      db.close();
     }
   });
 });

@@ -72,6 +72,13 @@ async function main() {
     }
   }
 
+  let totalWorldWidth = 0;
+  let totalActs = 0;
+  let totalSwitches = 0;
+  let totalChests = 0;
+  let totalBreakables = 0;
+  let totalTraps = 0;
+
   for (let i = 0; i < EVAL_IDEAS.length; i += 1) {
     const idea = EVAL_IDEAS[i]!;
     const seed = 5000 + i * 173;
@@ -96,6 +103,12 @@ async function main() {
     if (sprites.bossSvg) uniqueBossSvgs.add(sprites.bossSvg);
 
     for (const act of definition.acts) {
+      totalActs += 1;
+      totalWorldWidth += act.worldWidth;
+      totalSwitches += (act.switches ?? []).length;
+      totalChests += (act.chests ?? []).length;
+      totalBreakables += act.platforms.filter((p) => p.kind === "breakable").length;
+      totalTraps += (act.traps ?? []).length;
       uniqueBiomes.add(act.biome);
       if (act.twist) uniqueTwists.add(act.twist);
 
@@ -137,6 +150,11 @@ async function main() {
     uniqueTwists: uniqueTwists.size,
     uniqueHeroSvgs: uniqueHeroSvgs.size,
     uniqueBossSvgs: uniqueBossSvgs.size,
+    avgWorldWidth: Math.round(totalWorldWidth / Math.max(1, totalActs)),
+    totalSwitches,
+    totalChests,
+    totalBreakables,
+    totalTraps,
     avgBuildValidateMs: Number((totalMs / EVAL_IDEAS.length).toFixed(2)),
   };
 

@@ -377,11 +377,95 @@ export function renderStickerWorld(
     ctx.restore();
   }
 
+  // Energy wires connecting switches to their bridges
+  for (const sw of world.switches) {
+    for (const plat of world.platforms) {
+      if (plat.kind !== "bridge" || plat.triggerId !== sw.targetId) continue;
+      const bx = plat.curX + plat.w / 2;
+      const by = plat.curY + plat.h / 2;
+      const midX = (sw.x + bx) / 2;
+      const midY = Math.max(sw.y, by) + 26;
+      ctx.save();
+      ctx.strokeStyle = sw.pressed ? "rgba(0, 168, 150, 0.72)" : "rgba(255, 90, 54, 0.45)";
+      ctx.lineWidth = sw.pressed ? 3 : 2.2;
+      ctx.setLineDash([8, 6]);
+      ctx.lineDashOffset = -world.time * (sw.pressed ? 42 : 18);
+      ctx.beginPath();
+      ctx.moveTo(sw.x, sw.y - 4);
+      ctx.quadraticCurveTo(midX, midY, bx, by);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
   // Platforms
   for (const plat of world.platforms) {
+    if (plat.broken) continue;
     const pw = plat.w;
     const ph = plat.h;
     if (plat.curX + pw < camX - offsetX - 80 || plat.curX > camX - offsetX + viewW + 80) continue;
+
+    if (plat.kind === "bridge") {
+      if (!plat.bridgeOpen) {
+        ctx.save();
+        ctx.globalAlpha = 0.28 + Math.sin(world.time * 4) * 0.08;
+        ctx.setLineDash([7, 5]);
+        drawRoundedRect(ctx, plat.curX, plat.curY, pw, ph, 8);
+        ctx.fillStyle = "rgba(0, 168, 150, 0.2)";
+        ctx.fill();
+        ctx.strokeStyle = "#00A896";
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.restore();
+        continue;
+      }
+      const bt = Math.max(0, Math.min(1, plat.bridgeAnim));
+      const easeW = Math.min(1, 1 + 1.3 * Math.pow(bt - 1, 3) + 0.3 * Math.pow(bt - 1, 2));
+      const drawW = Math.max(18, pw * easeW);
+      ctx.save();
+      drawRoundedRect(ctx, plat.curX, plat.curY, drawW, ph, 8);
+      ctx.fillStyle = "#00A896";
+      ctx.fill();
+      drawRoundedRect(ctx, plat.curX, plat.curY, drawW, Math.min(8, ph * 0.42), 7);
+      ctx.fillStyle = "#5EEAD4";
+      ctx.fill();
+      drawRoundedRect(ctx, plat.curX, plat.curY, drawW, ph, 8);
+      ctx.lineWidth = 2.5;
+      ctx.strokeStyle = INK_COLOR;
+      ctx.stroke();
+      ctx.fillStyle = "#FACC15";
+      for (let rx = plat.curX + 12; rx < plat.curX + drawW - 10; rx += 26) {
+        ctx.beginPath();
+        ctx.arc(rx, plat.curY + ph * 0.62, 2.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+      continue;
+    }
+
+    if (plat.kind === "breakable") {
+      ctx.save();
+      drawRoundedRect(ctx, plat.curX, plat.curY, pw, ph, 7);
+      ctx.fillStyle = "#D97706";
+      ctx.fill();
+      drawRoundedRect(ctx, plat.curX + 3, plat.curY + 3, pw - 6, ph - 6, 5);
+      ctx.fillStyle = "#F59E0B";
+      ctx.fill();
+      ctx.strokeStyle = "#92400E";
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(plat.curX + 5, plat.curY + 5);
+      ctx.lineTo(plat.curX + pw - 5, plat.curY + ph - 5);
+      ctx.moveTo(plat.curX + pw - 5, plat.curY + 5);
+      ctx.lineTo(plat.curX + 5, plat.curY + ph - 5);
+      ctx.stroke();
+      drawRoundedRect(ctx, plat.curX, plat.curY, pw, ph, 7);
+      ctx.lineWidth = 2.5;
+      ctx.strokeStyle = INK_COLOR;
+      ctx.stroke();
+      ctx.restore();
+      continue;
+    }
 
     if (plat.crumbleState === "fallen") {
       const soon = plat.crumbleTimer > 0 && plat.crumbleTimer < 0.72;
@@ -577,6 +661,189 @@ export function renderStickerWorld(
       ctx.fill();
       ctx.stroke();
     }
+  }
+
+  // Rhythm Traps (timed_spikes, pendulum, cannon)
+  for (const trap of world.traps) {
+    if (trap.kind === "timed_spikes") {
+      const tw = trap.w ?? 52;
+      const th = trap.h ?? 18;
+      ctx.save();
+      drawRoundedRect(ctx, trap.x, trap.y + th - 5, tw, 6, 3);
+      ctx.fillStyle = trap.state === "warn" ? "#FACC15" : "#475569";
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = INK_COLOR;
+      ctx.stroke();
+
+      const spikeScale =
+        trap.state === "active"
+          ? 1
+          : trap.state === "warn"
+            ? 0.28 + Math.sin(world.time * 28) * 0.08
+            : 0;
+      if (spikeScale > 0.05) {
+        const spikeW = 13;
+        const count = Math.max(1, Math.floor(tw / spikeW));
+        ctx.fillStyle = trap.state === "warn" ? "#FB923C" : "#EF4444";
+        for (let i = 0; i < count; i += 1) {
+          const sx = trap.x + i * spikeW;
+          const topY = trap.y + th - th * spikeScale;
+          ctx.beginPath();
+          ctx.moveTo(sx, trap.y + th - 3);
+          ctx.lineTo(sx + spikeW / 2, topY);
+          ctx.lineTo(sx + spikeW, trap.y + th - 3);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+        }
+      }
+      ctx.restore();
+    } else if (trap.kind === "pendulum") {
+      ctx.save();
+      ctx.strokeStyle = INK_COLOR;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(trap.x, trap.y);
+      ctx.lineTo(trap.ballX, trap.ballY);
+      ctx.stroke();
+
+      ctx.fillStyle = "#64748B";
+      ctx.beginPath();
+      ctx.arc(trap.x, trap.y, 6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      ctx.translate(trap.ballX, trap.ballY);
+      ctx.rotate(world.time * 2.5);
+      ctx.fillStyle = "#EF4444";
+      for (let s = 0; s < 6; s += 1) {
+        ctx.save();
+        ctx.rotate((Math.PI * 2 * s) / 6);
+        ctx.beginPath();
+        ctx.moveTo(-4, -10);
+        ctx.lineTo(0, -17);
+        ctx.lineTo(4, -10);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
+      ctx.fillStyle = "#1E293B";
+      ctx.beginPath();
+      ctx.arc(0, 0, 11, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = "#FACC15";
+      ctx.beginPath();
+      ctx.arc(-3, -3, 3.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    } else if (trap.kind === "cannon") {
+      const dir = trap.dir ?? -1;
+      const swell = trap.state === "warn" ? 1 + trap.anim * 0.2 : 1;
+      ctx.save();
+      ctx.translate(trap.x, trap.y - 14);
+      ctx.scale(dir * swell, swell);
+      drawRoundedRect(ctx, -12, -10, 28, 20, 7);
+      ctx.fillStyle = trap.state === "warn" ? "#EA580C" : "#334155";
+      ctx.fill();
+      ctx.lineWidth = 2.4;
+      ctx.strokeStyle = INK_COLOR;
+      ctx.stroke();
+
+      drawRoundedRect(ctx, 10, -7, 10, 14, 4);
+      ctx.fillStyle = "#1E293B";
+      ctx.fill();
+      ctx.stroke();
+
+      if (trap.state === "warn") {
+        ctx.fillStyle = "#FACC15";
+        ctx.beginPath();
+        ctx.arc(21, 0, 4 + trap.anim * 3, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+
+      ctx.save();
+      drawRoundedRect(ctx, trap.x - 14, trap.y - 6, 28, 7, 3);
+      ctx.fillStyle = "#64748B";
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = INK_COLOR;
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  // Pressure Switches
+  for (const sw of world.switches) {
+    ctx.save();
+    const capH = sw.pressed ? 4 : 10;
+    drawRoundedRect(ctx, sw.x - 12, sw.y - 4 - capH, 24, capH + 2, 5);
+    ctx.fillStyle = sw.pressed ? "#00A896" : sw.color;
+    ctx.fill();
+    ctx.lineWidth = 2.2;
+    ctx.strokeStyle = INK_COLOR;
+    ctx.stroke();
+
+    drawRoundedRect(ctx, sw.x - 16, sw.y - 5, 32, 6, 3);
+    ctx.fillStyle = "#475569";
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Secret Treasure Chests
+  for (const ch of world.chests) {
+    ctx.save();
+    const openBounce = ch.openAnim > 0 ? 1 + Math.sin((1 - ch.openAnim / 0.55) * Math.PI) * 0.22 : 1;
+    ctx.translate(ch.x, ch.y);
+    ctx.scale(openBounce, openBounce);
+
+    if (!ch.opened) {
+      ctx.fillStyle = `rgba(250, 204, 21, ${(0.18 + Math.sin(world.time * 4) * 0.08).toFixed(3)})`;
+      ctx.beginPath();
+      ctx.arc(0, -14, 24, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      ctx.fillStyle = "rgba(250, 204, 21, 0.34)";
+      ctx.beginPath();
+      ctx.arc(0, -18, 22, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Chest base
+    drawRoundedRect(ctx, -17, -18, 34, 18, 5);
+    ctx.fillStyle = "#B45309";
+    ctx.fill();
+    ctx.lineWidth = 2.4;
+    ctx.strokeStyle = INK_COLOR;
+    ctx.stroke();
+
+    // Lid
+    ctx.save();
+    if (ch.opened) {
+      ctx.translate(-17, -18);
+      ctx.rotate(-0.62);
+      drawRoundedRect(ctx, 0, -11, 34, 12, 6);
+    } else {
+      drawRoundedRect(ctx, -18, -28, 36, 12, 6);
+    }
+    ctx.fillStyle = "#F59E0B";
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+
+    // Golden clasp
+    if (!ch.opened) {
+      drawRoundedRect(ctx, -4, -20, 8, 8, 2);
+      ctx.fillStyle = "#FACC15";
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.restore();
   }
 
   // Checkpoints (grounded at cp.y, animated flagpole extending upward)
@@ -1225,6 +1492,20 @@ export function renderStickerWorld(
     ctx.font = "800 12.5px Nunito, sans-serif";
     ctx.textAlign = "center";
     ctx.fillText(`Акт ${world.actIndex + 1}: ${act.title}`, viewW / 2, pillY + 18.5);
+    ctx.restore();
+  }
+
+  // Victory Confetti Overlay
+  for (const cf of world.confetti) {
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, Math.min(1, cf.life / cf.maxLife));
+    ctx.translate(cf.x - world.cameraX, cf.y - world.cameraY);
+    ctx.rotate(cf.rot);
+    ctx.fillStyle = cf.color;
+    ctx.strokeStyle = INK_COLOR;
+    ctx.lineWidth = 1.2;
+    ctx.fillRect(-cf.size / 2, -cf.size * 0.35, cf.size, cf.size * 0.7);
+    ctx.strokeRect(-cf.size / 2, -cf.size * 0.35, cf.size, cf.size * 0.7);
     ctx.restore();
   }
 

@@ -164,7 +164,26 @@ function computeVisitedPlatforms(
     return { startIdx, goalIdx, visited };
   }
 
+  const switches = act.switches ?? [];
+  const activatedTriggers = new Set<string>();
+  const collectSwitchesOn = (plat: StickerPlatform): boolean => {
+    let added = false;
+    for (const sw of switches) {
+      if (
+        !activatedTriggers.has(sw.targetId) &&
+        sw.x >= plat.x - 28 &&
+        sw.x <= plat.x + plat.w + 28 &&
+        Math.abs(sw.y - plat.y) <= 32
+      ) {
+        activatedTriggers.add(sw.targetId);
+        added = true;
+      }
+    }
+    return added;
+  };
+
   visited.add(startIdx);
+  collectSwitchesOn(act.platforms[startIdx]!);
   const queue: number[] = [startIdx];
 
   while (queue.length > 0) {
@@ -172,9 +191,19 @@ function computeVisitedPlatforms(
     const fromPlat = act.platforms[curr]!;
     for (let next = 0; next < act.platforms.length; next += 1) {
       if (visited.has(next)) continue;
-      if (canJumpBetween(fromPlat, act.platforms[next]!, def, act)) {
+      const toPlat = act.platforms[next]!;
+      if (toPlat.kind === "bridge" && toPlat.triggerId && !activatedTriggers.has(toPlat.triggerId)) {
+        continue;
+      }
+      if (canJumpBetween(fromPlat, toPlat, def, act)) {
         visited.add(next);
         queue.push(next);
+        if (collectSwitchesOn(toPlat)) {
+          // Newly opened bridge may be reachable from any previously visited platform
+          for (const vIdx of visited) {
+            if (!queue.includes(vIdx)) queue.push(vIdx);
+          }
+        }
       }
     }
   }
@@ -211,7 +240,7 @@ function repairTargetReachability(
   const airTime = (2 * def.jumpPower) / g;
   const maxBridgeStepX = Math.max(64, Math.floor(def.speed * airTime * 0.52));
 
-  for (let attempt = 0; attempt < 28 && nextAct.platforms.length < 76; attempt += 1) {
+  for (let attempt = 0; attempt < 28 && nextAct.platforms.length < 142; attempt += 1) {
     const { visited } = computeVisitedPlatforms(nextAct, def);
     if (visited.has(targetIdx)) return;
 
@@ -250,10 +279,19 @@ function repairTargetReachability(
     let by = Math.round(pFrom.y + Math.max(-maxBridgeClimb, Math.min(85, dy)));
     by = Math.max(120, Math.min(nextAct.worldHeight - 40, by));
 
-    // Avoid placing a repair bridge directly on top of spikes
+    // Avoid placing a repair bridge directly on top of spikes or timed_spikes traps
     for (const hz of nextAct.hazards) {
       if (bx < hz.x + hz.w && bx + w > hz.x && by + 22 > hz.y && by < hz.y + hz.h) {
         by = Math.max(120, hz.y - 28);
+      }
+    }
+    for (const tr of nextAct.traps ?? []) {
+      if (tr.kind === "timed_spikes") {
+        const tw = tr.w ?? 52;
+        const th = tr.h ?? 18;
+        if (bx < tr.x + tw && bx + w > tr.x && by + 22 > tr.y && by < tr.y + th) {
+          by = Math.max(120, tr.y - 28);
+        }
       }
     }
 

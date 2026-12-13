@@ -94,32 +94,35 @@ export const STICKER_PLATFORM_KINDS = [
   "bounce",
   "boost",
   "qblock",
+  "breakable",
+  "bridge",
 ] as const;
 export const StickerPlatformKindSchema = z.enum(STICKER_PLATFORM_KINDS);
 export type StickerPlatformKind = z.infer<typeof StickerPlatformKindSchema>;
 
-export const STICKER_QBLOCK_REWARDS = ["coins", "heart", "shield"] as const;
+export const STICKER_QBLOCK_REWARDS = ["coins", "heart", "shield", "boost"] as const;
 export const StickerQBlockRewardSchema = z.enum(STICKER_QBLOCK_REWARDS);
 export type StickerQBlockReward = z.infer<typeof StickerQBlockRewardSchema>;
 
 export const StickerPlatformSchema = z.object({
   id: z.string().trim().min(1).max(32),
-  x: z.number().min(-40).max(3600),
-  y: z.number().min(-40).max(2000),
-  w: z.number().min(32).max(3600),
-  h: z.number().min(12).max(160).default(24),
+  x: z.number().min(-40).max(5600),
+  y: z.number().min(-40).max(2400),
+  w: z.number().min(32).max(5600),
+  h: z.number().min(12).max(200).default(24),
   kind: StickerPlatformKindSchema.default("solid"),
   moveAxis: z.enum(["x", "y"]).optional(),
   moveRange: z.number().min(20).max(320).optional(),
   moveSpeed: z.number().min(20).max(180).optional(),
   qReward: StickerQBlockRewardSchema.optional(),
+  triggerId: z.string().trim().min(1).max(32).optional(),
 });
 export type StickerPlatform = z.infer<typeof StickerPlatformSchema>;
 
 export const StickerUpdraftSchema = z.object({
   id: z.string().trim().min(1).max(32),
-  x: z.number().min(0).max(3600),
-  y: z.number().min(0).max(1800),
+  x: z.number().min(0).max(5600),
+  y: z.number().min(0).max(2400),
   w: z.number().min(36).max(200).default(72),
   h: z.number().min(80).max(480).default(220),
   power: z.number().min(600).max(2200).default(1450),
@@ -128,14 +131,14 @@ export type StickerUpdraft = z.infer<typeof StickerUpdraftSchema>;
 
 export const StickerKeySchema = z.object({
   id: z.string().trim().min(1).max(32),
-  x: z.number().min(0).max(3600),
-  y: z.number().min(0).max(1800),
+  x: z.number().min(0).max(5600),
+  y: z.number().min(0).max(2400),
 });
 export type StickerKey = z.infer<typeof StickerKeySchema>;
 
 export const StickerHazardSchema = z.object({
-  x: z.number().min(0).max(3600),
-  y: z.number().min(0).max(2000),
+  x: z.number().min(0).max(5600),
+  y: z.number().min(0).max(2400),
   w: z.number().min(20).max(280),
   h: z.number().min(10).max(60).default(18),
 });
@@ -143,8 +146,8 @@ export type StickerHazard = z.infer<typeof StickerHazardSchema>;
 
 export const StickerEnemySchema = z.object({
   id: z.string().trim().min(1).max(32),
-  x: z.number().min(0).max(3600),
-  y: z.number().min(0).max(2000),
+  x: z.number().min(0).max(5600),
+  y: z.number().min(0).max(2400),
   w: z.number().min(28).max(80).default(44),
   h: z.number().min(28).max(80).default(44),
   speed: z.number().min(30).max(220).default(85),
@@ -156,15 +159,15 @@ export type StickerEnemy = z.infer<typeof StickerEnemySchema>;
 
 export const StickerItemSchema = z.object({
   id: z.string().trim().min(1).max(32),
-  x: z.number().min(0).max(3600),
-  y: z.number().min(0).max(2000),
+  x: z.number().min(0).max(5600),
+  y: z.number().min(0).max(2400),
 });
 export type StickerItem = z.infer<typeof StickerItemSchema>;
 
 export const StickerCheckpointSchema = z.object({
   id: z.string().trim().min(1).max(32),
-  x: z.number().min(0).max(3600),
-  y: z.number().min(0).max(2000),
+  x: z.number().min(0).max(5600),
+  y: z.number().min(0).max(2400),
 });
 export type StickerCheckpoint = z.infer<typeof StickerCheckpointSchema>;
 
@@ -174,14 +177,50 @@ export type StickerBossPattern = z.infer<typeof StickerBossPatternSchema>;
 
 export const StickerBossSchema = z.object({
   name: z.string().trim().min(2).max(40),
-  x: z.number().min(0).max(3600),
-  y: z.number().min(0).max(2000),
+  x: z.number().min(0).max(5600),
+  y: z.number().min(0).max(2400),
   w: z.number().min(48).max(120).default(78),
   h: z.number().min(48).max(120).default(78),
   hp: z.number().int().min(3).max(6).default(4),
   pattern: StickerBossPatternSchema.default("hop"),
 });
 export type StickerBoss = z.infer<typeof StickerBossSchema>;
+
+export const StickerSwitchSchema = z.object({
+  id: z.string().trim().min(1).max(32),
+  x: z.number().min(0).max(5600),
+  y: z.number().min(0).max(2400),
+  targetId: z.string().trim().min(1).max(32),
+  color: HexColorSchema.optional(),
+});
+export type StickerSwitch = z.infer<typeof StickerSwitchSchema>;
+
+export const StickerChestSchema = z.object({
+  id: z.string().trim().min(1).max(32),
+  x: z.number().min(0).max(5600),
+  y: z.number().min(0).max(2400),
+  reward: StickerQBlockRewardSchema.default("coins"),
+});
+export type StickerChest = z.infer<typeof StickerChestSchema>;
+
+export const STICKER_TRAP_KINDS = ["timed_spikes", "pendulum", "cannon"] as const;
+export const StickerTrapKindSchema = z.enum(STICKER_TRAP_KINDS);
+export type StickerTrapKind = z.infer<typeof StickerTrapKindSchema>;
+
+export const StickerTrapSchema = z.object({
+  id: z.string().trim().min(1).max(32),
+  kind: StickerTrapKindSchema,
+  x: z.number().min(0).max(5600),
+  y: z.number().min(0).max(2400),
+  w: z.number().min(20).max(180).optional(),
+  h: z.number().min(12).max(80).optional(),
+  length: z.number().min(48).max(160).optional(),
+  swingAngle: z.number().min(0.3).max(1.25).optional(),
+  dir: z.union([z.literal(1), z.literal(-1)]).optional(),
+  period: z.number().min(1.6).max(5.5).default(3.0),
+  phase: z.number().min(0).max(6.28).default(0),
+});
+export type StickerTrap = z.infer<typeof StickerTrapSchema>;
 
 export const StickerActDefSchema = z.object({
   index: z.number().int().min(0).max(2),
@@ -194,23 +233,26 @@ export const StickerActDefSchema = z.object({
   groundTop: HexColorSchema,
   groundBody: HexColorSchema,
   platColor: HexColorSchema,
-  worldWidth: z.number().min(800).max(3600),
-  worldHeight: z.number().min(420).max(1800),
+  worldWidth: z.number().min(800).max(5600),
+  worldHeight: z.number().min(420).max(2400),
   spawn: z.object({
-    x: z.number().min(0).max(3600),
-    y: z.number().min(0).max(1800),
+    x: z.number().min(0).max(5600),
+    y: z.number().min(0).max(2400),
   }),
   goal: z.object({
-    x: z.number().min(0).max(3600),
-    y: z.number().min(0).max(1800),
+    x: z.number().min(0).max(5600),
+    y: z.number().min(0).max(2400),
   }),
-  platforms: z.array(StickerPlatformSchema).min(3).max(80),
-  hazards: z.array(StickerHazardSchema).max(30).default([]),
-  enemies: z.array(StickerEnemySchema).max(24).default([]),
-  items: z.array(StickerItemSchema).max(40).default([]),
+  platforms: z.array(StickerPlatformSchema).min(3).max(150),
+  hazards: z.array(StickerHazardSchema).max(40).default([]),
+  enemies: z.array(StickerEnemySchema).max(32).default([]),
+  items: z.array(StickerItemSchema).max(90).default([]),
   checkpoints: z.array(StickerCheckpointSchema).max(8).default([]),
-  updrafts: z.array(StickerUpdraftSchema).max(8).optional(),
+  updrafts: z.array(StickerUpdraftSchema).max(12).optional(),
   keys: z.array(StickerKeySchema).max(4).optional(),
+  switches: z.array(StickerSwitchSchema).max(12).optional(),
+  chests: z.array(StickerChestSchema).max(8).optional(),
+  traps: z.array(StickerTrapSchema).max(20).optional(),
   boss: StickerBossSchema.optional(),
   twist: StickerTwistSchema.optional(),
   storyBubble: z.string().trim().min(2).max(90).optional(),
@@ -254,10 +296,14 @@ export const StickerActBlueprintSchema = z.object({
   groundBody: HexColorSchema.optional(),
   platColor: HexColorSchema.optional(),
   enemyCount: z.number().int().min(0).max(8).default(3),
-  itemCount: z.number().int().min(3).max(12).default(6),
+  itemCount: z.number().int().min(3).max(24).default(10),
   hasBounce: z.boolean().default(true),
   hasMoving: z.boolean().default(false),
   hasCrumbling: z.boolean().default(false),
+  hasSwitches: z.boolean().optional(),
+  hasBreakables: z.boolean().optional(),
+  hasChests: z.boolean().optional(),
+  hasTraps: z.boolean().optional(),
   bossName: z.string().trim().min(2).max(40).optional(),
   bossPattern: StickerBossPatternSchema.optional(),
 });

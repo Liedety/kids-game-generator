@@ -23,6 +23,7 @@ import {
   Sliders,
   Smartphone,
   Sparkles,
+  Star,
   Trophy,
   Volume2,
   VolumeX,
@@ -31,6 +32,7 @@ import {
 import { playRetroSfx } from "../retroAudio.ts";
 import { setAmbientMuted, startAmbient, stopAmbient } from "../ambientAudio.ts";
 import {
+  computeVictoryStars,
   continueFromCheckpoint,
   createStickerWorld,
   stepStickerWorld,
@@ -108,6 +110,7 @@ export function StickerPlatformerStage({
     keysTotal: stickerDef?.acts[0]?.keys?.length ?? 0,
     hasShield: false,
     checkpointActivated: false,
+    victoryStars: 1 as 1 | 2 | 3,
     status: "playing" as StickerWorldState["status"],
     cooldownPct: 0,
   });
@@ -161,6 +164,7 @@ export function StickerPlatformerStage({
       keysTotal: w.keys.length,
       hasShield: w.player.hasShield,
       checkpointActivated: false,
+      victoryStars: 1,
       status: "playing",
       cooldownPct: 0,
     });
@@ -181,6 +185,7 @@ export function StickerPlatformerStage({
       keysTotal: w.keys.length,
       hasShield: w.player.hasShield,
       checkpointActivated: w.checkpoints.some((cp) => cp.activated),
+      victoryStars: 1,
       status: "playing",
       cooldownPct: 0,
     });
@@ -307,6 +312,8 @@ export function StickerPlatformerStage({
             const keysCollected = world.keys.filter((k) => k.collected).length;
             const keysTotal = world.keys.length;
             const checkpointActivated = world.checkpoints.some((cp) => cp.activated);
+            const victoryStars =
+              world.status === "victory" ? computeVictoryStars(world) : prev.victoryStars;
             if (
               prev.actIndex === world.actIndex &&
               prev.lives === world.lives &&
@@ -315,6 +322,7 @@ export function StickerPlatformerStage({
               prev.keysTotal === keysTotal &&
               prev.hasShield === world.player.hasShield &&
               prev.checkpointActivated === checkpointActivated &&
+              prev.victoryStars === victoryStars &&
               prev.status === world.status &&
               Math.abs(prev.cooldownPct - nextCd) < 0.05
             ) {
@@ -330,6 +338,7 @@ export function StickerPlatformerStage({
               keysTotal,
               hasShield: world.player.hasShield,
               checkpointActivated,
+              victoryStars,
               status: world.status,
               cooldownPct: nextCd,
             };
@@ -628,6 +637,29 @@ export function StickerPlatformerStage({
               <div className="sticker-v3-title">
                 {hud.status === "victory" ? "Победа!" : "Попробуй ещё"}
               </div>
+              {hud.status === "victory" && (
+                <>
+                  <div className="sticker-victory-stars" aria-label={`Звёзды: ${hud.victoryStars} из 3`}>
+                    {[0, 1, 2].map((idx) => {
+                      const earned = idx < hud.victoryStars;
+                      return (
+                        <Star
+                          key={idx}
+                          size={28}
+                          strokeWidth={2.4}
+                          className={`sticker-victory-star ${earned ? "is-earned" : "is-empty"}`}
+                          style={{ animationDelay: `${idx * 110}ms` }}
+                          fill={earned ? "#FACC15" : "transparent"}
+                        />
+                      );
+                    })}
+                  </div>
+                  <div className="sticker-victory-stats">
+                    <Sparkles size={14} strokeWidth={2.4} />
+                    <span>Собрано: {hud.collected}</span>
+                  </div>
+                </>
+              )}
               <div className="sticker-v3-btns">
                 {hud.status === "gameover" && (hud.checkpointActivated || hud.actIndex > 0) ? (
                   <>

@@ -58,23 +58,31 @@ function makeRunAct(
       { id: "g3", x: 1620, y: 420, w: 580, h: 60, kind: "solid" },
       { id: "qb2", x: 1680, y: 310, w: 46, h: 36, kind: "qblock", qReward: "shield" },
       { id: "p6", x: 1760, y: 335, w: 120, h: 22, kind: "solid" },
+      { id: "cr1", x: 1020, y: 384, w: 36, h: 36, kind: "breakable", qReward: "coins" },
+      { id: "cr2", x: 1062, y: 384, w: 36, h: 36, kind: "breakable", qReward: "boost" },
+      { id: "br1", x: 1390, y: 240, w: 145, h: 20, kind: "bridge", triggerId: "br1" },
     ],
     hazards: [
       { x: 1090, y: 402, w: 64, h: 18 },
     ],
     enemies: [
       { id: "e1", x: 420, y: 376, w: 44, h: 44, speed: 75, range: 110, fly: false },
-      { id: "e2", x: 1040, y: 376, w: 44, h: 44, speed: 85, range: 110, fly: false },
+      { id: "e2", x: 1220, y: 376, w: 44, h: 44, speed: 85, range: 110, fly: false },
       { id: "e3", x: 1840, y: 376, w: 44, h: 44, speed: 90, range: 110, fly: false },
     ],
     items: [
       { id: "i1", x: 390, y: 300 },
-      { id: "i2", x: 690, y: 215 },
+      { id: "i2", x: 660, y: 215 },
+      { id: "i2b", x: 705, y: 195 },
+      { id: "i2c", x: 750, y: 215 },
       { id: "i3", x: 1010, y: 295 },
       { id: "i4", x: 1270, y: 235 },
       { id: "i5", x: 1510, y: 315 },
       { id: "i6", x: 1790, y: 290 },
     ],
+    switches: [{ id: "sw1", x: 1260, y: 280, targetId: "br1" }],
+    chests: [{ id: "ch1", x: 1460, y: 240, reward: "shield" }],
+    traps: [{ id: "tr1", kind: "timed_spikes", x: 1700, y: 402, w: 56, h: 18, period: 3.2, phase: 0 }],
     checkpoints: [{ id: "cp1", x: 880, y: 420 }],
   };
 }
@@ -109,6 +117,9 @@ function makeTowerAct(
       { id: "t7", x: 545, y: 514, w: 175, h: 22, kind: "solid" },
       { id: "t8", x: 365, y: 436, w: 175, h: 22, kind: "solid" },
       { id: "top", x: 530, y: 358, w: 310, h: 26, kind: "solid" },
+      { id: "tcr1", x: 290, y: 634, w: 36, h: 36, kind: "breakable", qReward: "coins" },
+      { id: "tcr2", x: 328, y: 634, w: 36, h: 36, kind: "breakable", qReward: "boost" },
+      { id: "tbr1", x: 750, y: 800, w: 130, h: 20, kind: "bridge", triggerId: "tbr1" },
     ],
     hazards: [],
     enemies: [
@@ -124,6 +135,9 @@ function makeTowerAct(
       { id: "ti6", x: 620, y: 312 },
     ],
     updrafts: [{ id: "tu1", x: 755, y: 540, w: 74, h: 240, power: 1500 }],
+    switches: [{ id: "tsw1", x: 690, y: 826, targetId: "tbr1" }],
+    chests: [{ id: "tch1", x: 815, y: 800, reward: "heart" }],
+    traps: [{ id: "ttr1", kind: "cannon", x: 690, y: 514, dir: -1, period: 3.4, phase: 0 }],
     checkpoints: [{ id: "tcp1", x: 240, y: 670 }],
   };
 }
@@ -157,11 +171,13 @@ function makeObbyAct(
       { id: "o7", x: 1340, y: 320, w: 160, h: 26, kind: "solid" },
       { id: "o8", x: 1560, y: 300, w: 120, h: 22, kind: "crumbling" },
       { id: "o9", x: 1740, y: 340, w: 220, h: 36, kind: "solid" },
+      { id: "ocr1", x: 1365, y: 284, w: 36, h: 36, kind: "breakable", qReward: "coins" },
+      { id: "obr1", x: 920, y: 150, w: 130, h: 20, kind: "bridge", triggerId: "obr1" },
     ],
     hazards: [],
     enemies: [
       { id: "oe1", x: 960, y: 176, w: 42, h: 42, speed: 60, range: 50, fly: true },
-      { id: "oe2", x: 1400, y: 276, w: 44, h: 44, speed: 70, range: 60, fly: false },
+      { id: "oe2", x: 1440, y: 276, w: 44, h: 44, speed: 70, range: 50, fly: false },
     ],
     items: [
       { id: "oi1", x: 370, y: 305 },
@@ -171,6 +187,9 @@ function makeObbyAct(
       { id: "oi5", x: 1605, y: 255 },
     ],
     keys: [{ id: "ok1", x: 990, y: 175 }],
+    switches: [{ id: "osw1", x: 830, y: 330, targetId: "obr1" }],
+    chests: [{ id: "och1", x: 985, y: 150, reward: "boost" }],
+    traps: [{ id: "otr1", kind: "pendulum", x: 1280, y: 180, length: 82, swingAngle: 0.65, period: 3.0, phase: 0 }],
     checkpoints: [{ id: "ocp1", x: 740, y: 330 }],
   };
 }
@@ -203,14 +222,18 @@ function makeBossAct(
       { id: "br", x: 790, y: 335, w: 150, h: 22, kind: "solid" },
       { id: "bqb2", x: 845, y: 235, w: 46, h: 36, kind: "qblock", qReward: "shield" },
       { id: "bb1", x: 330, y: 404, w: 62, h: 16, kind: "bounce" },
+      { id: "bcr1", x: 490, y: 234, w: 36, h: 36, kind: "breakable", qReward: "coins" },
+      { id: "bbr1", x: 285, y: 270, w: 120, h: 20, kind: "bridge", triggerId: "bbr1" },
     ],
     hazards: [],
     enemies: [],
     items: [
       { id: "bi1", x: 190, y: 280 },
-      { id: "bi2", x: 525, y: 220 },
+      { id: "bi2", x: 545, y: 220 },
       { id: "bi3", x: 850, y: 280 },
     ],
+    switches: [{ id: "bsw1", x: 155, y: 335, targetId: "bbr1" }],
+    chests: [{ id: "bch1", x: 345, y: 270, reward: "shield" }],
     checkpoints: [{ id: "bcp1", x: 90, y: 420 }],
     boss: {
       name: bossName,
