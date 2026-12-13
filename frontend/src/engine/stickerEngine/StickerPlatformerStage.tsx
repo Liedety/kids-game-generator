@@ -124,11 +124,23 @@ export function StickerPlatformerStage({
   );
   const [allowPortraitPlay, setAllowPortraitPlay] = useState(false);
   const [paused, setPaused] = useState(false);
+  const [closingPause, setClosingPause] = useState(false);
+  const [closingEndModal, setClosingEndModal] = useState(false);
+  const closingEndModalRef = useRef(false);
+  const closeTimerRef = useRef<number | null>(null);
   const portraitBlocked = !Capacitor.isNativePlatform() && isPortrait && !allowPortraitPlay;
-  const effectivelyPaused = paused || portraitBlocked;
+  const effectivelyPaused = (paused && !closingPause) || portraitBlocked;
   const pausedRef = useRef(false);
   pausedRef.current = effectivelyPaused;
   const victorySignaledRef = useRef(false);
+
+  useEffect(() => {
+    return () => {
+      if (closeTimerRef.current !== null) {
+        window.clearTimeout(closeTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     const checkOrientation = () => {
@@ -150,7 +162,14 @@ export function StickerPlatformerStage({
 
   const initWorld = useCallback(() => {
     if (!stickerDef) return;
+    if (closeTimerRef.current !== null) {
+      window.clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
     setPaused(false);
+    setClosingPause(false);
+    setClosingEndModal(false);
+    closingEndModalRef.current = false;
     victorySignaledRef.current = false;
     const w = createStickerWorld(stickerDef);
     worldRef.current = w;
@@ -170,25 +189,75 @@ export function StickerPlatformerStage({
     });
   }, [stickerDef]);
 
+  const handleClosePause = useCallback(() => {
+    if (!paused || closingPause) return;
+    setClosingPause(true);
+    if (closeTimerRef.current !== null) {
+      window.clearTimeout(closeTimerRef.current);
+    }
+    closeTimerRef.current = window.setTimeout(() => {
+      closeTimerRef.current = null;
+      setPaused(false);
+      setClosingPause(false);
+    }, 220);
+  }, [paused, closingPause]);
+
+  const handleRestartSmooth = useCallback(() => {
+    if (closingEndModalRef.current || closingPause) return;
+    if (hud.status === "victory" || hud.status === "gameover") {
+      closingEndModalRef.current = true;
+      setClosingEndModal(true);
+      if (closeTimerRef.current !== null) {
+        window.clearTimeout(closeTimerRef.current);
+      }
+      closeTimerRef.current = window.setTimeout(() => {
+        closeTimerRef.current = null;
+        initWorld();
+      }, 220);
+    } else if (paused) {
+      setClosingPause(true);
+      if (closeTimerRef.current !== null) {
+        window.clearTimeout(closeTimerRef.current);
+      }
+      closeTimerRef.current = window.setTimeout(() => {
+        closeTimerRef.current = null;
+        initWorld();
+      }, 220);
+    } else {
+      initWorld();
+    }
+  }, [hud.status, paused, closingPause, initWorld]);
+
   const handleContinueFromCheckpoint = useCallback(() => {
     const w = worldRef.current;
-    if (!w) return;
+    if (!w || closingEndModalRef.current) return;
     continueFromCheckpoint(w);
     setPaused(false);
-    setHud({
-      actIndex: w.actIndex,
-      totalActs: w.game.acts.length,
-      lives: w.lives,
-      maxLives: w.maxLives,
-      collected: w.collectedTotal,
-      keysCollected: w.keys.filter((k) => k.collected).length,
-      keysTotal: w.keys.length,
-      hasShield: w.player.hasShield,
-      checkpointActivated: w.checkpoints.some((cp) => cp.activated),
-      victoryStars: 1,
-      status: "playing",
-      cooldownPct: 0,
-    });
+    setClosingPause(false);
+    closingEndModalRef.current = true;
+    setClosingEndModal(true);
+    if (closeTimerRef.current !== null) {
+      window.clearTimeout(closeTimerRef.current);
+    }
+    closeTimerRef.current = window.setTimeout(() => {
+      closeTimerRef.current = null;
+      closingEndModalRef.current = false;
+      setClosingEndModal(false);
+      setHud({
+        actIndex: w.actIndex,
+        totalActs: w.game.acts.length,
+        lives: w.lives,
+        maxLives: w.maxLives,
+        collected: w.collectedTotal,
+        keysCollected: w.keys.filter((k) => k.collected).length,
+        keysTotal: w.keys.length,
+        hasShield: w.player.hasShield,
+        checkpointActivated: w.checkpoints.some((cp) => cp.activated),
+        victoryStars: 1,
+        status: "playing",
+        cooldownPct: 0,
+      });
+    }, 240);
   }, []);
 
   useEffect(() => {
@@ -234,7 +303,11 @@ export function StickerPlatformerStage({
         }
       }
       if (e.code === "Escape" || e.code === "KeyP") {
-        setPaused((p) => !p);
+        if (paused) {
+          handleClosePause();
+        } else {
+          setPaused(true);
+        }
       }
       if (e.code === "KeyR") {
         initWorld();
@@ -255,7 +328,7 @@ export function StickerPlatformerStage({
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);
     };
-  }, [initWorld]);
+  }, [initWorld, paused, handleClosePause]);
 
   // Main animation loop
   useEffect(() => {
@@ -309,8 +382,9 @@ export function StickerPlatformerStage({
             const keysCollected = world.keys.filter((k) => k.collected).length;
             const keysTotal = world.keys.length;
             const checkpointActivated = world.checkpoints.some((cp) => cp.activated);
+            const nextStatus = closingEndModalRef.current ? prev.status : world.status;
             const victoryStars =
-              world.status === "victory" ? computeVictoryStars(world) : prev.victoryStars;
+              nextStatus === "victory" ? computeVictoryStars(world) : prev.victoryStars;
             if (
               prev.actIndex === world.actIndex &&
               prev.lives === world.lives &&
@@ -320,7 +394,7 @@ export function StickerPlatformerStage({
               prev.hasShield === world.player.hasShield &&
               prev.checkpointActivated === checkpointActivated &&
               prev.victoryStars === victoryStars &&
-              prev.status === world.status &&
+              prev.status === nextStatus &&
               Math.abs(prev.cooldownPct - nextCd) < 0.05
             ) {
               return prev;
@@ -336,7 +410,7 @@ export function StickerPlatformerStage({
               hasShield: world.player.hasShield,
               checkpointActivated,
               victoryStars,
-              status: world.status,
+              status: nextStatus,
               cooldownPct: nextCd,
             };
           });
@@ -564,7 +638,7 @@ export function StickerPlatformerStage({
 
         {/* Clean Compact Pause Card (4 core buttons only; all management lives on the Game Page) */}
         {paused && hud.status === "playing" && (
-          <div className="sticker-v3-overlay">
+          <div className={`sticker-v3-overlay ${closingPause ? "is-closing" : ""}`}>
             <div className="sticker-v3-card">
               <div className="sticker-v3-icon is-teal">
                 <Play size={22} fill="currentColor" />
@@ -574,7 +648,7 @@ export function StickerPlatformerStage({
                 <button
                   type="button"
                   className="studio-v3-btn is-teal"
-                  onClick={() => setPaused(false)}
+                  onClick={handleClosePause}
                 >
                   <Play size={16} fill="currentColor" />
                   <span>Играть</span>
@@ -582,7 +656,7 @@ export function StickerPlatformerStage({
                 <button
                   type="button"
                   className="studio-v3-btn is-white"
-                  onClick={initWorld}
+                  onClick={handleRestartSmooth}
                 >
                   <RotateCcw size={16} />
                   <span>Заново</span>
@@ -634,8 +708,8 @@ export function StickerPlatformerStage({
         )}
 
         {/* Victory / Game Over Card */}
-        {(hud.status === "victory" || hud.status === "gameover") && (
-          <div className="sticker-v3-overlay">
+        {(hud.status === "victory" || hud.status === "gameover" || closingEndModal) && (
+          <div className={`sticker-v3-overlay ${closingEndModal ? "is-closing" : ""}`}>
             <div className="sticker-v3-card">
               <div className={`sticker-v3-icon ${hud.status === "victory" ? "is-teal" : "is-coral"}`}>
                 {hud.status === "victory" ? (
@@ -684,7 +758,7 @@ export function StickerPlatformerStage({
                     <button
                       type="button"
                       className="studio-v3-btn is-white"
-                      onClick={initWorld}
+                      onClick={handleRestartSmooth}
                     >
                       <RotateCcw size={16} strokeWidth={2.5} />
                       <span>Заново</span>
@@ -694,7 +768,7 @@ export function StickerPlatformerStage({
                   <button
                     type="button"
                     className={`studio-v3-btn ${hud.status === "victory" ? "is-teal" : "is-coral"}`}
-                    onClick={initWorld}
+                    onClick={handleRestartSmooth}
                   >
                     <RotateCcw size={16} strokeWidth={2.5} />
                     <span>Заново</span>

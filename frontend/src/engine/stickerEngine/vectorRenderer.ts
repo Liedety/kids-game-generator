@@ -416,6 +416,12 @@ export function renderStickerWorld(
         ctx.strokeStyle = "#00A896";
         ctx.lineWidth = 2;
         ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.fillStyle = "#475569";
+        drawRoundedRect(ctx, plat.curX - 2, plat.curY + 3, 5, Math.max(8, ph - 6), 2);
+        ctx.fill();
+        drawRoundedRect(ctx, plat.curX + pw - 3, plat.curY + 3, 5, Math.max(8, ph - 6), 2);
+        ctx.fill();
         ctx.restore();
         continue;
       }
@@ -432,6 +438,16 @@ export function renderStickerWorld(
       drawRoundedRect(ctx, plat.curX, plat.curY, drawW, ph, 8);
       ctx.lineWidth = 2.5;
       ctx.strokeStyle = INK_COLOR;
+      ctx.stroke();
+      // Mechanical dock caps at both ends of the flush bridge
+      ctx.fillStyle = "#475569";
+      ctx.strokeStyle = INK_COLOR;
+      ctx.lineWidth = 1.8;
+      drawRoundedRect(ctx, plat.curX - 2, plat.curY + 2, 5, Math.max(8, ph - 4), 2);
+      ctx.fill();
+      ctx.stroke();
+      drawRoundedRect(ctx, plat.curX + drawW - 3, plat.curY + 2, 5, Math.max(8, ph - 4), 2);
+      ctx.fill();
       ctx.stroke();
       ctx.fillStyle = "#FACC15";
       for (let rx = plat.curX + 12; rx < plat.curX + drawW - 10; rx += 26) {
@@ -1220,6 +1236,17 @@ export function renderStickerWorld(
       });
       ctx.restore();
     }
+  }
+
+  if (world.respawnFreezeTimer > 0) {
+    const pulse = Math.sin(world.time * 12) * 3;
+    ctx.save();
+    ctx.strokeStyle = "rgba(0, 168, 150, 0.78)";
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.arc(player.x + player.w / 2, player.y + player.h / 2 - 1, 26 + pulse, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
   }
 
   if (player.hasShield) {

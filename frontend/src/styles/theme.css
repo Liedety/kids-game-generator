@@ -3671,6 +3671,16 @@ body.is-landscape-play .gbc-main {
   100% { opacity: 1; transform: translateY(0) scale(1); }
 }
 
+@keyframes overlayBackdropOut {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+
+@keyframes modalCardOut {
+  from { opacity: 1; transform: translateY(0) scale(1); }
+  to { opacity: 0; transform: translateY(14px) scale(0.92); }
+}
+
 @keyframes modalIconPop {
   0% { opacity: 0; transform: scale(0.45) rotate(-14deg); }
   65% { opacity: 1; transform: scale(1.12) rotate(4deg); }
@@ -3705,6 +3715,15 @@ body.is-landscape-play .gbc-main {
   animation: modalCardPop 300ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
+.sticker-v3-overlay.is-closing {
+  animation: overlayBackdropOut 240ms ease-in forwards;
+  pointer-events: none;
+}
+
+.sticker-v3-overlay.is-closing .sticker-v3-card {
+  animation: modalCardOut 220ms cubic-bezier(0.4, 0, 1, 1) forwards;
+}
+
 .sticker-v3-icon,
 .sticker-end-badge {
   animation: modalIconPop 380ms cubic-bezier(0.34, 1.56, 0.64, 1) 80ms both;
@@ -3731,6 +3750,8 @@ body.is-landscape-play .gbc-main {
 
 @media (prefers-reduced-motion: reduce) {
   .sticker-v3-overlay,
+  .sticker-v3-overlay.is-closing,
+  .sticker-v3-overlay.is-closing .sticker-v3-card,
   .sticker-rotate-overlay,
   .sticker-end-overlay,
   .clay-modal-backdrop,

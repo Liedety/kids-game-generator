@@ -259,6 +259,7 @@ export interface StickerWorldState {
   meteors: RuntimeMeteor[];
   hitstop: number;
   shakeTime: number;
+  respawnFreezeTimer: number;
   lives: number;
   maxLives: number;
   score: number;
@@ -396,6 +397,78 @@ function initActState(
         ballY: t.y + (t.length ?? 92),
         fireCooldown: (t.period ?? 3.0) * 0.65,
       }));
+
+  // Runtime flush auto-alignment for legacy bridges placed ~8px above their switch platform
+  for (const p of platforms) {
+    if (p.kind !== "bridge" || !p.triggerId) continue;
+    const sw = switches.find((s) => s.targetId === p.triggerId);
+    if (!sw) continue;
+    if (Math.abs(p.y - sw.y) > 0 && Math.abs(p.y - sw.y) <= 14) {
+      const oldY = p.y;
+      const dy = sw.y - oldY;
+      p.y = sw.y;
+      p.baseY = sw.y;
+      p.curY = sw.y;
+      p.h = Math.max(p.h, 22);
+
+      for (const o of platforms) {
+        if (
+          o.kind === "solid" &&
+          o.w <= 130 &&
+          Math.abs(o.y - oldY) <= 4 &&
+          (Math.abs(o.x - (p.x + p.w)) <= 26 || Math.abs(p.x - (o.x + o.w)) <= 26)
+        ) {
+          o.y += dy;
+          o.baseY += dy;
+          o.curY += dy;
+        }
+      }
+      for (const ch of chests) {
+        if (
+          Math.abs(ch.y - oldY) <= 4 &&
+          ch.x >= p.x - 130 &&
+          ch.x <= p.x + p.w + 130
+        ) {
+          ch.y += dy;
+        }
+      }
+    }
+  }
+
+  // Runtime auto-lift for legacy low boss-arena platforms so the boss walks cleanly underneath
+  if (isBossAct && act.boss) {
+    const bossClearBottom = act.boss.y - 10;
+    let maxLiftApplied = 0;
+    const liftedIds = new Set<string>();
+    const lowerLiftedBottoms: number[] = [];
+
+    for (const p of platforms) {
+      if (p.h >= 40 || p.kind === "bounce" || p.kind === "boost") continue;
+      const yRange = p.kind === "moving" && p.moveAxis === "y" ? (p.moveRange ?? 38) : 0;
+      const lowestBottom = p.y + p.h + yRange;
+      if (lowestBottom > bossClearBottom) {
+        const lift = lowestBottom - bossClearBottom;
+        p.y -= lift;
+        p.baseY -= lift;
+        p.curY -= lift;
+        liftedIds.add(p.id);
+        lowerLiftedBottoms.push(p.y);
+        maxLiftApplied = Math.max(maxLiftApplied, lift);
+      }
+    }
+    if (maxLiftApplied > 0) {
+      for (const p of platforms) {
+        if (liftedIds.has(p.id) || p.h >= 40 || p.kind === "bounce" || p.kind === "boost") continue;
+        const tooCloseToLower = lowerLiftedBottoms.some((ly) => Math.abs(ly - (p.y + p.h)) < 74);
+        if (tooCloseToLower) {
+          const nextY = Math.max(150, p.y - maxLiftApplied);
+          p.y = nextY;
+          p.baseY = nextY;
+          p.curY = nextY;
+        }
+      }
+    }
+  }
 
   const enemies: RuntimeEnemy[] = act.enemies.map((e, idx) => ({
     ...e,
@@ -877,6 +950,7 @@ function initActState(
     meteors: [],
     hitstop: 0,
     shakeTime: 0,
+    respawnFreezeTimer: 0,
     lives: carryLives,
     maxLives: game.lives,
     score: carryScore,
@@ -1258,16 +1332,17 @@ export function continueFromCheckpoint(world: StickerWorldState): void {
   }
 
   respawnAtCheckpoint(world);
-  world.player.invulnTime = 1.6;
-  world.cameraX = clamp(
-    world.player.x + world.player.w / 2 - STICKER_VIEW_W * 0.38,
-    0,
-    Math.max(0, world.act.worldWidth - STICKER_VIEW_W)
-  );
-  world.cameraY = clamp(
-    world.player.y + world.player.h / 2 - STICKER_VIEW_H * 0.55,
-    0,
-    Math.max(0, world.act.worldHeight - STICKER_VIEW_H)
+  world.player.y = world.respawnY;
+  world.player.onGround = true;
+  world.player.invulnTime = 1.8;
+  world.respawnFreezeTimer = 0.55;
+  spawnRing(
+    world,
+    world.player.x + world.player.w / 2,
+    world.player.y + world.player.h / 2,
+    46,
+    "#00A896",
+    0.42
   );
 }
 
@@ -1356,6 +1431,30 @@ export function stepStickerWorld(
 
   if (world.status !== "playing") {
     return;
+  }
+
+  if (world.respawnFreezeTimer > 0) {
+    const targetCamX = clamp(
+      world.player.x + world.player.w / 2 - STICKER_VIEW_W * 0.38,
+      0,
+      Math.max(0, world.act.worldWidth - STICKER_VIEW_W)
+    );
+    const targetCamY = clamp(
+      world.player.y + world.player.h / 2 - STICKER_VIEW_H * 0.55,
+      0,
+      Math.max(0, world.act.worldHeight - STICKER_VIEW_H)
+    );
+    world.cameraX += (targetCamX - world.cameraX) * Math.min(1, dt * 9);
+    world.cameraY += (targetCamY - world.cameraY) * Math.min(1, dt * 9);
+
+    const hasPlayerInput =
+      Math.abs(input.moveX) > 0.12 || input.jumpPressed || input.abilityPressed;
+    if (hasPlayerInput) {
+      world.respawnFreezeTimer = 0;
+    } else {
+      world.respawnFreezeTimer = Math.max(0, world.respawnFreezeTimer - dt);
+      return;
+    }
   }
 
   if (world.hitstop > 0) {

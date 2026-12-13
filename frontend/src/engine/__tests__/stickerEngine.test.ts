@@ -1043,4 +1043,77 @@ describe("Sticker Platformer Engine (svgCache + physics)", () => {
     expect(wBossClean.items.length).toBe(0);
     expect(wBossClean.platforms.some((p) => p.kind === "breakable" || p.kind === "bridge")).toBe(false);
   });
+
+  it("holds a smooth respawn breath with camera glide, aligns legacy -8px bridges flush, and auto-lifts low boss ledges", () => {
+    const baseAct = SAMPLE_GAMES[0]!.stickerPlatformer!.acts[0]!;
+    const bossBase = SAMPLE_GAMES[0]!.stickerPlatformer!.acts[2]!;
+    const def = makeFixtureGame({
+      lives: 2,
+      acts: [
+        {
+          ...baseAct,
+          enemies: [],
+          hazards: [],
+          platforms: [
+            { id: "g", x: 0, y: 420, w: 1400, h: 60, kind: "solid" },
+            { id: "br-leg", x: 300, y: 412, w: 120, h: 20, kind: "bridge", triggerId: "sw-leg" },
+            { id: "alc-leg", x: 425, y: 412, w: 90, h: 22, kind: "solid" },
+          ],
+          switches: [{ id: "sw-leg", x: 240, y: 420, targetId: "sw-leg" }],
+          chests: [{ id: "ch-leg", x: 470, y: 412, reward: "shield" }],
+          checkpoints: [{ id: "cp1", x: 180, y: 420 }],
+          spawn: { x: 60, y: 376 },
+          goal: { x: 1300, y: 356 },
+        },
+        SAMPLE_GAMES[0]!.stickerPlatformer!.acts[1]!,
+        {
+          ...bossBase,
+          platforms: [
+            { id: "arena", x: 0, y: 420, w: 1080, h: 60, kind: "solid" },
+            { id: "low-ledge", x: 200, y: 344, w: 150, h: 22, kind: "solid" },
+          ],
+          boss: { name: "Босс", x: 680, y: 342, w: 78, h: 78, hp: 4, pattern: "hop" },
+        },
+      ],
+    });
+
+    // 1. Legacy -8px bridge + alcove + chest auto-aligned flush to switch y=420
+    const w = createStickerWorld(def);
+    const brLeg = w.platforms.find((p) => p.id === "br-leg")!;
+    const alcLeg = w.platforms.find((p) => p.id === "alc-leg")!;
+    expect(brLeg.curY).toBe(420);
+    expect(alcLeg.curY).toBe(420);
+    expect(w.chests[0]!.y).toBe(420);
+
+    // 2. continueFromCheckpoint sets respawnFreezeTimer, glides camera smoothly, and releases immediately on input
+    w.player.x = 180;
+    w.player.y = 420 - w.player.h;
+    stepStickerWorld(w, IDLE, 0.016);
+    expect(w.checkpoints[0]!.activated).toBe(true);
+
+    w.cameraX = 560;
+    w.lives = 0;
+    w.status = "gameover";
+    continueFromCheckpoint(w);
+    expect(w.respawnFreezeTimer).toBeGreaterThan(0.4);
+    expect(w.cameraX).toBe(560); // camera did not snap harshly
+
+    // Idle frame ticks timer down and glides camera toward checkpoint without running world physics
+    const timerBeforeIdle = w.respawnFreezeTimer;
+    stepStickerWorld(w, IDLE, 0.02);
+    expect(w.respawnFreezeTimer).toBeLessThan(timerBeforeIdle);
+    expect(w.cameraX).toBeLessThan(560);
+
+    // Player movement immediately cancels freeze
+    stepStickerWorld(w, { ...IDLE, moveX: 1 }, 0.02);
+    expect(w.respawnFreezeTimer).toBe(0);
+
+    // 3. Legacy low boss-arena ledge (y=344, bottom=366 > boss.y 342) auto-lifts cleanly above boss
+    const wBoss = createStickerWorld({
+      ...def,
+      acts: [def.acts[2]!, def.acts[1]!, def.acts[2]!],
+    });
+    const lowLedge = wBoss.platforms.find((p) => p.id === "low-ledge")!;
+    expect(lowLedge.curY + lowLedge.h).toBeLessThanOrEqual(wBoss.boss!.y - 8);
+  });
 });

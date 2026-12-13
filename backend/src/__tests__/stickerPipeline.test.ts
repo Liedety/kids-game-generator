@@ -892,6 +892,21 @@ describe("Sticker Platformer Pipeline & Trends", () => {
           expect(traps.length).toBe(0);
           expect(act.items.length).toBe(0);
           expect(act.platforms.some((p) => p.kind === "breakable" || p.kind === "bridge")).toBe(false);
+          if (act.boss) {
+            for (const p of act.platforms) {
+              if (p.h >= 40 || p.kind === "bounce" || p.kind === "boost") continue;
+              const yRange = p.kind === "moving" && p.moveAxis === "y" ? (p.moveRange ?? 38) : 0;
+              expect(p.y + p.h + yRange).toBeLessThanOrEqual(act.boss.y - 8);
+            }
+          }
+        }
+
+        for (const p of act.platforms) {
+          if (p.kind !== "bridge" || !p.triggerId) continue;
+          const sw = switches.find((s) => s.targetId === p.triggerId);
+          if (sw) {
+            expect(Math.abs(p.y - sw.y)).toBeLessThanOrEqual(1);
+          }
         }
 
         for (const ch of chests) {
@@ -1033,9 +1048,21 @@ describe("Sticker Platformer Pipeline & Trends", () => {
         }
 
         if (act.archetype === "run" || act.archetype === "obby") {
-          expect(act.worldWidth).toBeGreaterThanOrEqual(3000);
+          expect(act.worldWidth).toBeGreaterThanOrEqual(3400);
+          expect(act.worldWidth).toBeLessThanOrEqual(5600);
           expect(act.worldHeight).toBe(640);
           expect(act.checkpoints.length).toBeGreaterThanOrEqual(2);
+          expect(switches.length).toBeLessThanOrEqual(1);
+          expect(chests.length).toBeLessThanOrEqual(2);
+        }
+
+        if (act.archetype === "tower") {
+          expect(act.worldWidth).toBe(1120);
+          expect(act.worldHeight).toBeGreaterThanOrEqual(1650);
+          const steps = act.platforms.filter((p) => /^a\d+-t\d+$/.test(p.id));
+          for (let s = 1; s < steps.length; s += 1) {
+            expect(steps[s - 1]!.y - steps[s]!.y).toBeGreaterThanOrEqual(96);
+          }
         }
       }
     }

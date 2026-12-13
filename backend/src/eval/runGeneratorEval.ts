@@ -63,6 +63,8 @@ async function main() {
   let enemyTrapConflicts = 0;
   let switchBounceConflicts = 0;
   let bossClutter = 0;
+  let misalignedBridges = 0;
+  let lowBossPlatforms = 0;
   let totalMs = 0;
 
   const uniqueBiomes = new Set<string>();
@@ -151,6 +153,23 @@ async function main() {
         ) {
           bossClutter += 1;
         }
+        if (act.boss) {
+          for (const p of act.platforms) {
+            if (p.h >= 40 || p.kind === "bounce" || p.kind === "boost") continue;
+            const yRange = p.kind === "moving" && p.moveAxis === "y" ? (p.moveRange ?? 38) : 0;
+            if (p.y + p.h + yRange > act.boss.y - 8) {
+              lowBossPlatforms += 1;
+            }
+          }
+        }
+      }
+
+      for (const p of act.platforms) {
+        if (p.kind !== "bridge" || !p.triggerId) continue;
+        const sw = (act.switches ?? []).find((s) => s.targetId === p.triggerId);
+        if (sw && Math.abs(p.y - sw.y) > 1) {
+          misalignedBridges += 1;
+        }
       }
 
       for (const sw of act.switches ?? []) {
@@ -227,6 +246,8 @@ async function main() {
     enemyTrapConflicts,
     switchBounceConflicts,
     bossClutter,
+    misalignedBridges,
+    lowBossPlatforms,
     uniqueBiomes: uniqueBiomes.size,
     uniqueTwists: uniqueTwists.size,
     uniqueHeroSvgs: uniqueHeroSvgs.size,
@@ -250,7 +271,9 @@ async function main() {
     itemConflicts > 0 ||
     enemyTrapConflicts > 0 ||
     switchBounceConflicts > 0 ||
-    bossClutter > 0
+    bossClutter > 0 ||
+    misalignedBridges > 0 ||
+    lowBossPlatforms > 0
   ) {
     process.exitCode = 1;
   }

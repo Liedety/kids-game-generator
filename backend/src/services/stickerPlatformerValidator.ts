@@ -107,13 +107,15 @@ function canJumpBetween(
   const desiredBounceHeight = (act.twist ?? def.twist) === "trampoline_chaos" ? 260 : 215;
   const bounceV0 = Math.max(640, Math.sqrt(2 * g * desiredBounceHeight));
   const v0 = hasLocalBounce ? bounceV0 : def.jumpPower;
-  const maxRise = ((v0 * v0) / (2 * g)) * 0.82;
+  const jumpApex = (v0 * v0) / (2 * g);
+  const maxRise = hasLocalBounce ? jumpApex * 0.84 : jumpApex * 1.18;
   if (rise > maxRise) {
     return false;
   }
 
-  const underRoot = Math.max(0, v0 * v0 - 2 * g * rise);
-  const airTime = (v0 + Math.sqrt(underRoot)) / g;
+  const effV0 = !hasLocalBounce && rise > jumpApex * 0.82 ? v0 * 1.24 : v0;
+  const underRoot = Math.max(0, effV0 * effV0 - 2 * g * rise);
+  const airTime = (effV0 + Math.sqrt(underRoot)) / g;
   const speedScale = hasLocalBoost ? 1.42 : 1.0;
   const safeHorizSpan = def.speed * speedScale * airTime * 0.78;
   const gap = horizGapBetween(from, to);
@@ -235,8 +237,8 @@ function repairTargetReachability(
   tag: string
 ): void {
   const g = getEffectiveGravity(def, nextAct);
-  const maxRise = ((def.jumpPower * def.jumpPower) / (2 * g)) * 0.82;
-  const maxBridgeClimb = Math.max(28, Math.floor(maxRise * 0.78));
+  const maxRise = ((def.jumpPower * def.jumpPower) / (2 * g)) * 0.84;
+  const maxBridgeClimb = Math.max(36, Math.floor(maxRise * 0.85));
   const airTime = (2 * def.jumpPower) / g;
   const maxBridgeStepX = Math.max(64, Math.floor(def.speed * airTime * 0.52));
 
