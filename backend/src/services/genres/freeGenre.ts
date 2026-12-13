@@ -364,6 +364,7 @@ export function buildFreeUserPrompt(
   }
   if (input.hero) parts.push(`- Главный герой: ${input.hero}`);
   if (input.goal) parts.push(`- Цель игры: ${input.goal}`);
+  if (input.difficulty) parts.push(`- Сложность: ${input.difficulty}`);
   parts.push("", buildStarterIdeasHint(input, rng));
   parts.push(
     "Верни СТРОГО один JSON FreeBlueprint с 3 разными этапами, заполни introLine и victoryLine на русском без эмодзи."

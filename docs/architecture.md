@@ -1,29 +1,29 @@
-# Архитектура решения «Мобильный генератор 2D-игр для детей»
+# Архитектура решения «ИгроДел» (мобильный генератор 2D-игр для детей)
 
 ## 1. Системная схема (Mermaid)
 
 ```mermaid
 flowchart TB
     subgraph Client["Клиент: Mobile-first PWA + Capacitor Android APK (React + Vite + TS)"]
-        AuthUI["Вход по нику и QR-перенос (ФТ-1)"]
-        CreatorUI["Мастер создания: 3 Scratch-блока + Голос (ФТ-4, Бонус)"]
-        Engine2D["Универсальный 2D Canvas-движок (Platformer / TopDown / Arcade)"]
-        EditorUI["Экран пробы и ИИ-правок v1 -> v2 (ФТ-3)"]
-        CatalogUI["Витрина Roblox-стиля и Профиль / Мои игры (ФТ-5)"]
+        AuthUI["Вход Ник + PIN и переключатель профилей (ФТ-1)"]
+        CreatorUI["Экран идеи: текст, кубик и 3-уровневый голос (ФТ-4, Бонус)"]
+        Engine2D["16-битный Canvas-движок 640x480 (Platformer / Shooter / Puzzle)"]
+        EditorUI["Экран пробы и ИИ-правок v1 -> v2 + смена жанра (ФТ-3)"]
+        CatalogUI["Витрина Roblox-стиля: Популярные / Лучшие / Новые и /play/:id (ФТ-5)"]
     end
 
-    Proxy["Caddy (Авто-HTTPS Let's Encrypt) / Nginx"]
+    Proxy["Caddy (Авто-HTTPS Let's Encrypt) / Nginx (95s timeout)"]
 
-    subgraph Backend["Бэкенд: Node.js + Fastify + TypeScript"]
-        API["REST API + Auth Middleware + CORS + Rate Limiter"]
-        Mod["Модуль модерации: Regex + словарь RU/EN + deepModerateJson (ФТ-6)"]
-        Gen["GameGenerator & GameReviser + Математические валидаторы (BFS / прыжки / границы)"]
-        VoiceSvc["VoiceService: Whisper STT + извлечение идеи"]
-        ThemeLoader["ThemeLoader: динамическая загрузка JSON (ФТ-7)"]
+    subgraph Backend["Бэкенд: Node.js + Fastify (trustProxy) + TypeScript"]
+        API["REST API (23 маршрута) + Auth + User/IP Rate Limiter + PIN Guard"]
+        Mod["3-точечная модерация: hasEmoji, гомоглифы, контакты, deepModerateJson (ФТ-6)"]
+        Gen["GenreRegistry + GameGenerator & GameReviser + Builders + Валидаторы (BFS)"]
+        VoiceSvc["VoiceService: Whisper STT + refine-text + parse-idea (disableReasoning)"]
+        ThemeLoader["ThemeLoader: hot-reload JSON-тем по сигнатуре (ФТ-7)"]
     end
 
     subgraph Storage["Хранилище и конфиги"]
-        DB[("SQLite (WAL): users, sessions, transfer_codes, games, game_likes")]
+        DB[("SQLite (WAL): users (+pin_code), sessions, transfer_codes, games, game_likes")]
         Themes["config/themes/*.json"]
         BanList["config/moderation/banned-words.json"]
     end
@@ -42,9 +42,9 @@ flowchart TB
     API --> DB
     ThemeLoader --> Themes
     Mod --> BanList
-    Gen -->|JSON + timeout + retries| LLM
+    Gen -->|JSON + timeout 45s + retries| LLM
     VoiceSvc -->|Multipart Audio| STT
-    VoiceSvc -->|Parse text| LLM
+    VoiceSvc -->|Parse / refine text| LLM
 ```
 
 ---
@@ -54,55 +54,88 @@ flowchart TB
 ```text
 kids-game-generator/
 ├── package.json                          # npm workspaces + allowScripts (better-sqlite3, esbuild)
-├── .env.example                          # Пресеты облачного LLM, локальной Ollama и STT
-├── docker-compose.yml                    # Локальный и VPS-деплой (+ профиль https с Caddy)
+├── .env.example                          # TRUST_PROXY, пресеты облачного LLM, Ollama, STT и HTTPS_PROXY
+├── docker-compose.yml                    # Локальный (127.0.0.1) и VPS-деплой (+ профиль https с Caddy)
 ├── Caddyfile                             # Обратный прокси с авто-HTTPS и Permissions-Policy для микрофона
 ├── config/
 │   ├── themes/*.json                     # ФТ-7: space, magic-forest, detectives, pirates
 │   └── moderation/banned-words.json      # ФТ-6: внешний словарь запрещённых слов RU/EN
 ├── shared/src/                           # @kids-game/shared — единый источник истины
-│   ├── schemas/                          # sprites.ts, game.ts, theme.ts, api.ts (Zod + TS)
-│   └── fixtures/sampleGames.ts           # 3 эталонные игры для сида и тестов движка
+│   ├── schemas/                          # sprites.ts, blueprint.ts, game.ts, shooter.ts, puzzle.ts, theme.ts, api.ts
+│   ├── utils/                            # emoji.ts (hasEmoji, stripEmojis), puzzleSolver.ts (BFS + deadlock)
+│   └── fixtures/sampleGames.ts           # 6 эталонных стартовых игр (по 2 на каждый жанр)
 ├── backend/src/                          # @kids-game/backend — Fastify + SQLite WAL
-│   ├── db/                               # schema.sql, client.ts (u_lower, WAL), seed.ts
-│   ├── services/                         # auth, themeLoader, moderation, llmClient,
-│   │                                     # passabilityValidators, gameGenerator, gameReviser, voice
+│   ├── config.ts & app.ts                # Конфиг окружения, TRUST_PROXY, CORS и регистрация роутов
+│   ├── db/                               # schema.sql, client.ts (u_lower, WAL, миграции), gameMapper.ts, seed.ts
+│   ├── services/
+│   │   ├── genres/                       # types.ts, index.ts, helpers.ts, platformerGenre.ts, shooterGenre.ts, puzzleGenre.ts
+│   │   ├── builders/                     # common.ts (clampText), platformerBuilder.ts, shooterBuilder.ts, puzzleBuilder.ts
+│   │   ├── platformerValidator.ts        # BFS-достижимость, дедупликация монет/блоков, clamp goalCoinsRequired
+│   │   ├── shooterValidator.ts           # Валидация волн, босса, оружия и текстовых полей
+│   │   ├── puzzleValidator.ts            # BFS-проверка комнат (3 <= parMoves <= 40) и детерминированный fallback
+│   │   ├── gameGenerator.ts & gameReviser.ts
+│   │   ├── llmClient.ts                  # AbortSignal.timeout + транспортные/семантические ретраи
+│   │   ├── moderationService.ts          # 3-точечная модерация + гомоглифы + hasEmoji + deepModerateJson
+│   │   ├── themeLoader.ts                # Загрузка и кэширование config/themes/*.json по сигнатуре
+│   │   ├── voiceService.ts               # Whisper STT + parseIdeaFromAudio + refineTranscript
+│   │   └── authService.ts                # Ник + PIN, SHA-256 токены сессий, одноразовые коды переноса
 │   └── routes/                           # health, themes, auth, gamesCatalog, gamesAi, catalog, voice
-├── frontend/src/                         # @kids-game/frontend — React + Vite + PWA + Capacitor
-│   ├── api/client.ts                     # Типизированный REST-клиент + настраиваемый URL API
-│   ├── engine/                           # GameEngine.tsx, SpriteRenderer.ts (30 спрайтов),
-│   │                                     # modes/{PlatformerMode,TopDownMode,ArcadeMode}.ts
-│   ├── hooks/useVoiceRecorder.ts         # MediaRecorder -> /api/voice/parse-idea + Web Speech fallback
-│   ├── features/                         # auth, creator, editor, catalog, profile
-│   └── android/                          # Проект Capacitor для Android APK
-└── docs/                                 # architecture.md, test-report.md, presentation-outline.md
+└── frontend/src/                         # @kids-game/frontend — React + Vite + PWA + Capacitor
+    ├── api/client.ts                     # Типизированный REST-клиент
+    ├── hooks/                            # useVoiceRecorder.ts (Android -> Web Speech -> MediaRecorder), childSpeechFix.ts
+    ├── engine/                           # PlatformerStage.tsx, platformerCore.ts, shooterCore.ts, puzzleCore.ts,
+    │                                     # pixelSprites.ts (29/26/23/8), pixelParticles16Bit.ts, pixelRenderer16Bit.ts,
+    │                                     # deathEffects.ts, storyIntroCard.ts, levelTransition.ts, victoryScreen.ts, retroAudio.ts
+    └── features/                         # auth/ (AuthScreen, AuthContext, savedAccounts, TransferQrModal),
+                                          # creator/ (CreatorScreen), editor/ (EditorScreen, PlayScreen),
+                                          # catalog/ (CatalogScreen, FeedShowcase, PlayPage, GameCard, shareLink),
+                                          # profile/ (ProfileScreen), theme/ (ThemeContext)
 ```
 
 ---
 
 ## 3. Ключевые архитектурные решения
 
-### 3.1. Единый 2D-контракт и математические валидаторы проходимости
-Вместо текстовых анкет все игры описываются строгим discriminated union `GameDefinitionSchema` (`shared/src/schemas/game.ts`) с тремя режимами (`platformer`, `topdown`, `arcade`) и массивом `levels` (`1..3` уровня). ИИ выбирает режим и масштаб автоматически по идее ребёнка.
+### 3.1. Единые схемы и 16-битный 2D-движок (`shared/` + `frontend/src/engine/`)
+- Все контракты API и структура игры (`GameDefinitionSchema`) описаны в `@kids-game/shared` на Zod.
+- На клиенте работает 16-битный Canvas-движок (`640x480`) с тремя независимыми симуляциями (`platformerCore.ts`, `shooterCore.ts`, `puzzleCore.ts`) и единым слоем спрайтов/эффектов (`pixelSprites.ts`, `pixelParticles16Bit.ts`, `pixelRenderer16Bit.ts`).
+- `PlatformerStage.tsx` обеспечивает мобильное сенсорное управление (`D-Pad` с гистерезисом осей + кнопки `A`/`B`) и клавиатуру по физическим кодам клавиш (`e.code`).
 
-Перед сохранением в БД `passabilityValidators.ts` гарантирует физическую проходимость сгенерированного/отредактированного уровня:
-- **`platformer` (Обби):** проверяет расстояния и перепады высоты между платформами от `spawn` до `goal` и обязательных предметов с учётом гравитации; при слишком широком/высоком разрыве вставляет промежуточную платформу.
-- **`topdown` (Бродилка сверху):** очищает клетки под `spawn`, `exit`, `keys`, `bonuses` и `npc`, затем прогоняет поиск пути **BFS** от старта до каждого ключа и выхода; при замурованном проходе пробивает минимальный коридор.
-- **`arcade` (Аркада):** ограничивает скорости волн допустимыми пределами и проверяет достижимость `targetScore` за время уровня.
+### 3.2. Безопасность, модерация и контроль ИИ (`backend/src/`)
+- **Анонимная аутентификация без ПДн (`ФТ-1`):** при регистрации создаётся профиль с уникальным никнеймом (без учёта регистра, `u_lower`) и опциональным 4-значным PIN (`users.pin_code`); выдаётся 256-битный токен (в таблице `sessions` хранится только SHA-256 хэш). Перенос на второе устройство выполняется через `Ник + PIN` (также в API реализованы 5-минутные одноразовые коды переноса).
+- **3-точечная модерация (`ФТ-6`):**
+  1. При регистрации/проверке никнейма.
+  2. На входе генерации, ИИ-редактирования и голосовых маршрутов (`parse-idea`, `refine-text`).
+  3. На выходе LLM и рекурсивным обходом `deepModerateJson()` перед публикацией.
+  Блокируются телефоны (включая слитные `+7`/`8`), email (включая кириллицу и гомоглифы через `CONTACT_LATIN_HOMOGLYPH_MAP`), внешние ссылки и расширенный список доменов, `@`-хэндлы, **эмодзи (`hasEmoji`)** и словарь `config/moderation/banned-words.json`.
+- **Отказоустойчивость и защита ИИ (`ФТ-2`, `ФТ-3`):**
+  - `LlmClient` контролирует таймаут (`AbortSignal.timeout`, дефолт в Docker `45000` мс), выполняет до 2 транспортных ретраев (`400`/`800` мс) при `429`/`5xx`/сетевых ошибках и до `LLM_MAX_RETRIES` семантических ретраев при битом JSON/Zod.
+  - В `gamesAi.ts` перед записью `INSERT` (`generate`) и `UPDATE` (`revise`) обязательно выполняется `GameDefinitionSchema.safeParse`; при провале ревайза или конфликте версий (`409 VERSION_CONFLICT`) предыдущая версия `v1` в SQLite остаётся нетронутой.
+  - На маршрутах ИИ и голоса действуют двойные лимиты (per-user и per-IP через `createIpRateLimiter`), а на `POST /api/auth/login-pin` — пер-никовый лимит (5 неудачных попыток за 10 минут).
 
-### 3.2. Безопасность, модерация и устойчивость (ФТ-1, ФТ-2, ФТ-6)
-- **Вход без PII (`ФТ-1`):** хранение только `nickname` (Unicode case-insensitive), выдача 256-битного сессионного токена (в SQLite сохраняется SHA-256 хэш) и 5-минутные одноразовые коды переноса профиля с ограничением частоты попыток (`5 / 10 мин`).
-- **3-точечная модерация (`ФТ-6`):** нормализация текста (NFKC, `ё -> е`, гомоглифы, удаление zero-width символов и разделителей) + проверка на телефоны, email, URL/домены, `@`-хэндлы, мессенджеры (`t.me`, `vk.com`, `wa.me`) и словарь `banned-words.json` выполняется:
-  1. При регистрации никнейма.
-  2. На входе генерации и ИИ-редактирования (до обращения к LLM).
-  3. Рекурсивным обходом `deepModerateJson()` по всем полям игры перед публикацией.
-- **Отказоустойчивость (`ФТ-2`, `ФТ-3`):** клиент LLM поддерживает облачные API и локальную Ollama, контролирует таймауты (`AbortSignal.timeout`), делает до `LLM_MAX_RETRIES` ретраев при невалидном JSON/Zod-ошибках; при провале `POST /api/games/:id/revise` старая версия `v1` в SQLite остаётся нетронутой.
+### 3.3. REST API (23 маршрута)
 
-### 3.3. REST API
-| Группа | Маршрут | Назначение |
-| :--- | :--- | :--- |
-| **Система и темы** | `GET /api/health`, `GET /api/themes` | Проверка доступности и динамические темы (`config/themes/*.json`) |
-| **Auth** | `POST /api/auth/register-nickname`, `GET /api/auth/suggest-nickname`, `GET /api/auth/me`, `POST /api/auth/transfer-code`, `POST /api/auth/redeem-transfer` | Вход без PII и QR/код переноса профиля |
-| **Голос** | `POST /api/voice/parse-idea` | Распознавание аудио (Whisper STT) и разбор в `{themeId, hero, goal}` |
-| **Игры и ИИ** | `POST /api/games/generate`, `POST /api/games/:id/revise`, `GET /api/games/mine`, `GET /api/games/:id`, `POST /api/games/:id/publish` | Генерация `v1`, ИИ-правка `v1 -> v2`, черновики и публикация с модерацией |
-| **Каталог** | `GET /api/catalog`, `POST /api/catalog/:id/play`, `POST /api/catalog/:id/like` | Витрина в духе Roblox (`newest` / `popular` / `top_rated`), запуски и лайки |
+| Группа | Маршрут | Доступ и лимиты | Назначение |
+| :--- | :--- | :--- | :--- |
+| **Система и темы** | `GET /api/health` | Открытый | Проверка состояния сервиса |
+| | `GET /api/themes` | Открытый | Динамические темы из `config/themes/*.json` |
+| **Auth** | `POST /api/auth/register-nickname` | Открытый (`25 / 10m` IP) | Создание профиля по никнейму и опциональному PIN |
+| | `GET /api/auth/check-nickname` | Открытый (`60 / 5m` IP) | Проверка доступности и наличия PIN у ника |
+| | `POST /api/auth/login-pin` | Открытый (`10 / 10m` IP + `5 / 10m` по нику) | Вход на устройстве по паре `Ник + PIN` |
+| | `GET /api/auth/pin`, `PUT /api/auth/pin` | `requireAuth` | Получение и смена 4-значного PIN |
+| | `GET /api/auth/suggest-nickname` | Открытый | Генератор детского никнейма |
+| | `GET /api/auth/me` | `requireAuth` | Текущий профиль пользователя |
+| | `POST /api/auth/transfer-code` | `requireAuth` (`10 / 5m`) | Выпуск одноразового 5-минутного кода переноса |
+| | `POST /api/auth/redeem-transfer` | Открытый (`5 / 10m` IP) | Активация кода переноса на новом устройстве |
+| **Голос** | `POST /api/voice/parse-idea` | `optionalAuth` (`25 / 5m` user/IP + `20 / 5m` IP) | Whisper STT + разбор в `{mode, themeId, hero, goal}` |
+| | `POST /api/voice/refine-text` | `optionalAuth` (`15 / 5m` user/IP + `30 / 5m` IP) | Очистка и уточнение диктовки `Web Speech API` |
+| **Игры и ИИ** | `POST /api/games/generate` | `requireAuth` (`30 / 5m` user + `60 / 5m` IP) | Генерация `v1`, авто-матчинг `themeId`, валидация схемы |
+| | `POST /api/games/:id/revise` | `requireAuth` (`30 / 5m` user + `60 / 5m` IP) | ИИ-правка `v1 -> v2`, смена жанра, `409 VERSION_CONFLICT` |
+| | `GET /api/games/mine` | `requireAuth` | Список черновиков и опубликованных игр автора |
+| | `GET /api/games/:id` | `optionalAuth` | Получение игры (черновик — только автору, иначе `published`) |
+| | `POST /api/games/:id/publish` | `requireAuth` | Глубокая модерация JSON и публикация в каталог |
+| | `POST /api/games/:id/remix` | `requireAuth` (`20 / 5m`) | Копирование опубликованной игры в черновик игрока |
+| | `DELETE /api/games/:id` | `requireAuth` | Удаление игры автором |
+| **Каталог** | `GET /api/catalog` | `optionalAuth` | Витрина (`sort`, `theme`, `mode`, `q`, пагинация) |
+| | `POST /api/catalog/:id/play` | Открытый (`30 / 1m` IP) | Учёт запуска игры |
+| | `POST /api/catalog/:id/like` | `requireAuth` | Переключение лайка игры |

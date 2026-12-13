@@ -26,6 +26,7 @@ import {
   type HeroDef,
 } from "@kids-game/shared";
 import {
+  clampText,
   generateFreshSeed,
   mulberry32,
   sanitizeRussianLabel,
@@ -1109,25 +1110,21 @@ export function buildFreeFromBlueprint(
       : heroFreeAction === "slash"
         ? "удар"
         : "импульс";
-  const cleanTitle =
-    stripEmojis(bp.title).trim().slice(0, 80) || "Свободное приключение";
-  const safeTitle = cleanTitle.length >= 2 ? cleanTitle : "Свободное приключение";
-  const cleanSummary =
-    stripEmojis(bp.summary).trim().slice(0, 220) ||
-    "Увлекательное приключение с видом сверху";
-  const safeSummary =
-    cleanSummary.length >= 4
-      ? cleanSummary
-      : "Увлекательное приключение с видом сверху";
-  const cleanGenre = stripEmojis(bp.genre).trim().slice(0, 32);
-  const safeGenre = cleanGenre.length >= 2 ? cleanGenre : "Приключение";
-  const cleanThemeId = bp.themeId.trim().slice(0, 40);
-  const safeThemeId = cleanThemeId.length >= 2 ? cleanThemeId : "custom";
-  const cleanControls = stripEmojis(bp.controlsHint).trim().slice(0, 160);
-  const safeControls =
-    cleanControls.length >= 3
-      ? cleanControls
-      : `Крестовина — движение, A — ${actionLabel}, B — рывок`;
+  const safeTitle = clampText(bp.title, 2, 80, "Свободное приключение");
+  const safeSummary = clampText(
+    bp.summary,
+    4,
+    220,
+    "Увлекательное приключение с видом сверху"
+  );
+  const safeGenre = clampText(bp.genre, 2, 32, "Приключение");
+  const safeThemeId = clampText(bp.themeId, 2, 40, "custom");
+  const safeControls = clampText(
+    bp.controlsHint,
+    3,
+    160,
+    `Крестовина — движение, A — ${actionLabel}, B — рывок`
+  );
   const cleanIntro = sanitizeRussianStoryLine(bp.introLine);
   const cleanVictory = sanitizeRussianStoryLine(bp.victoryLine);
 
@@ -1157,6 +1154,16 @@ export function buildFreeFromBlueprint(
       ...s,
       name: stages[idx].name,
       seed: resolvedStageSeeds[idx],
+      ...(s.boss
+        ? {
+            boss: {
+              ...s.boss,
+              name:
+                stages[idx].boss?.name ??
+                sanitizeRussianLabel(s.boss.name, "Главарь", 28),
+            },
+          }
+        : {}),
     })),
   };
 

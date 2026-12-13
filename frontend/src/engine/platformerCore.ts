@@ -1616,6 +1616,7 @@ function triggerMysteryBlock(
   } else {
     state.score += 10;
     state.coinsCollected += 1;
+    state.levelCoinsGotCount += 1;
     state.coinBounceT = 0.15;
     emitStarBurst16Bit(state.particles, cx, p.y - 2, palette.accent, 4);
     addBurst(state, cx, p.y - 2, palette.accent, 6);

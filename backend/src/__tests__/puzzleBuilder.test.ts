@@ -394,4 +394,38 @@ describe("Puzzle builder, validator, genre registry & Russian-only text sanitize
     }
     expect(repairedGrids.size).toBeGreaterThanOrEqual(3);
   });
+
+  it("replaces puzzle rooms whose parMoves exceed 40 in validateAndSanitizePuzzleGame (P2-2)", () => {
+    const built = buildPuzzleFromBlueprint(BASE_PUZZLE_BP);
+    const tooLongGrid = [
+      "############",
+      "#K.........#",
+      "#.##########",
+      "#.........T#",
+      "#.##D#######",
+      "#..........#",
+      "#..........#",
+      "############",
+    ];
+    const invalidDef = structuredClone(built);
+    invalidDef.puzzle!.rooms[0] = {
+      ...invalidDef.puzzle!.rooms[0],
+      width: 12,
+      height: 8,
+      grid: tooLongGrid,
+      spawn: { x: 10, y: 1 },
+      crates: [{ x: 8, y: 5 }],
+      parMoves: 10,
+    };
+    const beforeBfs = solvePuzzleRoomBfs(invalidDef.puzzle!.rooms[0]);
+    expect(beforeBfs.solvable).toBe(true);
+    expect(beforeBfs.parMoves).toBeGreaterThan(40);
+
+    const sanitized = validateAndSanitizePuzzleGame(invalidDef);
+    expect(sanitized.puzzle!.rooms[0].grid).not.toEqual(tooLongGrid);
+    for (const room of sanitized.puzzle!.rooms) {
+      expect(room.parMoves).toBeGreaterThanOrEqual(3);
+      expect(room.parMoves).toBeLessThanOrEqual(40);
+    }
+  });
 });

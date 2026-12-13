@@ -6,6 +6,7 @@ import {
   type GameMode,
   type GenerateGameRequest,
   type ReviseGameRequest,
+  type ThemeConfig,
 } from "@kids-game/shared";
 import { z } from "zod";
 import { AppError } from "../errors.js";
@@ -37,6 +38,7 @@ export interface ReviseGameOptions {
   simulateError?: string;
   headers?: Record<string, string | string[] | undefined>;
   freeModeEnabled?: boolean;
+  themeConfig?: ThemeConfig;
 }
 
 const ReviseEnvelopeSchema = z.object({
@@ -151,7 +153,9 @@ export async function reviseGame(
     const genInput: GenerateGameRequest = {
       mode: targetMode,
       themeId: snapshot.themeId,
-      hero: snapshot.hero.name,
+      hero: input.hero?.trim() || snapshot.hero.name,
+      difficulty: input.difficulty ?? snapshot.difficulty,
+      ...(input.goal?.trim() ? { goal: input.goal.trim() } : {}),
       freeIdea: `Переделай игру «${snapshot.title}» (${snapshot.summary}) в новый жанр. Пожелание игрока: ${input.instruction}`,
       ...(snapshot.coverArt ? { coverArt: snapshot.coverArt } : {}),
     };
@@ -160,6 +164,7 @@ export async function reviseGame(
       simulateError: options?.simulateError,
       headers: options?.headers,
       freeModeEnabled,
+      themeConfig: options?.themeConfig,
     });
     const cleanInstruction = stripEmojis(input.instruction).slice(0, 140);
     return {

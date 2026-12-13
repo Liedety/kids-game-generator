@@ -26,6 +26,7 @@ export interface LlmClientConfig {
   model: string;
   timeoutMs: number;
   maxRetries: number;
+  retryBaseDelayMs?: number;
   allowTestHeaders: boolean;
   fetchImpl?: typeof fetch;
 }
@@ -197,6 +198,12 @@ export class LlmClient {
         Number.isFinite(parsedRetries) && parsedRetries >= 0
           ? Math.floor(parsedRetries)
           : 2,
+      retryBaseDelayMs:
+        config?.retryBaseDelayMs !== undefined &&
+        Number.isFinite(config.retryBaseDelayMs) &&
+        config.retryBaseDelayMs >= 0
+          ? config.retryBaseDelayMs
+          : 400,
       allowTestHeaders:
         config?.allowTestHeaders ?? process.env.ALLOW_TEST_HEADERS === "true",
       fetchImpl: config?.fetchImpl,
@@ -356,10 +363,38 @@ export class LlmClient {
       );
     }
 
-    return this.postChatCompletion(
-      messages,
-      options,
-      Boolean(options?.expectJson)
+    const maxTransportRetries = Math.min(2, Math.max(0, this.config.maxRetries));
+    const baseDelayMs = this.config.retryBaseDelayMs ?? 400;
+
+    for (let attempt = 0; attempt <= maxTransportRetries; attempt += 1) {
+      try {
+        return await this.postChatCompletion(
+          messages,
+          options,
+          Boolean(options?.expectJson)
+        );
+      } catch (err) {
+        const isTransient =
+          err instanceof LlmError &&
+          err.retryable &&
+          (err.code === "LLM_HTTP_ERROR" || err.code === "LLM_NETWORK_ERROR");
+        if (!isTransient || attempt >= maxTransportRetries) {
+          throw err;
+        }
+        const delayMs = baseDelayMs * (attempt + 1);
+        if (delayMs > 0) {
+          await new Promise<void>((resolve) => {
+            setTimeout(resolve, delayMs);
+          });
+        }
+      }
+    }
+
+    throw new LlmError(
+      "LLM_NETWORK_ERROR",
+      "Не удалось связаться с LLM-сервером.",
+      true,
+      502
     );
   }
 

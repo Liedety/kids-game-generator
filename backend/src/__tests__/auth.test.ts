@@ -400,4 +400,55 @@ describe("health, SQLite, CORS, and auth (ФТ-1)", () => {
       await app.close();
     }
   });
+
+  it("rate limits failed POST /api/auth/login-pin attempts per nickname across IPs and resets on success or after 10 min (P1-6)", async () => {
+    let nowMs = new Date("2026-12-13T00:00:00.000Z").getTime();
+    const app = await buildApp({
+      now: () => new Date(nowMs),
+      config: { databasePath: ":memory:", trustProxy: true },
+    });
+
+    try {
+      const reg = await app.inject({
+        method: "POST",
+        url: "/api/auth/register-nickname",
+        headers: { "x-forwarded-for": "192.0.2.1" },
+        payload: { nickname: "ПинЗащита7", pin: "2468" },
+      });
+      expect(reg.statusCode).toBe(201);
+
+      for (let i = 0; i < 5; i += 1) {
+        const wrong = await app.inject({
+          method: "POST",
+          url: "/api/auth/login-pin",
+          headers: { "x-forwarded-for": `192.0.2.${i + 10}` },
+          payload: { nickname: i % 2 === 0 ? "ПинЗащита7" : "пинзащита7", pin: "0000" },
+        });
+        expect(wrong.statusCode).toBe(401);
+      }
+
+      // 6th attempt from yet another IP is blocked for the same nickname
+      const blocked = await app.inject({
+        method: "POST",
+        url: "/api/auth/login-pin",
+        headers: { "x-forwarded-for": "192.0.2.99" },
+        payload: { nickname: "ПинЗащита7", pin: "2468" },
+      });
+      expect(blocked.statusCode).toBe(429);
+      expect(ApiErrorResponseSchema.parse(blocked.json()).error.code).toBe("RATE_LIMITED");
+
+      // Advance clock past 10-minute window -> allowed again and resets on success
+      nowMs += 10 * 60 * 1000 + 1000;
+
+      const okRes = await app.inject({
+        method: "POST",
+        url: "/api/auth/login-pin",
+        headers: { "x-forwarded-for": "192.0.2.100" },
+        payload: { nickname: "ПинЗащита7", pin: "2468" },
+      });
+      expect(okRes.statusCode).toBe(200);
+    } finally {
+      await app.close();
+    }
+  });
 });

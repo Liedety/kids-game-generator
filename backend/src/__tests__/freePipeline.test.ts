@@ -830,4 +830,54 @@ describe("Phase 3: Free mode backend pipeline (builder, validator, archetypes, g
       }
     }
   });
+
+  it("moderates emojis/contacts in free names and clamps short/emoji-polluted fields before GameDefinitionSchema", () => {
+    const mod = createModerationService();
+    const bp = makeSampleFreeBlueprint();
+    bp.stages[2].win = { type: "defeat_boss" };
+    bp.stages[2].boss = {
+      name: "Главарь Башни",
+      sprite: "golem",
+      pattern: "charge",
+      hp: 5,
+    };
+    const cleanBuilt = buildFreeFromBlueprint(bp, 4242);
+
+    const pollutedEmoji = structuredClone(cleanBuilt);
+    pollutedEmoji.free!.stages[0].name = "Этап \u{1F680}";
+    expect(mod.moderateGameDefinition(pollutedEmoji).ok).toBe(false);
+
+    const pollutedContact = structuredClone(cleanBuilt);
+    pollutedContact.free!.stages[2].boss!.name = "Босс t.me/badchat";
+    expect(mod.moderateGameDefinition(pollutedContact).ok).toBe(false);
+
+    const pollutedEntityContact = structuredClone(cleanBuilt);
+    pollutedEntityContact.freeBlueprint!.entities[0].name = "Кот kid@mail.ru";
+    expect(mod.moderateGameDefinition(pollutedEntityContact).ok).toBe(false);
+
+    const dirtyBp = makeSampleFreeBlueprint();
+    dirtyBp.title = "\u{1F680} А";
+    dirtyBp.summary = "\u{1F525} ок";
+    dirtyBp.genre = "Ж";
+    dirtyBp.themeId = "x";
+    dirtyBp.controlsHint = "АБ";
+    dirtyBp.stages[0].name = "Э \u{1F680}";
+    dirtyBp.stages[2].win = { type: "defeat_boss" };
+    dirtyBp.stages[2].boss = {
+      name: "\u{1F479} Босс",
+      sprite: "golem",
+      pattern: "burst",
+      hp: 4,
+    };
+
+    const sanitized = buildFreeFromBlueprint(dirtyBp, 9911);
+    expect(hasEmoji(JSON.stringify(sanitized))).toBe(false);
+    expect(sanitized.title.length).toBeGreaterThanOrEqual(2);
+    expect(sanitized.summary.length).toBeGreaterThanOrEqual(4);
+    expect(sanitized.genre.length).toBeLessThanOrEqual(32);
+    expect(sanitized.themeId.length).toBeGreaterThanOrEqual(2);
+    expect(sanitized.controlsHint.length).toBeGreaterThanOrEqual(3);
+    expect(sanitized.freeBlueprint?.stages[2].boss?.name).toBe("Босс");
+    expect(GameDefinitionSchema.safeParse(sanitized).success).toBe(true);
+  });
 });

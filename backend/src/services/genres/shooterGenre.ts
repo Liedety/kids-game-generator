@@ -99,6 +99,7 @@ function buildShooterUserPrompt(input: GenerateGameRequest): string {
   if (input.themeId && input.themeId !== "custom") parts.push(`- themeId: ${input.themeId}`);
   if (input.hero) parts.push(`- Главный герой: ${input.hero}`);
   if (input.goal) parts.push(`- Цель игры: ${input.goal}`);
+  if (input.difficulty) parts.push(`- Сложность: ${input.difficulty}`);
   parts.push(
     `- Рекомендуемый порядок формаций волн (можешь варьировать, не повторяй подряд): ${suggestedWaves.join(" -> ")}`
   );
@@ -122,6 +123,7 @@ export function buildShooterReviserSystemPrompt(): string {
     "- hero.accessoryColor: #RRGGBB (контрастный цвет аксессуара)",
     "- hero.color: #RRGGBB (основной цвет героя)",
     `- hero.projectileKind: ${PROJECTILE_KINDS.join(", ")}`,
+    "- weaponStyle: rapid | twin | heavy (стиль стрельбы: скорострельный, двойной или тяжёлый)",
     "- hero.customSpriteHalf (опционально): ровно 12 строк по 6 символов из [.1234] (левая половина 12x12, зеркалится). Используй ТОЛЬКО если ребёнок попросил экзотического героя, которого нет в hero.sprite.",
     `- biome: ${BIOME_TYPES.join(", ")}`,
     `- weather: ${WEATHER_TYPES.join(", ")}`,

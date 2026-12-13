@@ -84,6 +84,7 @@ function buildPuzzleUserPrompt(input: GenerateGameRequest): string {
   if (input.themeId && input.themeId !== "custom") parts.push(`- themeId: ${input.themeId}`);
   if (input.hero) parts.push(`- Главный герой: ${input.hero}`);
   if (input.goal) parts.push(`- Цель игры: ${input.goal}`);
+  if (input.difficulty) parts.push(`- Сложность: ${input.difficulty}`);
   parts.push(buildCreativeDirectorBrief("puzzle", input));
   parts.push(
     "Сделай 4–6 разнообразных комнат (чередуй ice, key_door, cracked), подбери тематический crateStyle (chest, battery, book, crystal, barrel), экипировку героя и заполни introLine и victoryLine строго на русском языке без эмодзи."

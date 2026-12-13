@@ -39,7 +39,7 @@ export const HeroDefSchema = z.object({
   color: HexColorSchema.default("#E5B24C"),
   speed: z.number().min(45).max(130).default(74),
   jumpForce: z.number().min(115).max(215).default(154),
-  gravity: z.number().min(240).max(460).default(330),
+  gravity: z.number().min(200).max(460).default(330),
   maxJumps: z.number().int().min(1).max(3).default(2),
   dashEnabled: z.boolean().default(true),
   action: HeroActionSchema.optional(),
@@ -112,14 +112,14 @@ export const PlatformerBlueprintSchema = z.object({
   summary: z.string().trim().min(4).max(220),
   introLine: z.string().trim().min(4).max(110).optional(),
   victoryLine: z.string().trim().min(4).max(110).optional(),
-  genre: z.string().trim().min(2).max(60).default("Платформер"),
-  themeId: z.string().trim().min(1).max(40).default("custom"),
+  genre: z.string().trim().min(2).max(32).default("Платформер"),
+  themeId: z.string().trim().min(2).max(40).default("custom"),
   accentColor: HexColorSchema.default("#E3B341"),
   coverArt: CoverArtIdSchema.nullable().optional(),
   controlsHint: z
     .string()
     .trim()
-    .min(2)
+    .min(3)
     .max(160)
     .default("Крестовина — бег, A — прыжок, B — действие"),
   difficulty: DifficultySchema.default("normal"),

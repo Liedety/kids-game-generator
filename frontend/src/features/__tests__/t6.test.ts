@@ -20,7 +20,10 @@ import {
   updateSavedAccountAvatar,
   upsertSavedAccount,
 } from "../auth/savedAccounts.ts";
-import { parseTranscriptLocally } from "../../hooks/useVoiceRecorder.ts";
+import {
+  parseTranscriptLocally,
+  pickAudioFilename,
+} from "../../hooks/useVoiceRecorder.ts";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const FRONTEND_SRC = path.resolve(__dirname, "../..");
@@ -310,5 +313,37 @@ describe("T6 UI, API Client, Auth/QR & Voice Fallback", () => {
     const remaining = removeSavedAccountById("u-2");
     expect(remaining).toHaveLength(1);
     expect(remaining[0].userId).toBe("u-1");
+  });
+
+  it("picks audio filename by mimeType, omits Tailscale in network error, and passes mode in getCatalog", async () => {
+    expect(pickAudioFilename("audio/mp4")).toBe("idea.mp4");
+    expect(pickAudioFilename("audio/ogg;codecs=opus")).toBe("idea.ogg");
+    expect(pickAudioFilename("audio/wav")).toBe("idea.wav");
+    expect(pickAudioFilename("audio/webm")).toBe("idea.webm");
+
+    const fetchMock = vi
+      .fn()
+      .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ items: [], total: 0 }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        })
+      );
+    vi.stubGlobal("fetch", fetchMock);
+
+    let networkMsg = "";
+    try {
+      await apiClient.getCatalog({ mode: "puzzle" });
+    } catch (err) {
+      if (err instanceof ApiClientError) {
+        networkMsg = err.message;
+      }
+    }
+    expect(networkMsg).toBeTruthy();
+    expect(networkMsg).not.toContain("Tailscale");
+
+    await apiClient.getCatalog({ mode: "puzzle", theme: "detectives" });
+    expect(String(fetchMock.mock.calls[1][0])).toContain("mode=puzzle");
   });
 });

@@ -144,4 +144,37 @@ describe("moderationService (ФТ-6)", () => {
       ])
     );
   });
+
+  it("blocks emojis in moderateText (P0-3)", () => {
+    const res = moderation.moderateText("Весёлый кот в космосе \u{1F680}", "freeIdea");
+    expect(res.ok).toBe(false);
+    expect(res.violations).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          type: "invalid_schema",
+          field: "freeIdea",
+        }),
+      ])
+    );
+  });
+
+  it("blocks Cyrillic/homoglyph emails, glued phones, Cyrillic handles, and extended TLDs (P1-2)", () => {
+    const bypassSamples = [
+      "Напиши на иван@mail.ru",
+      "Пиши kid@почта.рф",
+      "Пиши user@gmаil.com",
+      "Звони тел89991234567",
+      "Номер номер+79991234567",
+      "Я @иван",
+      "Мой тг@cool_kid",
+      "Смотри bit.ly/abc123",
+      "Заходи на play.online",
+      "Чат t.mе/secret",
+    ];
+
+    for (const sample of bypassSamples) {
+      const res = moderation.moderateText(sample, "freeIdea");
+      expect(res.ok, `Expected bypass sample to be blocked: ${sample}`).toBe(false);
+    }
+  });
 });
