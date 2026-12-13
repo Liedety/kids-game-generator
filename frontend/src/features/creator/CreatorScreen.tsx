@@ -14,10 +14,26 @@ import type {
 import {
   AlertCircle,
   ArrowRight,
+  Castle,
+  Compass,
+  Crown,
   Dices,
+  Flame,
+  Gamepad2,
+  Ghost,
+  Maximize2,
   Mic,
+  Moon,
   RefreshCw,
+  Rocket,
+  Search,
+  Shield,
+  Sparkles,
   Square,
+  Star,
+  Trees,
+  X,
+  Zap,
 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { ApiClientError, apiClient } from "../../api/client.ts";
@@ -54,6 +70,69 @@ interface PendingCreatorDraft {
   meta?: ParsedCreatorMeta | null;
 }
 
+interface CreatorModifier {
+  id: string;
+  label: string;
+  shortName: string;
+  snippet: string;
+  icon: "Flame" | "Moon" | "Zap" | "Maximize2" | "Crown";
+  color: string;
+}
+
+const CREATOR_MODIFIERS: readonly CreatorModifier[] = [
+  { id: "lava", label: "+ Лава", shortName: "Лава", snippet: "поднимается лава снизу", icon: "Flame", color: "#EF4444" },
+  { id: "night", label: "+ Ночь", shortName: "Ночь", snippet: "ночной режим с фонариком", icon: "Moon", color: "#6366F1" },
+  { id: "bounce", label: "+ Батуты", shortName: "Батуты", snippet: "супер-батуты", icon: "Zap", color: "#10B981" },
+  { id: "giant", label: "+ Гигант", shortName: "Гигант", snippet: "гигантский герой", icon: "Maximize2", color: "#F59E0B" },
+  { id: "boss", label: "+ Босс", shortName: "Босс", snippet: "сильный финальный босс", icon: "Crown", color: "#EC4899" },
+];
+
+function ModifierIcon({ icon, color }: { icon: CreatorModifier["icon"]; color: string }) {
+  const props = { size: 13, strokeWidth: 2.3, color };
+  switch (icon) {
+    case "Flame":
+      return <Flame {...props} />;
+    case "Moon":
+      return <Moon {...props} />;
+    case "Zap":
+      return <Zap {...props} />;
+    case "Maximize2":
+      return <Maximize2 {...props} />;
+    case "Crown":
+      return <Crown {...props} />;
+  }
+}
+
+function ThemeIcon({ name, color }: { name: string; color?: string }) {
+  const props = { size: 14, strokeWidth: 2.3, color };
+  switch (name) {
+    case "Rocket":
+      return <Rocket {...props} />;
+    case "Trees":
+      return <Trees {...props} />;
+    case "Compass":
+      return <Compass {...props} />;
+    case "Search":
+      return <Search {...props} />;
+    case "Castle":
+      return <Castle {...props} />;
+    case "Crown":
+      return <Crown {...props} />;
+    case "Flame":
+      return <Flame {...props} />;
+    case "Ghost":
+      return <Ghost {...props} />;
+    case "Star":
+      return <Star {...props} />;
+    case "Shield":
+      return <Shield {...props} />;
+    case "Gamepad2":
+      return <Gamepad2 {...props} />;
+    default:
+      return <Sparkles {...props} />;
+  }
+}
+
 function buildMetaFromVoice(parsed: VoiceParseIdeaResponse): ParsedCreatorMeta | null {
   const meta: ParsedCreatorMeta = {};
   if (parsed.mode) meta.mode = parsed.mode;
@@ -87,6 +166,8 @@ export function CreatorScreen() {
     () => initialDraft.meta ?? null
   );
   const [themes, setThemes] = useState<ThemeConfig[]>([]);
+  const [selectedThemeId, setSelectedThemeId] = useState<string | null>(null);
+  const [selectedMods, setSelectedMods] = useState<string[]>([]);
   const [voiceReady, setVoiceReady] = useState(false);
   const [diceRolling, setDiceRolling] = useState(false);
   const [wipingOut, setWipingOut] = useState(false);
@@ -116,12 +197,47 @@ export function CreatorScreen() {
     };
   }, []);
 
+  const selectedTheme = useMemo(
+    () => themes.find((t) => t.id === selectedThemeId) ?? null,
+    [themes, selectedThemeId]
+  );
+
   const launchGeneration = useCallback(
     async (textValue: string) => {
-      const cleaned = textValue.trim();
-      if (cleaned.length < 3) {
+      const typed = textValue.trim();
+      const modSnippets = CREATOR_MODIFIERS.filter((m) =>
+        selectedMods.includes(m.id)
+      ).map((m) => m.snippet);
+
+      let composedIdea = "";
+      let effectiveMeta: ParsedCreatorMeta | null = parsedMeta ? { ...parsedMeta } : null;
+
+      if (typed.length >= 3) {
+        const missingMods = modSnippets.filter(
+          (snippet) => !typed.toLowerCase().includes(snippet.toLowerCase())
+        );
+        composedIdea =
+          missingMods.length > 0 ? `${typed}, ${missingMods.join(", ")}` : typed;
+        if (selectedTheme) {
+          effectiveMeta = { ...(effectiveMeta ?? {}), themeId: selectedTheme.id };
+        }
+      } else if (selectedTheme) {
+        const heroName = selectedTheme.suggestedHeroes[0]?.name ?? "Герой";
+        const goalText =
+          selectedTheme.suggestedGoals[0] ?? "пройти уровень и победить";
+        const baseIdea = `${selectedTheme.title}: ${heroName} — ${goalText}`;
+        composedIdea =
+          modSnippets.length > 0
+            ? `${baseIdea}, ${modSnippets.join(", ")}`
+            : baseIdea;
+        effectiveMeta = {
+          themeId: selectedTheme.id,
+          hero: heroName,
+          goal: goalText,
+        };
+      } else {
         setError({
-          message: "Скажи или напиши идею для игры.",
+          message: "Скажи, напиши идею или выбери тему.",
           retryable: false,
         });
         return;
@@ -131,7 +247,7 @@ export function CreatorScreen() {
         try {
           sessionStorage.setItem(
             PENDING_IDEA_KEY,
-            JSON.stringify({ idea: cleaned, meta: parsedMeta })
+            JSON.stringify({ idea: composedIdea, meta: effectiveMeta })
           );
         } catch {
           // Ignore storage errors
@@ -145,8 +261,8 @@ export function CreatorScreen() {
       setError(null);
       try {
         const res = await apiClient.generateGame({
-          ...(parsedMeta ?? {}),
-          freeIdea: cleaned,
+          ...(effectiveMeta ?? {}),
+          freeIdea: composedIdea,
         });
         try {
           sessionStorage.removeItem(PENDING_IDEA_KEY);
@@ -188,7 +304,7 @@ export function CreatorScreen() {
         }
       }
     },
-    [navigate, parsedMeta, user]
+    [navigate, parsedMeta, selectedMods, selectedTheme, user]
   );
 
   const handleVoiceParsed = useCallback((parsed: VoiceParseIdeaResponse) => {
@@ -280,6 +396,8 @@ export function CreatorScreen() {
     const candidates = pool.filter((item) => item.text !== idea.trim());
     const chosen =
       candidates[Math.floor(Math.random() * candidates.length)] ?? pool[0];
+    setSelectedThemeId(null);
+    setSelectedMods([]);
     setIdea(chosen.text);
     setParsedMeta(chosen.meta);
     setError(null);
@@ -289,6 +407,14 @@ export function CreatorScreen() {
     playRetroSfx("coin", false);
     window.setTimeout(() => setDiceRolling(false), 520);
   };
+
+  const activeModNames = CREATOR_MODIFIERS.filter((m) =>
+    selectedMods.includes(m.id)
+  ).map((m) => m.shortName);
+  const sendReady =
+    (voiceReady || Boolean(selectedTheme) || selectedMods.length > 0) &&
+    (idea.trim().length >= 3 || Boolean(selectedTheme)) &&
+    !generating;
 
   const barMultipliers = [0.55, 0.85, 1, 0.72, 1, 0.85, 0.55];
 
@@ -361,71 +487,164 @@ export function CreatorScreen() {
               {errorMessage}
               {error?.violations && error.violations.length > 0 ? ` — ${error.violations[0]}` : ""}
             </span>
+            {error?.retryable && !generating && (idea.trim().length >= 3 || Boolean(selectedTheme)) && (
+              <button
+                type="button"
+                className="studio-retry-btn"
+                onClick={() => void launchGeneration(idea)}
+              >
+                <RefreshCw size={12} />
+                <span>Повторить</span>
+              </button>
+            )}
           </div>
         ) : generating ? (
           <span className="studio-status-hint">Собираю 3 уровня и героев...</span>
         ) : isVoiceBusy ? (
           <span className="studio-status-hint">Слушаю идею...</span>
-        ) : voiceReady ? (
+        ) : activeModNames.length > 0 ? (
+          <span className="studio-status-hint" style={{ color: "var(--gbc-accent)" }}>
+            Фишки: {activeModNames.join(", ")} — жми стрелку!
+          </span>
+        ) : sendReady ? (
           <span className="studio-status-hint" style={{ color: "var(--gbc-accent)" }}>
             Нажми стрелку справа!
           </span>
         ) : null}
       </div>
 
-      {/* Input Row: Dice (Left) + Idea Input (Center) + Send Arrow (Right) */}
-      <form
-        onSubmit={handleSubmit}
-        className="studio-input-row"
-      >
-        <button
-          type="button"
-          onClick={handleRollDice}
-          disabled={generating || isListening}
-          aria-label="Случайная идея"
-          title="Случайная идея"
-          className={`clay-icon-btn gbc-dice-btn ${diceRolling ? "is-rolling" : ""}`}
-        >
-          <Dices size={20} strokeWidth={2.3} />
-        </button>
+      {/* Unified Bottom Composer Tray (Variant E1): Locked Theme Pill + Gameplay Modifiers */}
+      <div className="studio-composer-tray">
+        {themes.length > 0 && (
+          <div className="studio-tray-strip" role="region" aria-label="Темы и фишки для игры">
+            {!selectedTheme ? (
+              themes.map((theme) => (
+                <button
+                  key={theme.id}
+                  type="button"
+                  disabled={generating || isListening}
+                  className="studio-tray-chip"
+                  onClick={() => {
+                    setSelectedThemeId(theme.id);
+                    setError(null);
+                    voice.clearError();
+                    setVoiceReady(true);
+                    playRetroSfx("switch", false);
+                  }}
+                >
+                  <ThemeIcon name={theme.icon} color={theme.accentColor} />
+                  <span>{theme.title}</span>
+                </button>
+              ))
+            ) : (
+              <>
+                <button
+                  type="button"
+                  disabled={generating || isListening}
+                  className="studio-tray-chip is-theme-on"
+                  aria-label={`Убрать тему ${selectedTheme.title}`}
+                  onClick={() => {
+                    setSelectedThemeId(null);
+                    setSelectedMods([]);
+                    if (idea.trim().length < 3) setVoiceReady(false);
+                    playRetroSfx("switch", false);
+                  }}
+                >
+                  <ThemeIcon name={selectedTheme.icon} color="currentColor" />
+                  <span>{selectedTheme.title}</span>
+                  <X size={12} strokeWidth={2.8} />
+                </button>
+                {CREATOR_MODIFIERS.map((mod) => {
+                  const isModOn = selectedMods.includes(mod.id);
+                  return (
+                    <button
+                      key={mod.id}
+                      type="button"
+                      disabled={generating || isListening}
+                      className={`studio-tray-chip ${isModOn ? "is-mod-on" : ""}`}
+                      onClick={() => {
+                        setSelectedMods((prev) =>
+                          prev.includes(mod.id)
+                            ? prev.filter((item) => item !== mod.id)
+                            : [...prev, mod.id]
+                        );
+                        setVoiceReady(true);
+                        setError(null);
+                        voice.clearError();
+                        playRetroSfx("switch", false);
+                      }}
+                    >
+                      <ModifierIcon
+                        icon={mod.icon}
+                        color={isModOn ? "var(--gbc-accent)" : mod.color}
+                      />
+                      <span>{mod.label}</span>
+                    </button>
+                  );
+                })}
+              </>
+            )}
+          </div>
+        )}
 
-        <input
-          type="text"
-          className={`clay-input ${hasError ? "is-error" : ""} ${errorFlash ? "is-shaking" : ""}`}
-          placeholder="Напиши или надиктуй идею..."
-          maxLength={320}
-          disabled={generating}
-          value={idea}
-          onChange={(e) => {
-            const nextVal = e.target.value;
-            setIdea(nextVal);
-            setParsedMeta(null);
-            voice.cancelRefine();
-            if (nextVal.trim().length < 3) {
-              setVoiceReady(false);
+        {/* Input Row: Dice (Left) + Idea Input (Center) + Send Arrow (Right) */}
+        <form
+          onSubmit={handleSubmit}
+          className="studio-input-row"
+        >
+          <button
+            type="button"
+            onClick={handleRollDice}
+            disabled={generating || isListening}
+            aria-label="Случайная идея"
+            title="Случайная идея"
+            className={`clay-icon-btn gbc-dice-btn ${diceRolling ? "is-rolling" : ""}`}
+          >
+            <Dices size={20} strokeWidth={2.3} />
+          </button>
+
+          <input
+            type="text"
+            className={`clay-input ${hasError ? "is-error" : ""} ${errorFlash ? "is-shaking" : ""}`}
+            placeholder={
+              selectedTheme
+                ? `Своя идея (${selectedTheme.title}) или жми стрелку`
+                : "Напиши или надиктуй идею..."
             }
-            if (error) setError(null);
-            if (voice.error) voice.clearError();
-          }}
-          aria-label="Идея игры"
-          aria-invalid={hasError}
-          style={{ flex: 1, minHeight: "48px" }}
-        />
+            maxLength={320}
+            disabled={generating}
+            value={idea}
+            onChange={(e) => {
+              const nextVal = e.target.value;
+              setIdea(nextVal);
+              setParsedMeta(null);
+              voice.cancelRefine();
+              if (nextVal.trim().length < 3 && !selectedTheme) {
+                setVoiceReady(false);
+              }
+              if (error) setError(null);
+              if (voice.error) voice.clearError();
+            }}
+            aria-label="Идея игры"
+            aria-invalid={hasError}
+            style={{ flex: 1, minHeight: "44px" }}
+          />
 
-        <button
-          type="submit"
-          disabled={generating || wipingOut}
-          aria-label="Создать игру"
-          className={`clay-btn clay-btn--butter gbc-send-btn ${voiceReady && !generating ? "is-ready" : ""}`}
-          style={{ width: "48px", height: "48px", padding: 0, flexShrink: 0 }}
-        >
-          {generating ? (
-            <RefreshCw size={18} className="gbc-spin" />
-          ) : (
-            <ArrowRight size={20} strokeWidth={2.6} />
-          )}
-        </button>
-      </form>
+          <button
+            type="submit"
+            disabled={generating || wipingOut}
+            aria-label="Создать игру"
+            className={`clay-btn clay-btn--butter gbc-send-btn ${sendReady ? "is-ready" : ""}`}
+            style={{ width: "44px", height: "44px", padding: 0, flexShrink: 0 }}
+          >
+            {generating ? (
+              <RefreshCw size={18} className="gbc-spin" />
+            ) : (
+              <ArrowRight size={20} strokeWidth={2.6} />
+            )}
+          </button>
+        </form>
+      </div>
 
       {generating && !wipingOut && <GameLoadingScreen mode="create" heroId={heroId} />}
       {wipingOut && <PixelWipe phase="in" heroId={heroId} />}

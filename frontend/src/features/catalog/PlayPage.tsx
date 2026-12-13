@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import type { GameRecord, StickerTwist, VoiceParseIdeaResponse } from "@kids-game/shared";
+import type { GameRecord, VoiceParseIdeaResponse } from "@kids-game/shared";
 import {
   AlertCircle,
   ArrowLeft,
@@ -13,9 +13,9 @@ import {
   RefreshCw,
   Share2,
   Sliders,
-  Sparkles,
   Square,
   Trash2,
+  X,
 } from "lucide-react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { ApiClientError, apiClient } from "../../api/client.ts";
@@ -30,16 +30,6 @@ import { useVoiceRecorder } from "../../hooks/useVoiceRecorder.ts";
 import { lockAppPortrait, lockGameLandscape } from "../../utils/screenOrientation.ts";
 import { useAuth } from "../auth/AuthContext.tsx";
 import { shareGameLink } from "./shareLink.ts";
-
-const TWIST_LABELS: Partial<Record<StickerTwist, string>> = {
-  floor_is_lava: "Лава снизу",
-  low_gravity: "Невесомость",
-  speed_chase: "Погоня",
-  dark_lantern: "Ночь и фонарь",
-  ice_slip: "Скользкий лёд",
-  trampoline_chaos: "Супер-батуты",
-  boss_rush: "Босс-арена",
-};
 
 const QUICK_EDIT_IDEAS = [
   { label: "Лава снизу", prompt: "Добавь поднимающуюся лаву снизу" },
@@ -79,6 +69,12 @@ export function PlayPage({ initialTab }: PlayPageProps = {}) {
   const [isEditing, setIsEditing] = useState(openEditOnMount);
   const [changeBanner, setChangeBanner] = useState<string | null>(null);
 
+  useEffect(() => {
+    if (!changeBanner) return;
+    const timer = window.setTimeout(() => setChangeBanner(null), 3200);
+    return () => window.clearTimeout(timer);
+  }, [changeBanner]);
+
   const [liking, setLiking] = useState(false);
   const [publishing, setPublishing] = useState(false);
   const [remixing, setRemixing] = useState(false);
@@ -89,6 +85,7 @@ export function PlayPage({ initialTab }: PlayPageProps = {}) {
   const [revising, setRevising] = useState(false);
   const [reviseError, setReviseError] = useState<{
     message: string;
+    retryable?: boolean;
     violations?: string[];
   } | null>(null);
   const [editErrorFlash, setEditErrorFlash] = useState(false);
@@ -194,7 +191,7 @@ export function PlayPage({ initialTab }: PlayPageProps = {}) {
     try {
       const res = await apiClient.publishGame(game.id);
       setGame(res.game);
-      setChangeBanner("Игра появилась в общей ленте!");
+      setChangeBanner("Выложено в ленту!");
     } catch (err) {
       setActionError(
         err instanceof ApiClientError
@@ -269,7 +266,7 @@ export function PlayPage({ initialTab }: PlayPageProps = {}) {
       if (!game) return;
       const cleaned = text.trim();
       if (cleaned.length < 2) {
-        setReviseError({ message: "Скажи или напиши, что поменять." });
+        setReviseError({ message: "Скажи или напиши, что поменять.", retryable: false });
         return;
       }
       setRevising(true);
@@ -283,17 +280,19 @@ export function PlayPage({ initialTab }: PlayPageProps = {}) {
         playRetroSfx("levelClear", false);
         setGame(res.game);
         setInstruction("");
-        setChangeBanner(res.game.lastChangeSummary || "Игра обновлена");
+        setChangeBanner(`Обновлено · v${res.game.version}`);
         setIsEditing(false);
       } catch (err) {
         if (err instanceof ApiClientError) {
           setReviseError({
             message: err.message,
+            retryable: err.retryable,
             violations: err.violations?.map((v) => v.reason),
           });
         } else {
           setReviseError({
             message: "Не удалось обновить игру. Прошлая версия сохранена.",
+            retryable: true,
           });
         }
       } finally {
@@ -351,10 +350,22 @@ export function PlayPage({ initialTab }: PlayPageProps = {}) {
           style={{ display: "flex", flexDirection: "column", gap: "10px" }}
         >
           <div>{error ?? "Игра не найдена."}</div>
-          <Link to="/games" className="clay-btn clay-btn--sky clay-btn--sm" style={{ alignSelf: "flex-start" }}>
-            <ArrowLeft size={14} />
-            <span>К играм</span>
-          </Link>
+          <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+            {id && (
+              <button
+                type="button"
+                className="clay-btn clay-btn--butter clay-btn--sm"
+                onClick={() => void loadGame()}
+              >
+                <RefreshCw size={14} />
+                <span>Повторить</span>
+              </button>
+            )}
+            <Link to="/games" className="clay-btn clay-btn--sky clay-btn--sm">
+              <ArrowLeft size={14} />
+              <span>К играм</span>
+            </Link>
+          </div>
         </div>
       </div>
     );
@@ -460,7 +471,22 @@ export function PlayPage({ initialTab }: PlayPageProps = {}) {
               {hasEditError && editErrorMessage ? (
                 <div className="studio-status-error" role="alert">
                   <AlertCircle size={14} color="var(--gbc-danger)" style={{ flexShrink: 0 }} />
-                  <span>{editErrorMessage}</span>
+                  <span>
+                    {editErrorMessage}
+                    {reviseError?.violations && reviseError.violations.length > 0
+                      ? ` — ${reviseError.violations[0]}`
+                      : ""}
+                  </span>
+                  {reviseError?.retryable && !revising && instruction.trim().length >= 2 && (
+                    <button
+                      type="button"
+                      className="studio-retry-btn"
+                      onClick={() => void applyRevision(instruction)}
+                    >
+                      <RefreshCw size={12} />
+                      <span>Повторить</span>
+                    </button>
+                  )}
                 </div>
               ) : isVoiceBusy ? (
                 <span className="studio-status-hint">Слушаю правку...</span>
@@ -526,49 +552,59 @@ export function PlayPage({ initialTab }: PlayPageProps = {}) {
     );
   }
 
-  // Portrait Roblox-style Game Page (Variant A)
-  const sp = game.definition.stickerPlatformer;
+  // Portrait Full-Bleed Poster Game Page (Variant 1)
   const cover = definitionToCatalogCover(game.definition);
-  const twistLabel = sp?.twist ? TWIST_LABELS[sp.twist] : undefined;
 
   return (
-    <div className="roblox-game-page">
-      {/* Compact Top Bar */}
-      <div className="roblox-top-bar">
+    <div className="roblox-game-page roblox-game-page--poster">
+      {/* Compact auto-dismissing floating mini-toast */}
+      {changeBanner && (
         <button
           type="button"
-          className="clay-icon-btn"
-          aria-label="Назад к играм"
-          onClick={() => navigate(isAuthor ? "/games?tab=mine" : "/games")}
+          className="poster-toast"
+          role="status"
+          onClick={() => setChangeBanner(null)}
         >
-          <ArrowLeft size={18} />
+          <span className="poster-toast-dot" />
+          <span>{changeBanner}</span>
+          <X size={13} strokeWidth={2.6} />
         </button>
+      )}
 
-        <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-          <span className="roblox-ver-chip">v{game.version}</span>
-          <span className={`roblox-status-chip ${game.status === "published" ? "is-live" : ""}`}>
-            {game.status === "published" ? "В ленте" : "Черновик"}
-          </span>
-        </div>
-      </div>
-
-      {/* Large 16:9 Live Cover Preview */}
-      <div className="roblox-cover-card" onClick={handleStartPlay}>
+      {/* Full-Bleed Live Cover Poster */}
+      <div className="poster-hero" onClick={handleStartPlay}>
         {cover ? (
           <LiveCover
             cover={cover}
             heroSprite={game.definition.hero.sprite}
-            width={360}
-            height={202}
+            width={392}
+            height={260}
             title={game.title}
             className="roblox-cover-img"
           />
         ) : null}
+
+        <div className="poster-top-overlay">
+          <button
+            type="button"
+            className="poster-overlay-btn"
+            aria-label="Назад к играм"
+            onClick={(e) => {
+              e.stopPropagation();
+              navigate(isAuthor ? "/games?tab=mine" : "/games");
+            }}
+          >
+            <ArrowLeft size={18} />
+          </button>
+        </div>
+
+        <div className="poster-bottom-grad">
+          <h1 className="poster-title">{game.title}</h1>
+        </div>
       </div>
 
-      {/* Title & Single Meta Line */}
-      <div className="roblox-header-block">
-        <h1 className="roblox-title">{game.title}</h1>
+      {/* Clean Content Body & Bottom Actions */}
+      <div className="poster-body">
         <div className="roblox-meta-row">
           <span>@{game.authorNickname}</span>
           <span className="gbc-mono" style={{ display: "inline-flex", alignItems: "center", gap: "3px" }}>
@@ -579,120 +615,106 @@ export function PlayPage({ initialTab }: PlayPageProps = {}) {
             <Heart size={12} fill={game.likedByMe ? "currentColor" : "none"} />
             <span>{game.likesCount}</span>
           </span>
-          {twistLabel && (
-            <span className="roblox-twist-chip">
-              <Sparkles size={11} />
-              <span>{twistLabel}</span>
-            </span>
-          )}
         </div>
-      </div>
 
-      {changeBanner && (
-        <div className="roblox-change-pill" role="status">
-          <Check size={14} strokeWidth={2.6} />
-          <span>{changeBanner}</span>
-        </div>
-      )}
-
-      {actionError && (
-        <div className="clay-alert clay-alert--error">{actionError}</div>
-      )}
-
-      {/* Giant Primary Play CTA */}
-      <button
-        type="button"
-        className="roblox-play-btn"
-        onClick={handleStartPlay}
-      >
-        <Play size={22} fill="currentColor" />
-        <span>Играть</span>
-      </button>
-
-      {/* Clean Icon+Label Action Strip directly below Play */}
-      <div className="roblox-actions-row">
-        {isAuthor ? (
-          <>
-            <button
-              type="button"
-              className="roblox-action-btn"
-              onClick={() => setIsEditing(true)}
-            >
-              <Sliders size={18} />
-              <span>Изменить</span>
-            </button>
-
-            {game.status === "published" ? (
-              <button
-                type="button"
-                className="roblox-action-btn"
-                onClick={() => void handleShare()}
-              >
-                {shareFeedback ? <Check size={18} color="var(--gbc-mint)" /> : <Share2 size={18} />}
-                <span>{shareFeedback ?? "Поделиться"}</span>
-              </button>
-            ) : (
-              <button
-                type="button"
-                className="roblox-action-btn is-accent"
-                disabled={publishing}
-                onClick={() => void handlePublish()}
-              >
-                <Globe size={18} />
-                <span>{publishing ? "Загрузка..." : "Выложить"}</span>
-              </button>
-            )}
-
-            <button
-              type="button"
-              className="roblox-action-btn is-danger"
-              onClick={() => {
-                setDeleteError(null);
-                setDeleteOpen(true);
-              }}
-            >
-              <Trash2 size={18} />
-              <span>Удалить</span>
-            </button>
-          </>
-        ) : (
-          <>
-            <button
-              type="button"
-              className={`roblox-action-btn ${game.likedByMe ? "is-accent" : ""}`}
-              disabled={liking}
-              onClick={() => void handleToggleLike()}
-            >
-              <Heart size={18} fill={game.likedByMe ? "currentColor" : "none"} />
-              <span>Нравится ({game.likesCount})</span>
-            </button>
-
-            <button
-              type="button"
-              className="roblox-action-btn"
-              disabled={remixing}
-              onClick={() => void handleRemix()}
-            >
-              <Copy size={18} />
-              <span>Ремикс</span>
-            </button>
-
-            <button
-              type="button"
-              className="roblox-action-btn"
-              onClick={() => void handleShare()}
-            >
-              {shareFeedback ? <Check size={18} color="var(--gbc-mint)" /> : <Share2 size={18} />}
-              <span>{shareFeedback ?? "Поделиться"}</span>
-            </button>
-          </>
+        {actionError && (
+          <div className="clay-alert clay-alert--error">{actionError}</div>
         )}
-      </div>
 
-      {/* Short description */}
-      {game.summary && (
-        <p className="roblox-summary">{game.summary}</p>
-      )}
+        {game.summary && (
+          <p className="roblox-summary">{game.summary}</p>
+        )}
+
+        <div className="poster-cta-stack">
+          <button
+            type="button"
+            className="roblox-play-btn"
+            onClick={handleStartPlay}
+          >
+            <Play size={22} fill="currentColor" />
+            <span>Играть</span>
+          </button>
+
+          <div className="poster-ghost-actions">
+            {isAuthor ? (
+              <>
+                <button
+                  type="button"
+                  className="poster-ghost-btn"
+                  onClick={() => setIsEditing(true)}
+                >
+                  <Sliders size={18} />
+                  <span>Изменить</span>
+                </button>
+
+                {game.status === "published" ? (
+                  <button
+                    type="button"
+                    className="poster-ghost-btn"
+                    onClick={() => void handleShare()}
+                  >
+                    {shareFeedback ? <Check size={18} color="var(--gbc-mint)" /> : <Share2 size={18} />}
+                    <span>{shareFeedback ?? "Поделиться"}</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="poster-ghost-btn is-accent"
+                    disabled={publishing}
+                    onClick={() => void handlePublish()}
+                  >
+                    <Globe size={18} />
+                    <span>{publishing ? "Загрузка..." : "Выложить"}</span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  className="poster-ghost-btn is-danger"
+                  onClick={() => {
+                    setDeleteError(null);
+                    setDeleteOpen(true);
+                  }}
+                >
+                  <Trash2 size={18} />
+                  <span>Удалить</span>
+                </button>
+              </>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  className={`poster-ghost-btn ${game.likedByMe ? "is-accent" : ""}`}
+                  disabled={liking}
+                  onClick={() => void handleToggleLike()}
+                >
+                  <Heart size={18} fill={game.likedByMe ? "currentColor" : "none"} />
+                  <span>Нравится ({game.likesCount})</span>
+                </button>
+
+                <button
+                  type="button"
+                  className="poster-ghost-btn"
+                  disabled={remixing}
+                  onClick={() => void handleRemix()}
+                >
+                  <Copy size={18} />
+                  <span>Ремикс</span>
+                </button>
+
+                <button
+                  type="button"
+                  className="poster-ghost-btn"
+                  onClick={() => void handleShare()}
+                >
+                  {shareFeedback ? <Check size={18} color="var(--gbc-mint)" /> : <Share2 size={18} />}
+                  <span>{shareFeedback ?? "Поделиться"}</span>
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+      </div>
 
       <ConfirmDeleteModal
         open={deleteOpen}

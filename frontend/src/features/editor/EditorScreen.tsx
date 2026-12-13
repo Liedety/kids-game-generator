@@ -1,5 +1,5 @@
 import { PlayPage } from "../catalog/PlayPage.tsx";
 
 export function EditorScreen() {
-  return <PlayPage />;
+  return <PlayPage initialTab="edit" />;
 }
