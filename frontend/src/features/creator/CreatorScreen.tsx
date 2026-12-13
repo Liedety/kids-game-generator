@@ -13,7 +13,6 @@ import type {
 } from "@kids-game/shared";
 import {
   AlertCircle,
-  ArrowLeft,
   ArrowRight,
   Castle,
   Compass,
@@ -22,7 +21,9 @@ import {
   Flame,
   Gamepad2,
   Ghost,
+  Maximize2,
   Mic,
+  Moon,
   RefreshCw,
   Rocket,
   Search,
@@ -31,6 +32,8 @@ import {
   Square,
   Star,
   Trees,
+  X,
+  Zap,
 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { ApiClientError, apiClient } from "../../api/client.ts";
@@ -67,12 +70,37 @@ interface PendingCreatorDraft {
   meta?: ParsedCreatorMeta | null;
 }
 
-interface ThemeHintChip {
+interface CreatorModifier {
   id: string;
   label: string;
-  fullIdea: string;
-  hero: string;
-  goal: string;
+  shortName: string;
+  snippet: string;
+  icon: "Flame" | "Moon" | "Zap" | "Maximize2" | "Crown";
+  color: string;
+}
+
+const CREATOR_MODIFIERS: readonly CreatorModifier[] = [
+  { id: "lava", label: "+ Лава", shortName: "Лава", snippet: "поднимается лава снизу", icon: "Flame", color: "#EF4444" },
+  { id: "night", label: "+ Ночь", shortName: "Ночь", snippet: "ночной режим с фонариком", icon: "Moon", color: "#6366F1" },
+  { id: "bounce", label: "+ Батуты", shortName: "Батуты", snippet: "супер-батуты", icon: "Zap", color: "#10B981" },
+  { id: "giant", label: "+ Гигант", shortName: "Гигант", snippet: "гигантский герой", icon: "Maximize2", color: "#F59E0B" },
+  { id: "boss", label: "+ Босс", shortName: "Босс", snippet: "сильный финальный босс", icon: "Crown", color: "#EC4899" },
+];
+
+function ModifierIcon({ icon, color }: { icon: CreatorModifier["icon"]; color: string }) {
+  const props = { size: 13, strokeWidth: 2.3, color };
+  switch (icon) {
+    case "Flame":
+      return <Flame {...props} />;
+    case "Moon":
+      return <Moon {...props} />;
+    case "Zap":
+      return <Zap {...props} />;
+    case "Maximize2":
+      return <Maximize2 {...props} />;
+    case "Crown":
+      return <Crown {...props} />;
+  }
 }
 
 function ThemeIcon({ name, color }: { name: string; color?: string }) {
@@ -103,28 +131,6 @@ function ThemeIcon({ name, color }: { name: string; color?: string }) {
     default:
       return <Sparkles {...props} />;
   }
-}
-
-function shortenGoalForChip(goal: string): string {
-  const trimmed = goal.trim();
-  if (trimmed.length <= 30) return trimmed;
-  const sliced = trimmed.slice(0, 29);
-  const lastSpace = sliced.lastIndexOf(" ");
-  const cut = lastSpace >= 14 ? sliced.slice(0, lastSpace) : sliced.slice(0, 27);
-  return `${cut}...`;
-}
-
-function buildThemeHintChips(theme: ThemeConfig): ThemeHintChip[] {
-  return theme.suggestedGoals.slice(0, 4).map((goal, idx) => {
-    const hero = theme.suggestedHeroes[idx % theme.suggestedHeroes.length]?.name ?? "Герой";
-    return {
-      id: `${theme.id}-${idx}`,
-      label: `${hero} — ${shortenGoalForChip(goal)}`,
-      fullIdea: `${hero}: ${goal}`,
-      hero,
-      goal,
-    };
-  });
 }
 
 function buildMetaFromVoice(parsed: VoiceParseIdeaResponse): ParsedCreatorMeta | null {
@@ -161,6 +167,7 @@ export function CreatorScreen() {
   );
   const [themes, setThemes] = useState<ThemeConfig[]>([]);
   const [selectedThemeId, setSelectedThemeId] = useState<string | null>(null);
+  const [selectedMods, setSelectedMods] = useState<string[]>([]);
   const [voiceReady, setVoiceReady] = useState(false);
   const [diceRolling, setDiceRolling] = useState(false);
   const [wipingOut, setWipingOut] = useState(false);
@@ -190,12 +197,47 @@ export function CreatorScreen() {
     };
   }, []);
 
+  const selectedTheme = useMemo(
+    () => themes.find((t) => t.id === selectedThemeId) ?? null,
+    [themes, selectedThemeId]
+  );
+
   const launchGeneration = useCallback(
     async (textValue: string) => {
-      const cleaned = textValue.trim();
-      if (cleaned.length < 3) {
+      const typed = textValue.trim();
+      const modSnippets = CREATOR_MODIFIERS.filter((m) =>
+        selectedMods.includes(m.id)
+      ).map((m) => m.snippet);
+
+      let composedIdea = "";
+      let effectiveMeta: ParsedCreatorMeta | null = parsedMeta ? { ...parsedMeta } : null;
+
+      if (typed.length >= 3) {
+        const missingMods = modSnippets.filter(
+          (snippet) => !typed.toLowerCase().includes(snippet.toLowerCase())
+        );
+        composedIdea =
+          missingMods.length > 0 ? `${typed}, ${missingMods.join(", ")}` : typed;
+        if (selectedTheme) {
+          effectiveMeta = { ...(effectiveMeta ?? {}), themeId: selectedTheme.id };
+        }
+      } else if (selectedTheme) {
+        const heroName = selectedTheme.suggestedHeroes[0]?.name ?? "Герой";
+        const goalText =
+          selectedTheme.suggestedGoals[0] ?? "пройти уровень и победить";
+        const baseIdea = `${selectedTheme.title}: ${heroName} — ${goalText}`;
+        composedIdea =
+          modSnippets.length > 0
+            ? `${baseIdea}, ${modSnippets.join(", ")}`
+            : baseIdea;
+        effectiveMeta = {
+          themeId: selectedTheme.id,
+          hero: heroName,
+          goal: goalText,
+        };
+      } else {
         setError({
-          message: "Скажи или напиши идею для игры.",
+          message: "Скажи, напиши идею или выбери тему.",
           retryable: false,
         });
         return;
@@ -205,7 +247,7 @@ export function CreatorScreen() {
         try {
           sessionStorage.setItem(
             PENDING_IDEA_KEY,
-            JSON.stringify({ idea: cleaned, meta: parsedMeta })
+            JSON.stringify({ idea: composedIdea, meta: effectiveMeta })
           );
         } catch {
           // Ignore storage errors
@@ -219,8 +261,8 @@ export function CreatorScreen() {
       setError(null);
       try {
         const res = await apiClient.generateGame({
-          ...(parsedMeta ?? {}),
-          freeIdea: cleaned,
+          ...(effectiveMeta ?? {}),
+          freeIdea: composedIdea,
         });
         try {
           sessionStorage.removeItem(PENDING_IDEA_KEY);
@@ -262,7 +304,7 @@ export function CreatorScreen() {
         }
       }
     },
-    [navigate, parsedMeta, user]
+    [navigate, parsedMeta, selectedMods, selectedTheme, user]
   );
 
   const handleVoiceParsed = useCallback((parsed: VoiceParseIdeaResponse) => {
@@ -355,6 +397,7 @@ export function CreatorScreen() {
     const chosen =
       candidates[Math.floor(Math.random() * candidates.length)] ?? pool[0];
     setSelectedThemeId(null);
+    setSelectedMods([]);
     setIdea(chosen.text);
     setParsedMeta(chosen.meta);
     setError(null);
@@ -365,15 +408,13 @@ export function CreatorScreen() {
     window.setTimeout(() => setDiceRolling(false), 520);
   };
 
-  const selectedTheme = useMemo(
-    () => themes.find((t) => t.id === selectedThemeId) ?? null,
-    [themes, selectedThemeId]
-  );
-
-  const activeHintChips = useMemo(
-    () => (selectedTheme ? buildThemeHintChips(selectedTheme) : []),
-    [selectedTheme]
-  );
+  const activeModNames = CREATOR_MODIFIERS.filter((m) =>
+    selectedMods.includes(m.id)
+  ).map((m) => m.shortName);
+  const sendReady =
+    (voiceReady || Boolean(selectedTheme) || selectedMods.length > 0) &&
+    (idea.trim().length >= 3 || Boolean(selectedTheme)) &&
+    !generating;
 
   const barMultipliers = [0.55, 0.85, 1, 0.72, 1, 0.85, 0.55];
 
@@ -446,7 +487,7 @@ export function CreatorScreen() {
               {errorMessage}
               {error?.violations && error.violations.length > 0 ? ` — ${error.violations[0]}` : ""}
             </span>
-            {error?.retryable && !generating && idea.trim().length >= 3 && (
+            {error?.retryable && !generating && (idea.trim().length >= 3 || Boolean(selectedTheme)) && (
               <button
                 type="button"
                 className="studio-retry-btn"
@@ -461,17 +502,21 @@ export function CreatorScreen() {
           <span className="studio-status-hint">Собираю 3 уровня и героев...</span>
         ) : isVoiceBusy ? (
           <span className="studio-status-hint">Слушаю идею...</span>
-        ) : voiceReady ? (
+        ) : activeModNames.length > 0 ? (
+          <span className="studio-status-hint" style={{ color: "var(--gbc-accent)" }}>
+            Фишки: {activeModNames.join(", ")} — жми стрелку!
+          </span>
+        ) : sendReady ? (
           <span className="studio-status-hint" style={{ color: "var(--gbc-accent)" }}>
             Нажми стрелку справа!
           </span>
         ) : null}
       </div>
 
-      {/* Unified Bottom Composer Tray (Variant 3): Dynamic Themes/Hints + Input Row */}
+      {/* Unified Bottom Composer Tray (Variant E1): Locked Theme Pill + Gameplay Modifiers */}
       <div className="studio-composer-tray">
         {themes.length > 0 && (
-          <div className="studio-tray-strip" role="region" aria-label="Темы и подсказки для игры">
+          <div className="studio-tray-strip" role="region" aria-label="Темы и фишки для игры">
             {!selectedTheme ? (
               themes.map((theme) => (
                 <button
@@ -483,6 +528,7 @@ export function CreatorScreen() {
                     setSelectedThemeId(theme.id);
                     setError(null);
                     voice.clearError();
+                    setVoiceReady(true);
                     playRetroSfx("switch", false);
                   }}
                 >
@@ -494,37 +540,45 @@ export function CreatorScreen() {
               <>
                 <button
                   type="button"
-                  className="studio-tray-back"
-                  aria-label="Все темы"
+                  disabled={generating || isListening}
+                  className="studio-tray-chip is-theme-on"
+                  aria-label={`Убрать тему ${selectedTheme.title}`}
                   onClick={() => {
                     setSelectedThemeId(null);
+                    setSelectedMods([]);
+                    if (idea.trim().length < 3) setVoiceReady(false);
                     playRetroSfx("switch", false);
                   }}
                 >
-                  <ArrowLeft size={14} />
+                  <ThemeIcon name={selectedTheme.icon} color="currentColor" />
+                  <span>{selectedTheme.title}</span>
+                  <X size={12} strokeWidth={2.8} />
                 </button>
-                {activeHintChips.map((chip) => {
-                  const picked = idea.trim() === chip.fullIdea;
+                {CREATOR_MODIFIERS.map((mod) => {
+                  const isModOn = selectedMods.includes(mod.id);
                   return (
                     <button
-                      key={chip.id}
+                      key={mod.id}
                       type="button"
                       disabled={generating || isListening}
-                      className={`studio-tray-chip ${picked ? "is-picked" : ""}`}
+                      className={`studio-tray-chip ${isModOn ? "is-mod-on" : ""}`}
                       onClick={() => {
-                        setIdea(chip.fullIdea);
-                        setParsedMeta({
-                          themeId: selectedTheme.id,
-                          hero: chip.hero,
-                          goal: chip.goal,
-                        });
+                        setSelectedMods((prev) =>
+                          prev.includes(mod.id)
+                            ? prev.filter((item) => item !== mod.id)
+                            : [...prev, mod.id]
+                        );
                         setVoiceReady(true);
                         setError(null);
                         voice.clearError();
                         playRetroSfx("switch", false);
                       }}
                     >
-                      <span>{chip.label}</span>
+                      <ModifierIcon
+                        icon={mod.icon}
+                        color={isModOn ? "var(--gbc-accent)" : mod.color}
+                      />
+                      <span>{mod.label}</span>
                     </button>
                   );
                 })}
@@ -552,7 +606,11 @@ export function CreatorScreen() {
           <input
             type="text"
             className={`clay-input ${hasError ? "is-error" : ""} ${errorFlash ? "is-shaking" : ""}`}
-            placeholder="Напиши или надиктуй идею..."
+            placeholder={
+              selectedTheme
+                ? `Своя идея (${selectedTheme.title}) или жми стрелку`
+                : "Напиши или надиктуй идею..."
+            }
             maxLength={320}
             disabled={generating}
             value={idea}
@@ -561,7 +619,7 @@ export function CreatorScreen() {
               setIdea(nextVal);
               setParsedMeta(null);
               voice.cancelRefine();
-              if (nextVal.trim().length < 3) {
+              if (nextVal.trim().length < 3 && !selectedTheme) {
                 setVoiceReady(false);
               }
               if (error) setError(null);
@@ -576,7 +634,7 @@ export function CreatorScreen() {
             type="submit"
             disabled={generating || wipingOut}
             aria-label="Создать игру"
-            className={`clay-btn clay-btn--butter gbc-send-btn ${voiceReady && !generating ? "is-ready" : ""}`}
+            className={`clay-btn clay-btn--butter gbc-send-btn ${sendReady ? "is-ready" : ""}`}
             style={{ width: "44px", height: "44px", padding: 0, flexShrink: 0 }}
           >
             {generating ? (

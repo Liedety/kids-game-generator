@@ -2681,29 +2681,17 @@ textarea {
   cursor: not-allowed;
 }
 
-.studio-tray-chip.is-picked {
+.studio-tray-chip.is-picked,
+.studio-tray-chip.is-theme-on {
   background: var(--gbc-mint);
   border-color: var(--gbc-mint);
   color: var(--gbc-mint-fg);
 }
 
-.studio-tray-back {
-  width: 30px;
-  height: 30px;
-  border-radius: 10px;
-  border: 1.5px solid var(--gbc-card-border);
-  background: var(--gbc-well);
-  color: var(--gbc-text);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  flex-shrink: 0;
-  transition: transform 110ms ease;
-}
-
-.studio-tray-back:active {
-  transform: scale(0.95);
+.studio-tray-chip.is-mod-on {
+  background: rgba(255, 90, 54, 0.14);
+  border-color: var(--gbc-accent);
+  color: var(--gbc-accent);
 }
 
 .studio-input-row {
