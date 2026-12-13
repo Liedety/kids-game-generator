@@ -266,7 +266,9 @@ function collectCleanItems(
   hazards: StickerHazard[],
   spawnX: number,
   goalX: number,
-  targetCount: number
+  targetCount: number,
+  keys: StickerKey[] = [],
+  checkpoints: Array<{ x: number; y: number }> = []
 ): StickerItem[] {
   const items: StickerItem[] = [];
   const cap = Math.min(12, targetCount + 2);
@@ -280,10 +282,27 @@ function collectCleanItems(
         iy < o.y + o.h + 16
     );
     if (overlapsPlat) return false;
+    const overlapsQblock = platforms.some(
+      (o) =>
+        o.kind === "qblock" &&
+        ix > o.x - 24 &&
+        ix < o.x + o.w + 24 &&
+        iy > o.y - 36 &&
+        iy < o.y + o.h + 44
+    );
+    if (overlapsQblock) return false;
     const overlapsHazard = hazards.some(
       (hz) => ix > hz.x - 14 && ix < hz.x + hz.w + 14 && iy > hz.y - 36 && iy < hz.y + hz.h + 12
     );
     if (overlapsHazard) return false;
+    if (keys.some((k) => Math.hypot(k.x - ix, k.y - iy) < 58)) return false;
+    if (
+      checkpoints.some(
+        (cp) => Math.abs(ix - cp.x) < 48 && iy >= cp.y - 68 && iy <= cp.y + 12
+      )
+    ) {
+      return false;
+    }
     return items.every((it) => Math.hypot(it.x - ix, it.y - iy) >= 72);
   };
 
@@ -293,10 +312,14 @@ function collectCleanItems(
     if (p.x < spawnX + 120) continue;
     if (p.x > goalX - 80) continue;
 
-    const ix = Math.floor(p.x + p.w * 0.5);
+    const ratios = p.w >= 130 ? [0.5, 0.26, 0.74] : [0.5];
     const iy = Math.max(60, p.y - 42);
-    if (canPlace(ix, iy)) {
-      items.push({ id: `a${actIndex}-i${items.length}`, x: ix, y: iy });
+    for (const ratio of ratios) {
+      const ix = Math.floor(p.x + p.w * ratio);
+      if (canPlace(ix, iy)) {
+        items.push({ id: `a${actIndex}-i${items.length}`, x: ix, y: iy });
+        break;
+      }
     }
   }
 
@@ -701,16 +724,16 @@ function buildModularRunOrObbyAct(
       lastY = mainExitPlat.y;
     } else if (kind === "treasure_vault") {
       const yBot = isObby ? safeEntryY : groundY;
-      mainExitPlat = { id: `${uid}-bot`, x: curX + 65, y: yBot, w: 320, h: isObby ? 26 : 70, kind: "solid" };
+      mainExitPlat = { id: `${uid}-bot`, x: curX + 65, y: yBot, w: 335, h: isObby ? 26 : 70, kind: "solid" };
       platforms.push(mainExitPlat);
       platforms.push({ id: `${uid}-step`, x: curX + 95, y: yBot - 68, w: 115, h: 22, kind: "solid" });
-      platforms.push({ id: `${uid}-vault`, x: curX + 240, y: yBot - 134, w: 145, h: 22, kind: "solid" });
-      platforms.push({ id: `${uid}-qb`, x: curX + 290, y: yBot - 228, w: 46, h: 36, kind: "qblock", qReward: "shield" });
+      platforms.push({ id: `${uid}-vault`, x: curX + 230, y: yBot - 134, w: 168, h: 22, kind: "solid" });
+      platforms.push({ id: `${uid}-qb`, x: curX + 245, y: yBot - 238, w: 46, h: 36, kind: "qblock", qReward: "shield" });
       if ((isObby || index === 1) && !keyPlaced) {
-        keys.push({ id: `${uid}-k`, x: curX + 312, y: yBot - 176 });
+        keys.push({ id: `${uid}-k`, x: curX + 358, y: yBot - 176 });
         keyPlaced = true;
       }
-      curX += 385;
+      curX += 400;
       lastY = yBot;
     } else {
       // spike_bridge_rush
@@ -808,7 +831,9 @@ function buildModularRunOrObbyAct(
     hazards,
     80,
     goalX,
-    Math.max(4, Math.min(actBp.itemCount, 8))
+    Math.max(4, Math.min(actBp.itemCount, 8)),
+    keys,
+    checkpoints
   );
 
   const twist = actBp.twist ?? "classic";
@@ -849,7 +874,10 @@ function buildTowerAct(
 ): StickerActDef {
   const pal = resolveActPalette(actBp);
   const worldWidth = 960;
-  const effectiveG = actBp.twist === "low_gravity" ? phys.gravity * 0.58 : phys.gravity;
+  const effectiveG =
+    actBp.twist === "low_gravity"
+      ? Math.max(840, phys.gravity * 0.72)
+      : phys.gravity;
   const maxSafeRise = clamp(
     Math.floor(((phys.jumpPower * phys.jumpPower) / (2 * effectiveG)) * 0.68),
     44,
@@ -899,7 +927,7 @@ function buildTowerAct(
       platforms.push({
         id: `a${index}-tqb1`,
         x: px + 65,
-        y: py - 95,
+        y: py - 104,
         w: 46,
         h: 36,
         kind: "qblock",
@@ -973,13 +1001,16 @@ function buildTowerAct(
     rng,
   });
 
+  const checkpoints = [{ id: `a${index}-tcp1`, x: midPlat.x + 50, y: midPlat.y }];
   const items = collectCleanItems(
     index,
     platforms,
     [],
     0,
     worldWidth,
-    Math.max(4, Math.min(actBp.itemCount, 7))
+    Math.max(4, Math.min(actBp.itemCount, 7)),
+    keys,
+    checkpoints
   );
 
   const twist = actBp.twist ?? "classic";
@@ -1004,7 +1035,7 @@ function buildTowerAct(
     hazards: [],
     enemies,
     items,
-    checkpoints: [{ id: `a${index}-tcp1`, x: midPlat.x + 50, y: midPlat.y }],
+    checkpoints,
     updrafts,
     keys,
   };
@@ -1113,7 +1144,7 @@ function buildBossAct(
     platforms,
     hazards,
     enemies: [],
-    items: collectCleanItems(index, platforms, hazards, 0, worldWidth, 4),
+    items: collectCleanItems(index, platforms, hazards, 0, worldWidth, 4, [], [{ x: 70, y: groundY }]),
     checkpoints: [{ id: `a${index}-bcp1`, x: 70, y: groundY }],
     ...(updrafts.length > 0 ? { updrafts } : {}),
     boss: {
@@ -1139,12 +1170,11 @@ export function buildStickerPlatformer(
 ): StickerGameDef {
   const rng = createRng(seed);
   const diff = blueprint.difficulty ?? "normal";
-  const hasLowGrav = blueprint.acts.some((a) => a.twist === "low_gravity");
   const hasBounce = blueprint.acts.some((a) => a.twist === "trampoline_chaos");
 
   const speed = blueprint.speed ?? (diff === "easy" ? 255 : diff === "hard" ? 280 : 265);
   const jumpPower = blueprint.jumpPower ?? (hasBounce ? 605 : diff === "easy" ? 575 : 562);
-  const gravity = blueprint.gravity ?? (hasLowGrav ? 820 : diff === "easy" ? 1240 : 1280);
+  const gravity = blueprint.gravity ?? (diff === "easy" ? 1240 : 1280);
   const lives = diff === "easy" ? 4 : 3;
   const phys: ResolvedPhysics = { speed, jumpPower, gravity };
 

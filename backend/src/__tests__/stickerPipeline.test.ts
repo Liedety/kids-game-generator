@@ -835,4 +835,74 @@ describe("Sticker Platformer Pipeline & Trends", () => {
       db.close();
     }
   });
+
+  it("never overlaps items with keys, checkpoints, or qblocks across 30 diverse generated games and avoids double low_gravity", () => {
+    const prompts = [
+      "космо-робот прыгает по астероидам",
+      "котёнок в замке ищет ключ и щит",
+      "пингвин на ледяной трассе",
+      "рыцарь в подземелье против дракона",
+      "акула тралалеро в океане",
+      "лисёнок в сказочном лесу",
+      "единорог на конфетных батутах",
+      "ниндзя в песчаной пустыне",
+      "космонавт в невесомости",
+      "волшебник в облачной башне",
+    ];
+    const dummySprites = {
+      heroSvg: sanitizeStickerSvg('<svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="20" fill="#FF5A36"/></svg>').svg!,
+      enemySvg: sanitizeStickerSvg('<svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="18" fill="#8B5CF6"/></svg>').svg!,
+      itemSvg: sanitizeStickerSvg('<svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="14" fill="#FACC15"/></svg>').svg!,
+      goalSvg: sanitizeStickerSvg('<svg viewBox="0 0 64 64"><rect x="14" y="10" width="36" height="44" rx="10" fill="#00A896"/></svg>').svg!,
+      heroLabel: "Герой",
+      enemyLabel: "Враг",
+      itemLabel: "Звезда",
+      goalLabel: "Портал",
+    };
+
+    for (let i = 0; i < 30; i += 1) {
+      const prompt = prompts[i % prompts.length]!;
+      const seed = 1000 + i * 37;
+      const bp = buildOfflineStickerBlueprint({ freeIdea: prompt }, seed);
+      const built = buildStickerPlatformer(bp, dummySprites, seed);
+      const { definition, report } = validateAndRepairStickerPlatformer(built);
+      expect(report.ok).toBe(true);
+      expect(definition.gravity).toBeGreaterThanOrEqual(1200);
+
+      for (const act of definition.acts) {
+        const keys = act.keys ?? [];
+        const qblocks = act.platforms.filter((p) => p.kind === "qblock");
+
+        for (const k of keys) {
+          for (const qb of qblocks) {
+            const qbCenterX = qb.x + qb.w / 2;
+            const underOrInsideQblock =
+              Math.abs(k.x - qbCenterX) < qb.w / 2 + 20 &&
+              k.y > qb.y - 32 &&
+              k.y < qb.y + qb.h + 40;
+            expect(underOrInsideQblock).toBe(false);
+          }
+        }
+
+        for (const it of act.items) {
+          for (const k of keys) {
+            expect(Math.hypot(it.x - k.x, it.y - k.y)).toBeGreaterThanOrEqual(48);
+          }
+          for (const cp of act.checkpoints) {
+            const overlapsCp =
+              Math.abs(it.x - cp.x) < 42 && it.y >= cp.y - 64 && it.y <= cp.y + 12;
+            expect(overlapsCp).toBe(false);
+          }
+          for (const qb of qblocks) {
+            const overlapsQb =
+              it.x > qb.x - 22 &&
+              it.x < qb.x + qb.w + 22 &&
+              it.y > qb.y - 32 &&
+              it.y < qb.y + qb.h + 42;
+            expect(overlapsQb).toBe(false);
+          }
+        }
+      }
+    }
+  });
 });

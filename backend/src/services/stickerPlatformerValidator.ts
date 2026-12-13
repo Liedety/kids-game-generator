@@ -35,7 +35,9 @@ function horizGapBetween(a: StickerPlatform, b: StickerPlatform): number {
 }
 
 function getEffectiveGravity(def: StickerGameDef, act: StickerActDef): number {
-  return (act.twist ?? def.twist) === "low_gravity" ? def.gravity * 0.58 : def.gravity;
+  return (act.twist ?? def.twist) === "low_gravity"
+    ? Math.max(840, def.gravity * 0.72)
+    : def.gravity;
 }
 
 /**
@@ -102,8 +104,9 @@ function canJumpBetween(
     }
   }
 
-  const bounceMul = (act.twist ?? def.twist) === "trampoline_chaos" ? 1.65 : 1.48;
-  const v0 = hasLocalBounce ? def.jumpPower * bounceMul : def.jumpPower;
+  const desiredBounceHeight = (act.twist ?? def.twist) === "trampoline_chaos" ? 260 : 215;
+  const bounceV0 = Math.max(640, Math.sqrt(2 * g * desiredBounceHeight));
+  const v0 = hasLocalBounce ? bounceV0 : def.jumpPower;
   const maxRise = ((v0 * v0) / (2 * g)) * 0.82;
   if (rise > maxRise) {
     return false;

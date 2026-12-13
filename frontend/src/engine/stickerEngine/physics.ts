@@ -28,6 +28,10 @@ export interface RuntimePlatform extends StickerPlatform {
   crumbleTimer: number;
   qUsed: boolean;
   qBumpTimer: number;
+  crumbleFallAnim: number;
+  crumbleRespawnAnim: number;
+  crumbleDustTimer: number;
+  bounceAnimTimer: number;
 }
 
 export interface RuntimeEnemy {
@@ -143,6 +147,25 @@ export interface RuntimePopup {
   maxLife: number;
 }
 
+export interface RuntimeRing {
+  x: number;
+  y: number;
+  radius: number;
+  maxRadius: number;
+  color: string;
+  life: number;
+  maxLife: number;
+}
+
+export interface RuntimeAfterimage {
+  x: number;
+  y: number;
+  facing: 1 | -1;
+  tilt: number;
+  life: number;
+  maxLife: number;
+}
+
 export interface PlayerState {
   x: number;
   y: number;
@@ -156,6 +179,11 @@ export interface PlayerState {
   coyoteTime: number;
   jumpBuffer: number;
   airJumpsUsed: number;
+  bounceLaunch: boolean;
+  spinTimer: number;
+  spinDuration: number;
+  spinDir: 1 | -1;
+  afterimageTimer: number;
   dashTime: number;
   speedBoostTime: number;
   hasShield: boolean;
@@ -204,6 +232,8 @@ export interface StickerWorldState {
   projectiles: RuntimeProjectile[];
   particles: RuntimeParticle[];
   popups: RuntimePopup[];
+  rings: RuntimeRing[];
+  afterimages: RuntimeAfterimage[];
   sfxEvents: RetroSfxKind[];
 }
 
@@ -247,6 +277,10 @@ function initActState(
     crumbleTimer: 0,
     qUsed: false,
     qBumpTimer: 0,
+    crumbleFallAnim: 0,
+    crumbleRespawnAnim: 0,
+    crumbleDustTimer: 0,
+    bounceAnimTimer: 0,
   }));
 
   const updrafts: RuntimeUpdraft[] = (act.updrafts ?? []).map((u) => ({ ...u }));
@@ -292,6 +326,98 @@ function initActState(
     };
   });
 
+  // Runtime anti-overlap safeguard so saved games with co-located keys/items/qblocks render cleanly
+  const qblocks = platforms.filter((p) => p.kind === "qblock");
+  const solidSupport = platforms.filter(
+    (p) => p.kind === "solid" || p.kind === "crumbling" || p.kind === "moving"
+  );
+  const findHostPlatform = (x: number, y: number): RuntimePlatform | undefined =>
+    solidSupport.find(
+      (p) =>
+        x >= p.x - 12 &&
+        x <= p.x + p.w + 12 &&
+        p.y - y >= 16 &&
+        p.y - y <= 84
+    );
+  const overlapsQblock = (x: number, y: number): boolean =>
+    qblocks.some(
+      (qb) =>
+        x > qb.x - 22 &&
+        x < qb.x + qb.w + 22 &&
+        y > qb.y - 32 &&
+        y < qb.y + qb.h + 42
+    );
+
+  for (let kIdx = 0; kIdx < keys.length; kIdx += 1) {
+    const key = keys[kIdx]!;
+    if (!overlapsQblock(key.x, key.y)) continue;
+    const host = findHostPlatform(key.x, key.y);
+    const rawCandidates = host
+      ? [host.x + host.w - 24, host.x + 24, host.x + host.w * 0.78, host.x + host.w * 0.22]
+      : [key.x + 56, key.x - 56];
+    const safeX = rawCandidates
+      .map((cx) => clamp(cx, 24, act.worldWidth - 24))
+      .find(
+        (cx) =>
+          !overlapsQblock(cx, key.y) &&
+          keys.every((other, j) => j === kIdx || Math.hypot(other.x - cx, other.y - key.y) >= 46)
+      );
+    if (safeX !== undefined) {
+      key.x = Math.round(safeX);
+    }
+  }
+
+  const itemHasConflict = (ix: number, iy: number, skipIdx: number): boolean => {
+    if (overlapsQblock(ix, iy)) return true;
+    if (keys.some((k) => Math.hypot(k.x - ix, k.y - iy) < 50)) return true;
+    if (
+      checkpoints.some(
+        (cp) => Math.abs(ix - cp.x) < 42 && iy >= cp.y - 64 && iy <= cp.y + 12
+      )
+    ) {
+      return true;
+    }
+    return items.some(
+      (other, j) => j !== skipIdx && Math.hypot(other.x - ix, other.y - iy) < 42
+    );
+  };
+
+  for (let iIdx = 0; iIdx < items.length; iIdx += 1) {
+    const item = items[iIdx]!;
+    if (!itemHasConflict(item.x, item.y, iIdx)) continue;
+    const host = findHostPlatform(item.x, item.y);
+    const candidates: Array<{ x: number; y: number }> = [];
+    if (host) {
+      const cy = Math.max(60, host.y - 42);
+      for (const cx of [
+        host.x + 24,
+        host.x + host.w - 24,
+        host.x + host.w * 0.28,
+        host.x + host.w * 0.72,
+      ]) {
+        candidates.push({ x: clamp(cx, 28, act.worldWidth - 28), y: cy });
+      }
+    }
+    for (const dx of [-62, 62, -90, 90]) {
+      candidates.push({ x: clamp(item.x + dx, 28, act.worldWidth - 28), y: item.y });
+    }
+    const chosen = candidates.find(
+      (c) =>
+        !itemHasConflict(c.x, c.y, iIdx) &&
+        !platforms.some(
+          (p) =>
+            c.x > p.x - 14 &&
+            c.x < p.x + p.w + 14 &&
+            c.y > p.y - 18 &&
+            c.y < p.y + p.h + 14
+        )
+    );
+    if (chosen) {
+      item.x = Math.round(chosen.x);
+      item.y = Math.round(chosen.y);
+    }
+  }
+
   const boss: RuntimeBoss | null = act.boss
     ? {
         name: act.boss.name,
@@ -336,6 +462,11 @@ function initActState(
     coyoteTime: 0,
     jumpBuffer: 0,
     airJumpsUsed: 0,
+    bounceLaunch: false,
+    spinTimer: 0,
+    spinDuration: 0.36,
+    spinDir: 1,
+    afterimageTimer: 0,
     dashTime: 0,
     abilityCooldown: 0,
     speedBoostTime: 0,
@@ -382,6 +513,8 @@ function initActState(
     projectiles: [],
     particles: [],
     popups: [],
+    rings: [],
+    afterimages: [],
     sfxEvents: [],
   };
 }
@@ -438,6 +571,102 @@ function spawnParticles(
   }
 }
 
+function getEffectiveGravity(game: StickerGameDef, act: StickerActDef): number {
+  const activeTwist = act.twist ?? game.twist ?? "classic";
+  return activeTwist === "low_gravity"
+    ? Math.max(840, game.gravity * 0.72)
+    : game.gravity;
+}
+
+function spawnRing(
+  world: StickerWorldState,
+  x: number,
+  y: number,
+  maxRadius: number,
+  color: string,
+  maxLife = 0.28
+): void {
+  world.rings.push({
+    x,
+    y,
+    radius: 6,
+    maxRadius,
+    color,
+    life: maxLife,
+    maxLife,
+  });
+  if (world.rings.length > 16) {
+    world.rings.shift();
+  }
+}
+
+function triggerDoubleJump(world: StickerWorldState): void {
+  const { player, game } = world;
+  const doubleJumpScale = game.ability === "double_jump" ? 0.96 : 0.9;
+  player.vy = -game.jumpPower * doubleJumpScale;
+  player.airJumpsUsed += 1;
+  player.jumpBuffer = 0;
+  player.bounceLaunch = false;
+  player.squashX = 0.76;
+  player.squashY = 1.28;
+  player.spinDuration = 0.36;
+  player.spinTimer = 0.36;
+  player.spinDir = player.facing;
+  player.afterimageTimer = 0;
+  world.sfxEvents.push("doubleJump");
+
+  const footX = player.x + player.w / 2;
+  const footY = player.y + player.h - 4;
+  spawnRing(world, footX, footY, 36, "#22D3EE", 0.3);
+  spawnRing(world, footX, footY, 23, "#FFFFFF", 0.22);
+
+  const sparkColors = ["#FFFFFF", "#22D3EE", "#FACC15"];
+  for (let i = 0; i < 12; i += 1) {
+    const spread = ((i / 11) - 0.5) * 2;
+    const vx = spread * 170 + (Math.random() - 0.5) * 35;
+    const vy = -55 + Math.random() * 95;
+    const life = 0.28 + Math.random() * 0.16;
+    world.particles.push({
+      x: footX + spread * 10,
+      y: footY,
+      vx,
+      vy,
+      size: 3 + Math.random() * 3,
+      color: sparkColors[i % sparkColors.length]!,
+      life,
+      maxLife: life,
+    });
+  }
+}
+
+function triggerBouncePad(
+  world: StickerWorldState,
+  plat: RuntimePlatform,
+  effectiveGravity: number,
+  activeTwist: string
+): void {
+  const { player } = world;
+  const desiredBounceHeight = activeTwist === "trampoline_chaos" ? 260 : 215;
+  const minBounceVy = 640;
+  const maxBounceVy = Math.sqrt(2 * effectiveGravity * 310);
+  const bounceVy = clamp(
+    Math.sqrt(2 * effectiveGravity * desiredBounceHeight),
+    minBounceVy,
+    maxBounceVy
+  );
+  player.y = plat.curY - player.h;
+  player.vy = -bounceVy;
+  player.bounceLaunch = true;
+  player.airJumpsUsed = 0;
+  player.spinTimer = 0;
+  player.squashX = 0.72;
+  player.squashY = 1.34;
+  plat.bounceAnimTimer = 0.24;
+  world.sfxEvents.push("bounce");
+  spawnRing(world, player.x + player.w / 2, plat.curY, 34, "#FACC15", 0.26);
+  spawnParticles(world, player.x + player.w / 2, plat.curY, "#FACC15", 10, 160);
+}
+
 function spawnPopup(
   world: StickerWorldState,
   x: number,
@@ -483,6 +712,8 @@ function damagePlayer(world: StickerWorldState): void {
   player.invulnTime = 1.2;
   player.vy = -world.game.jumpPower * 0.58;
   player.vx = -player.facing * world.game.speed * 0.65;
+  player.bounceLaunch = false;
+  player.spinTimer = 0;
   player.squashX = 1.28;
   player.squashY = 0.72;
   world.sfxEvents.push("hurt");
@@ -504,6 +735,8 @@ function respawnAtCheckpoint(world: StickerWorldState): void {
   player.vx = 0;
   player.vy = 0;
   player.dashTime = 0;
+  player.bounceLaunch = false;
+  player.spinTimer = 0;
   player.invulnTime = 1.1;
   world.chaseX = Math.min(world.chaseX, world.respawnX - 220);
   world.lavaY = Math.max(world.lavaY, world.respawnY + 190);
@@ -534,6 +767,22 @@ export function stepStickerWorld(
     pp.y += pp.vy * dt;
     if (pp.life <= 0) {
       world.popups.splice(i, 1);
+    }
+  }
+  for (let i = world.rings.length - 1; i >= 0; i -= 1) {
+    const ring = world.rings[i]!;
+    ring.life -= dt;
+    const progress = 1 - Math.max(0, ring.life / ring.maxLife);
+    ring.radius = 6 + (ring.maxRadius - 6) * progress;
+    if (ring.life <= 0) {
+      world.rings.splice(i, 1);
+    }
+  }
+  for (let i = world.afterimages.length - 1; i >= 0; i -= 1) {
+    const img = world.afterimages[i]!;
+    img.life -= dt;
+    if (img.life <= 0) {
+      world.afterimages.splice(i, 1);
     }
   }
 
@@ -594,17 +843,73 @@ export function stepStickerWorld(
     } else if (plat.kind === "crumbling") {
       if (plat.crumbleState === "shaking") {
         plat.crumbleTimer -= dt;
+        plat.crumbleDustTimer -= dt;
+        if (plat.crumbleDustTimer <= 0) {
+          plat.crumbleDustTimer = 0.11;
+          for (let d = 0; d < 2; d += 1) {
+            world.particles.push({
+              x: plat.curX + Math.random() * plat.w,
+              y: plat.curY + plat.h,
+              vx: (Math.random() - 0.5) * 40,
+              vy: 25 + Math.random() * 45,
+              size: 2.5 + Math.random() * 2.5,
+              color: "#D99B58",
+              life: 0.35,
+              maxLife: 0.35,
+            });
+          }
+        }
         if (plat.crumbleTimer <= 0) {
           plat.crumbleState = "fallen";
-          plat.crumbleTimer = 2.6;
+          plat.crumbleTimer = 2.45;
+          plat.crumbleFallAnim = 0.36;
+          const breakColors = ["#E5A96D", "#B45309", "#FEF3C7"];
+          for (let c = 0; c < 10; c += 1) {
+            const frac = (c + 0.5) / 10;
+            world.particles.push({
+              x: plat.curX + plat.w * frac,
+              y: plat.curY + plat.h * 0.5,
+              vx: (Math.random() - 0.5) * 140,
+              vy: -40 + Math.random() * 80,
+              size: 3.5 + Math.random() * 3.5,
+              color: breakColors[c % breakColors.length]!,
+              life: 0.48,
+              maxLife: 0.48,
+            });
+          }
         }
       } else if (plat.crumbleState === "fallen") {
+        if (plat.crumbleFallAnim > 0) {
+          plat.crumbleFallAnim = Math.max(0, plat.crumbleFallAnim - dt);
+        }
         plat.crumbleTimer -= dt;
         if (plat.crumbleTimer <= 0) {
           plat.crumbleState = "idle";
           plat.crumbleTimer = 0;
+          plat.crumbleRespawnAnim = 0.34;
+          const puffColors = ["#FEF3C7", "#FFFFFF"];
+          for (let p = 0; p < 8; p += 1) {
+            const frac = (p + 0.5) / 8;
+            world.particles.push({
+              x: plat.curX + plat.w * frac,
+              y: plat.curY + plat.h * 0.5,
+              vx: (Math.random() - 0.5) * 90,
+              vy: -55 + Math.random() * 45,
+              size: 3 + Math.random() * 3,
+              color: puffColors[p % puffColors.length]!,
+              life: 0.36,
+              maxLife: 0.36,
+            });
+          }
         }
       }
+    }
+
+    if (plat.crumbleRespawnAnim > 0) {
+      plat.crumbleRespawnAnim = Math.max(0, plat.crumbleRespawnAnim - dt);
+    }
+    if (plat.bounceAnimTimer > 0) {
+      plat.bounceAnimTimer = Math.max(0, plat.bounceAnimTimer - dt);
     }
 
     if (plat.qBumpTimer > 0) {
@@ -634,6 +939,33 @@ export function stepStickerWorld(
     if (player.comboTimer === 0) player.combo = 0;
   }
 
+  if (player.spinTimer > 0) {
+    player.spinTimer = Math.max(0, player.spinTimer - dt);
+  }
+  if (player.spinTimer > 0 || player.dashTime > 0) {
+    player.afterimageTimer -= dt;
+    if (player.afterimageTimer <= 0) {
+      player.afterimageTimer = 0.055;
+      const spinProgress =
+        player.spinTimer > 0 && player.spinDuration > 0
+          ? 1 - player.spinTimer / player.spinDuration
+          : 0;
+      const eased = 1 - Math.pow(1 - spinProgress, 3);
+      const tilt = player.spinTimer > 0 ? eased * Math.PI * 2 * player.spinDir : 0;
+      world.afterimages.push({
+        x: player.x + player.w / 2,
+        y: player.y + player.h / 2 - 2,
+        facing: player.facing,
+        tilt,
+        life: 0.22,
+        maxLife: 0.22,
+      });
+      if (world.afterimages.length > 8) {
+        world.afterimages.shift();
+      }
+    }
+  }
+
   player.squashX += (1 - player.squashX) * Math.min(1, dt * 14);
   player.squashY += (1 - player.squashY) * Math.min(1, dt * 14);
 
@@ -661,12 +993,7 @@ export function stepStickerWorld(
       if (player.onGround || player.coyoteTime > 0) {
         player.jumpBuffer = 0.12;
       } else if (player.airJumpsUsed < 1) {
-        player.vy = -game.jumpPower * 0.94;
-        player.airJumpsUsed += 1;
-        player.squashX = 0.82;
-        player.squashY = 1.24;
-        world.sfxEvents.push("doubleJump");
-        spawnParticles(world, player.x + player.w / 2, player.y + player.h, "#00A896", 6, 110);
+        triggerDoubleJump(world);
       }
     } else if (game.ability === "dash" && player.abilityCooldown <= 0) {
       player.dashTime = 0.16;
@@ -711,7 +1038,7 @@ export function stepStickerWorld(
     player.walkCycle += dt * (Math.abs(player.vx) / 22);
   }
 
-  // Jump execution (coyote or double jump)
+  // Jump execution (coyote or universal double jump)
   if (player.jumpBuffer > 0) {
     if (player.onGround || player.coyoteTime > 0) {
       player.vy = -game.jumpPower;
@@ -719,18 +1046,14 @@ export function stepStickerWorld(
       player.standingPlatformId = null;
       player.coyoteTime = 0;
       player.jumpBuffer = 0;
+      player.bounceLaunch = false;
+      player.spinTimer = 0;
       player.squashX = 0.78;
       player.squashY = 1.26;
       world.sfxEvents.push("jump");
       spawnParticles(world, player.x + player.w / 2, player.y + player.h, "#FFFFFF", 5, 90);
-    } else if (game.ability === "double_jump" && player.airJumpsUsed < 1) {
-      player.vy = -game.jumpPower * 0.94;
-      player.airJumpsUsed += 1;
-      player.jumpBuffer = 0;
-      player.squashX = 0.8;
-      player.squashY = 1.24;
-      world.sfxEvents.push("doubleJump");
-      spawnParticles(world, player.x + player.w / 2, player.y + player.h, "#00A896", 6, 110);
+    } else if (player.airJumpsUsed < 1) {
+      triggerDoubleJump(world);
     }
   }
 
@@ -745,19 +1068,27 @@ export function stepStickerWorld(
     }
   }
 
-  // Variable jump height cut
-  if (!input.jumpHeld && player.vy < -180 && player.dashTime <= 0 && activeUpdraftPower === 0) {
-    player.vy *= Math.pow(0.45, dt * 12);
-  }
+  // Gentle consistent jump release + non-doubled low_gravity
+  const effectiveGravity = getEffectiveGravity(game, act);
+  const releaseExtraGravity =
+    !input.jumpHeld &&
+    !player.bounceLaunch &&
+    player.vy < -220 &&
+    player.dashTime <= 0 &&
+    activeUpdraftPower === 0
+      ? effectiveGravity * 0.14
+      : 0;
 
-  // Gravity (or buoyant wind lift inside updrafts + low-gravity twist)
-  const gravMul = activeTwist === "low_gravity" ? 0.58 : 1;
   if (player.dashTime > 0) {
     player.vy = 0;
   } else if (activeUpdraftPower > 0) {
     player.vy = Math.max(player.vy - activeUpdraftPower * 0.85 * dt, -340);
   } else {
-    player.vy = Math.min(820, player.vy + game.gravity * gravMul * dt);
+    player.vy = Math.min(820, player.vy + (effectiveGravity + releaseExtraGravity) * dt);
+  }
+
+  if (player.vy >= 0) {
+    player.bounceLaunch = false;
   }
 
   // 3. Move & resolve collisions X then Y
@@ -802,14 +1133,7 @@ export function stepStickerWorld(
       player.y + player.h >= plat.curY - 1 &&
       player.y + player.h <= plat.curY + plat.h + 4
     ) {
-      const bounceScale = activeTwist === "trampoline_chaos" ? 1.72 : 1.52;
-      player.y = plat.curY - player.h;
-      player.vy = -game.jumpPower * bounceScale;
-      player.airJumpsUsed = 0;
-      player.squashX = 0.74;
-      player.squashY = 1.32;
-      world.sfxEvents.push("bounce");
-      spawnParticles(world, player.x + player.w / 2, plat.curY, "#FACC15", 8, 150);
+      triggerBouncePad(world, plat, effectiveGravity, activeTwist);
       continue;
     }
 
@@ -879,13 +1203,7 @@ export function stepStickerWorld(
       player.y = plat.curY - player.h;
 
       if (plat.kind === "bounce") {
-        const bounceScale = activeTwist === "trampoline_chaos" ? 1.72 : 1.52;
-        player.vy = -game.jumpPower * bounceScale;
-        player.airJumpsUsed = 0;
-        player.squashX = 0.74;
-        player.squashY = 1.32;
-        world.sfxEvents.push("bounce");
-        spawnParticles(world, player.x + player.w / 2, plat.curY, "#FACC15", 8, 150);
+        triggerBouncePad(world, plat, effectiveGravity, activeTwist);
       } else {
         if (!wasOnGround && player.vy > 180) {
           player.squashX = 1.22;
@@ -894,6 +1212,8 @@ export function stepStickerWorld(
         player.vy = 0;
         player.onGround = true;
         player.standingPlatformId = plat.id;
+        player.bounceLaunch = false;
+        player.spinTimer = 0;
 
         if (plat.kind === "boost") {
           const freshBoost = player.speedBoostTime <= 0.12;
@@ -906,7 +1226,8 @@ export function stepStickerWorld(
           }
         } else if (plat.kind === "crumbling" && plat.crumbleState === "idle") {
           plat.crumbleState = "shaking";
-          plat.crumbleTimer = 0.45;
+          plat.crumbleTimer = 0.5;
+          plat.crumbleDustTimer = 0.08;
         }
       }
     }

@@ -29,6 +29,33 @@ function drawRoundedRect(
   ctx.closePath();
 }
 
+function drawCrumbleCracks(
+  ctx: CanvasRenderingContext2D,
+  px: number,
+  py: number,
+  pw: number,
+  ph: number,
+  intensity: number
+): void {
+  ctx.save();
+  ctx.strokeStyle = `rgba(69, 26, 3, ${0.35 + intensity * 0.55})`;
+  ctx.lineWidth = 1.6 + intensity * 1.2;
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+
+  const cracks = [0.28, 0.55, 0.78];
+  for (let i = 0; i < cracks.length; i += 1) {
+    const cx = px + pw * cracks[i]!;
+    ctx.beginPath();
+    ctx.moveTo(cx, py + 2);
+    ctx.lineTo(cx - 5, py + ph * 0.48);
+    ctx.lineTo(cx + 4, py + ph * 0.72);
+    ctx.lineTo(cx - 2, py + ph - 2);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
 function drawStickerOrFallback(
   ctx: CanvasRenderingContext2D,
   svgMarkup: string,
@@ -352,15 +379,83 @@ export function renderStickerWorld(
 
   // Platforms
   for (const plat of world.platforms) {
-    if (plat.crumbleState === "fallen") continue;
-    const jitterX = plat.crumbleState === "shaking" ? (Math.random() - 0.5) * 4 : 0;
-    const qBumpY = plat.qBumpTimer > 0 ? -Math.sin((plat.qBumpTimer / 0.24) * Math.PI) * 9 : 0;
-    const px = plat.curX + jitterX;
-    const py = plat.curY + qBumpY;
     const pw = plat.w;
     const ph = plat.h;
+    if (plat.curX + pw < camX - offsetX - 80 || plat.curX > camX - offsetX + viewW + 80) continue;
 
-    if (px + pw < camX - offsetX - 60 || px > camX - offsetX + viewW + 60) continue;
+    if (plat.crumbleState === "fallen") {
+      const soon = plat.crumbleTimer > 0 && plat.crumbleTimer < 0.72;
+      const pulse = soon ? 0.34 + Math.sin(world.time * 22) * 0.22 : 0.22;
+      ctx.save();
+      ctx.globalAlpha = pulse;
+      ctx.setLineDash([6, 5]);
+      drawRoundedRect(ctx, plat.curX, plat.curY, pw, ph, 9);
+      ctx.fillStyle = soon ? "rgba(254, 243, 199, 0.35)" : "rgba(229, 169, 109, 0.16)";
+      ctx.fill();
+      ctx.strokeStyle = soon ? "#FEF3C7" : "#E5A96D";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.restore();
+
+      if (plat.crumbleFallAnim > 0) {
+        const t = Math.max(0, Math.min(1, 1 - plat.crumbleFallAnim / 0.36));
+        ctx.save();
+        ctx.translate(plat.curX + pw / 2, plat.curY + ph / 2 + t * t * 48);
+        ctx.rotate(t * 0.16 * (plat.phase % 2 > 1 ? 1 : -1));
+        ctx.scale(1 - t * 0.14, 1 - t * 0.14);
+        ctx.globalAlpha = Math.max(0, 1 - t * 1.12);
+        drawRoundedRect(ctx, -pw / 2, -ph / 2, pw, ph, 9);
+        ctx.fillStyle = "#E5A96D";
+        ctx.fill();
+        ctx.lineWidth = 2.5;
+        ctx.strokeStyle = INK_COLOR;
+        ctx.stroke();
+        drawCrumbleCracks(ctx, -pw / 2, -ph / 2, pw, ph, 1);
+        ctx.restore();
+      }
+      continue;
+    }
+
+    const shakeU =
+      plat.crumbleState === "shaking"
+        ? Math.max(0, Math.min(1, 1 - plat.crumbleTimer / 0.5))
+        : 0;
+    const jitterX =
+      plat.crumbleState === "shaking"
+        ? Math.sin(world.time * 68 + plat.phase) * (2.5 + shakeU * 4.5)
+        : 0;
+    const jitterY =
+      plat.crumbleState === "shaking"
+        ? Math.cos(world.time * 54 + plat.phase) * (0.8 + shakeU * 1.8)
+        : 0;
+    const qBumpY = plat.qBumpTimer > 0 ? -Math.sin((plat.qBumpTimer / 0.24) * Math.PI) * 9 : 0;
+    const px = plat.curX + jitterX;
+    const py = plat.curY + jitterY + qBumpY;
+
+    const hasRespawnScale = plat.crumbleRespawnAnim > 0;
+    const hasBounceScale = plat.kind === "bounce" && plat.bounceAnimTimer > 0;
+    if (hasRespawnScale || hasBounceScale) {
+      ctx.save();
+      if (hasRespawnScale) {
+        const t = Math.max(0, Math.min(1, 1 - plat.crumbleRespawnAnim / 0.34));
+        const s = Math.max(
+          0.25,
+          1 + 2.2 * Math.pow(t - 1, 3) + 1.2 * Math.pow(t - 1, 2)
+        );
+        ctx.translate(px + pw / 2, py + ph / 2);
+        ctx.scale(s, s);
+        ctx.globalAlpha = Math.min(1, t * 1.45);
+        ctx.translate(-(px + pw / 2), -(py + ph / 2));
+      } else if (hasBounceScale) {
+        const t = Math.max(0, Math.min(1, 1 - plat.bounceAnimTimer / 0.24));
+        const spring = Math.sin(t * Math.PI * 2) * (1 - t);
+        const scaleY = 1 + spring * 0.34;
+        const scaleX = 1 - spring * 0.16;
+        ctx.translate(px + pw / 2, py + ph);
+        ctx.scale(scaleX, scaleY);
+        ctx.translate(-(px + pw / 2), -(py + ph));
+      }
+    }
 
     // Platform body
     const isGround = ph >= 40;
@@ -408,6 +503,17 @@ export function renderStickerWorld(
     ctx.strokeStyle = INK_COLOR;
     ctx.stroke();
 
+    if (plat.kind === "crumbling") {
+      drawCrumbleCracks(
+        ctx,
+        px,
+        py,
+        pw,
+        ph,
+        plat.crumbleState === "shaking" ? 0.35 + shakeU * 0.65 : 0.22
+      );
+    }
+
     // Ice sheen on ice_slip acts
     const actTwist = act.twist ?? game.twist ?? "classic";
     if (actTwist === "ice_slip" && plat.kind === "solid") {
@@ -447,6 +553,10 @@ export function renderStickerWorld(
       ctx.font = "900 18px Nunito, sans-serif";
       ctx.textAlign = "center";
       ctx.fillText(plat.qUsed ? "-" : "?", px + pw / 2, py + ph / 2 + 6);
+    }
+
+    if (hasRespawnScale || hasBounceScale) {
+      ctx.restore();
     }
   }
 
@@ -635,6 +745,39 @@ export function renderStickerWorld(
     );
   }
 
+  // Double-jump & bounce shockwave rings
+  for (const ring of world.rings) {
+    const alpha = Math.max(0, ring.life / ring.maxLife);
+    ctx.save();
+    ctx.globalAlpha = alpha * 0.9;
+    ctx.strokeStyle = ring.color;
+    ctx.lineWidth = Math.max(1.5, 4 * alpha);
+    ctx.beginPath();
+    ctx.ellipse(ring.x, ring.y, ring.radius, ring.radius * 0.42, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Hero motion afterimages during double jump / dash
+  const spriteSize = Math.round(48 * (game.heroScale ?? 1));
+  for (const img of world.afterimages) {
+    const alpha = Math.max(0, (img.life / img.maxLife) * 0.34);
+    drawStickerOrFallback(
+      ctx,
+      game.sprites.heroSvg,
+      img.x,
+      img.y,
+      spriteSize,
+      spriteSize,
+      "#22D3EE",
+      {
+        flipX: img.facing < 0,
+        tilt: img.tilt,
+        alpha,
+      }
+    );
+  }
+
   // Hero drop shadow & sticker sprite
   const blinkAlpha =
     player.invulnTime > 0 && Math.floor(world.time * 16) % 2 === 0 ? 0.45 : 1;
@@ -647,7 +790,13 @@ export function renderStickerWorld(
     player.onGround && Math.abs(player.vx) > 30
       ? Math.sin(player.walkCycle) * 0.09
       : 0;
-  const spriteSize = Math.round(48 * (game.heroScale ?? 1));
+  const spinProgress =
+    player.spinTimer > 0 && player.spinDuration > 0
+      ? 1 - player.spinTimer / player.spinDuration
+      : 0;
+  const spinEased = 1 - Math.pow(1 - spinProgress, 3);
+  const spinAngle = player.spinTimer > 0 ? spinEased * Math.PI * 2 * player.spinDir : 0;
+
   drawStickerOrFallback(
     ctx,
     game.sprites.heroSvg,
@@ -658,7 +807,7 @@ export function renderStickerWorld(
     "#FF5A36",
     {
       flipX: player.facing < 0,
-      tilt: runTilt,
+      tilt: runTilt + spinAngle,
       squashX: player.squashX,
       squashY: player.squashY,
       alpha: blinkAlpha,

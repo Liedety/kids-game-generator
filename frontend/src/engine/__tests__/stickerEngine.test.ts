@@ -504,4 +504,153 @@ describe("Sticker Platformer Engine (svgCache + physics)", () => {
       (globalThis as Record<string, unknown>).window = prevWindow;
     }
   });
+
+  it("bounce pad clears >=150px upper platform without holding Space", () => {
+    const baseAct = SAMPLE_GAMES[0]!.stickerPlatformer!.acts[0]!;
+    const def = makeFixtureGame({
+      gravity: 1280,
+      jumpPower: 562,
+      acts: [
+        {
+          ...baseAct,
+          twist: "classic",
+          enemies: [],
+          hazards: [],
+          platforms: [
+            { id: "base", x: 60, y: 400, w: 140, h: 28, kind: "solid" },
+            { id: "pad", x: 100, y: 384, w: 66, h: 16, kind: "bounce" },
+            { id: "upper", x: 240, y: 250, w: 175, h: 22, kind: "solid" },
+          ],
+          spawn: { x: 80, y: 340 },
+        },
+        SAMPLE_GAMES[0]!.stickerPlatformer!.acts[1]!,
+        SAMPLE_GAMES[0]!.stickerPlatformer!.acts[2]!,
+      ],
+    });
+
+    const w = createStickerWorld(def);
+    let minPlayerBottomY = 400;
+    let padAnimated = false;
+    for (let i = 0; i < 65; i += 1) {
+      stepStickerWorld(w, { ...IDLE, moveX: 0.65, jumpHeld: false }, 0.016);
+      const pad = w.platforms.find((p) => p.id === "pad")!;
+      if (pad.bounceAnimTimer > 0) padAnimated = true;
+      minPlayerBottomY = Math.min(minPlayerBottomY, w.player.y + w.player.h);
+    }
+
+    expect(padAnimated).toBe(true);
+    // Bounce pad top is y=384; clearing y<=234 means >=150px rise above pad without holding Space
+    expect(minPlayerBottomY).toBeLessThanOrEqual(234);
+  });
+
+  it("supports universal double jump with spin/rings/afterimages, consistent tap-vs-hold height, and non-doubled low_gravity", () => {
+    // 1. Universal double jump works even when ability === "shoot"
+    const wShoot = createStickerWorld(makeFixtureGame({ ability: "shoot" }));
+    for (let i = 0; i < 12; i += 1) stepStickerWorld(wShoot, IDLE, 0.016);
+    expect(wShoot.player.onGround).toBe(true);
+    stepStickerWorld(wShoot, { ...IDLE, jumpPressed: true, jumpHeld: true }, 0.016);
+    expect(wShoot.sfxEvents).toContain("jump");
+    for (let i = 0; i < 5; i += 1) stepStickerWorld(wShoot, { ...IDLE, jumpHeld: true }, 0.016);
+    stepStickerWorld(wShoot, { ...IDLE, jumpPressed: true, jumpHeld: true, moveX: 1 }, 0.016);
+    expect(wShoot.sfxEvents).toContain("doubleJump");
+    expect(wShoot.player.spinTimer).toBeGreaterThan(0);
+    expect(wShoot.rings.length).toBeGreaterThanOrEqual(2);
+    for (let i = 0; i < 5; i += 1) stepStickerWorld(wShoot, { ...IDLE, moveX: 1 }, 0.016);
+    expect(wShoot.afterimages.length).toBeGreaterThan(0);
+
+    // 2. Tap vs hold jump consistency (no harsh 55px tap penalty)
+    const flatAct = {
+      ...SAMPLE_GAMES[0]!.stickerPlatformer!.acts[0]!,
+      twist: "classic" as const,
+      platforms: [{ id: "g", x: 0, y: 400, w: 900, h: 60, kind: "solid" as const }],
+      enemies: [],
+      hazards: [],
+      spawn: { x: 100, y: 356 },
+    };
+    const measurePeak = (hold: boolean, overrides: Partial<StickerGameDef> = {}, actTwist: "classic" | "low_gravity" = "classic") => {
+      const w = createStickerWorld(
+        makeFixtureGame({
+          gravity: 1280,
+          jumpPower: 562,
+          ...overrides,
+          acts: [
+            { ...flatAct, twist: actTwist },
+            SAMPLE_GAMES[0]!.stickerPlatformer!.acts[1]!,
+            SAMPLE_GAMES[0]!.stickerPlatformer!.acts[2]!,
+          ],
+        })
+      );
+      for (let i = 0; i < 10; i += 1) stepStickerWorld(w, IDLE, 0.016);
+      const startY = w.player.y;
+      let minY = startY;
+      stepStickerWorld(w, { ...IDLE, jumpPressed: true, jumpHeld: hold }, 0.016);
+      minY = Math.min(minY, w.player.y);
+      for (let i = 0; i < 60; i += 1) {
+        stepStickerWorld(w, { ...IDLE, jumpHeld: hold }, 0.016);
+        minY = Math.min(minY, w.player.y);
+      }
+      return startY - minY;
+    };
+
+    const holdPeak = measurePeak(true);
+    const tapPeak = measurePeak(false);
+    expect(tapPeak).toBeGreaterThanOrEqual(holdPeak * 0.8);
+
+    // 3. Legacy DB low_gravity game (gravity: 820, twist: "low_gravity") stays < 220px peak (not 332px moon jump)
+    const legacyLowGravPeak = measurePeak(true, { gravity: 820, jumpPower: 562, twist: "low_gravity" }, "low_gravity");
+    expect(legacyLowGravPeak).toBeLessThan(220);
+  });
+
+  it("animates crumbling platform fall & respawn timers and separates co-located key/item/qblock at init", () => {
+    const baseAct = SAMPLE_GAMES[0]!.stickerPlatformer!.acts[0]!;
+    const def = makeFixtureGame({
+      acts: [
+        {
+          ...baseAct,
+          enemies: [],
+          hazards: [],
+          platforms: [
+            { id: "start", x: 0, y: 400, w: 80, h: 60, kind: "solid" },
+            { id: "crumb", x: 140, y: 400, w: 130, h: 22, kind: "crumbling" },
+            { id: "vault", x: 400, y: 270, w: 160, h: 22, kind: "solid" },
+            { id: "qb", x: 455, y: 170, w: 46, h: 36, kind: "qblock", qReward: "shield" },
+          ],
+          keys: [{ id: "k1", x: 478, y: 226 }],
+          items: [{ id: "it1", x: 478, y: 226 }],
+          spawn: { x: 20, y: 350 },
+        },
+        SAMPLE_GAMES[0]!.stickerPlatformer!.acts[1]!,
+        SAMPLE_GAMES[0]!.stickerPlatformer!.acts[2]!,
+      ],
+    });
+
+    const w = createStickerWorld(def);
+    // Runtime anti-overlap separated key & item away from each other and from qb
+    const key = w.keys[0]!;
+    const item = w.items[0]!;
+    expect(Math.hypot(key.x - item.x, key.y - item.y)).toBeGreaterThanOrEqual(48);
+
+    // Crumbling platform fall & respawn animation timers
+    w.player.x = 180;
+    w.player.y = 356;
+    w.player.vy = 0;
+    for (let i = 0; i < 6; i += 1) stepStickerWorld(w, IDLE, 0.02);
+    const crumb = w.platforms.find((p) => p.id === "crumb")!;
+    expect(crumb.crumbleState).toBe("shaking");
+
+    for (let i = 0; i < 28; i += 1) stepStickerWorld(w, IDLE, 0.025);
+    expect(crumb.crumbleState).toBe("fallen");
+    expect(crumb.crumbleFallAnim).toBeGreaterThan(0);
+
+    let sawRespawnAnim = false;
+    for (let i = 0; i < 110; i += 1) {
+      stepStickerWorld(w, IDLE, 0.025);
+      if (crumb.crumbleState === "idle" && crumb.crumbleRespawnAnim > 0) {
+        sawRespawnAnim = true;
+        break;
+      }
+    }
+    expect(crumb.crumbleState).toBe("idle");
+    expect(sawRespawnAnim).toBe(true);
+  });
 });
