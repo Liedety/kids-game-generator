@@ -3,6 +3,8 @@ import { SAMPLE_GAMES } from "@kids-game/shared";
 import { buildApp } from "../app.js";
 import { loadConfig } from "../config.js";
 import { generateGame } from "../services/gameGenerator.js";
+import { reviseGame } from "../services/gameReviser.js";
+import { EXAMPLE_1_MAZE } from "../services/genres/freeGenre.js";
 import {
   CLASSIFIER_CONFIDENCE_THRESHOLD,
   CLASSIFIER_MAX_TOKENS,
@@ -369,5 +371,62 @@ describe("Phase 1: FREE_MODE_ENABLED config & genreRouter", () => {
       { freeModeEnabled: true }
     );
     expect(r2.mode).toBe("free");
+  });
+
+  it("matches Cyrillic keyword patterns for shooter, platformer, free, and reviseGame genre switching (P1-2)", async () => {
+    expect(detectModeByKeywords({ freeIdea: "волны врагов в космосе" }, true)).toBe("shooter");
+    expect(detectModeByKeywords({ freeIdea: "прыгать по платформам" }, true)).toBe("platformer");
+    expect(detectModeByKeywords({ freeIdea: "бегать и прыгать" }, true)).toBe("platformer");
+    expect(detectModeByKeywords({ freeIdea: "полоса препятствий" }, true)).toBe("platformer");
+    expect(detectModeByKeywords({ freeIdea: "островной квест" }, true)).toBe("free");
+    expect(detectModeByKeywords({ freeIdea: "рубить ящики и собирать монеты" }, true)).toBe("free");
+
+    const plat = structuredClone(SAMPLE_GAMES[0]);
+    const shooterSample = SAMPLE_GAMES.find((g) => g.mode === "shooter")!;
+
+    const switchToFreeClient = new LlmClient({
+      baseUrl: "http://localhost:11434/v1",
+      fetchImpl: vi.fn(async () =>
+        makeOpenAiResponse(EXAMPLE_1_MAZE)
+      ) as typeof fetch,
+    });
+    const revFree1 = await reviseGame(
+      plat,
+      { instruction: "сделай игру с видом сверху" },
+      switchToFreeClient,
+      { freeModeEnabled: true }
+    );
+    expect(revFree1.definition.mode).toBe("free");
+
+    const revFree2 = await reviseGame(
+      plat,
+      { instruction: "сделай свободный режим" },
+      switchToFreeClient,
+      { freeModeEnabled: true }
+    );
+    expect(revFree2.definition.mode).toBe("free");
+
+    const cycleClient = new LlmClient({
+      baseUrl: "http://localhost:11434/v1",
+      fetchImpl: vi.fn(async (_url: unknown, init?: RequestInit) => {
+        const body = JSON.parse(String(init?.body ?? "{}")) as {
+          messages?: Array<{ content: string }>;
+        };
+        const sys = body.messages?.[0]?.content ?? "";
+        if (sys.includes("Выбери наиболее подходящий жанр")) {
+          return makeOpenAiResponse(
+            JSON.stringify({ mode: "platformer", confidence: 0.9, reason: "тест" })
+          );
+        }
+        return makeOpenAiResponse(JSON.stringify(shooterSample.shooterBlueprint));
+      }) as typeof fetch,
+    });
+    const revCycle = await reviseGame(
+      plat,
+      { instruction: "поменяй жанр" },
+      cycleClient,
+      { freeModeEnabled: true }
+    );
+    expect(revCycle.definition.mode).toBe("shooter");
   });
 });

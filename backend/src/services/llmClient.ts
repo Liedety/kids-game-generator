@@ -180,7 +180,7 @@ export class LlmClient {
     const model =
       config?.model ?? process.env.LLM_MODEL ?? "google/gemini-2.5-flash";
     const parsedTimeout = Number(
-      config?.timeoutMs ?? process.env.LLM_TIMEOUT_MS ?? 25000
+      config?.timeoutMs ?? process.env.LLM_TIMEOUT_MS ?? 45000
     );
     const parsedRetries = Number(
       config?.maxRetries ?? process.env.LLM_MAX_RETRIES ?? 2
@@ -193,7 +193,7 @@ export class LlmClient {
       timeoutMs:
         Number.isFinite(parsedTimeout) && parsedTimeout > 0
           ? parsedTimeout
-          : 25000,
+          : 45000,
       maxRetries:
         Number.isFinite(parsedRetries) && parsedRetries >= 0
           ? Math.floor(parsedRetries)

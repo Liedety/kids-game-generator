@@ -966,8 +966,8 @@ export function drawPuzzleHeroPreview(
   const hm = HERO_MATRICES[def.hero.sprite] ?? HERO_MATRICES.fox;
   drawPixelSprite16Bit(ctx, hm, 0, 0, {
     primary: def.hero.color,
-    primaryLight: shadeHex(def.hero.color, 34),
-    primaryDark: shadeHex(def.hero.color, -34),
+    primaryLight: shadeHex(def.hero.color, 0.28),
+    primaryDark: shadeHex(def.hero.color, -0.28),
     accent: def.accentColor,
     scale: 2,
     spriteId: def.hero.sprite,

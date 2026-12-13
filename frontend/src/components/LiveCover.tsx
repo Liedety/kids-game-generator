@@ -1,5 +1,15 @@
-import { useEffect, useRef } from "react";
-import { getGameLevels, type CatalogCover, type GameDefinition, type HeroSpriteId } from "@kids-game/shared";
+import { useEffect, useMemo, useRef } from "react";
+import {
+  ENEMY_SPRITES,
+  getGameLevels,
+  ITEM_SPRITES,
+  type CatalogCover,
+  type GameDefinition,
+  type HeroSpriteId,
+} from "@kids-game/shared";
+
+const VALID_ENEMY_SPRITES = new Set<string>(ENEMY_SPRITES);
+const VALID_ITEM_SPRITES = new Set<string>(ITEM_SPRITES);
 import { shadeHex } from "../engine/paletteShade.ts";
 import {
   drawPixelSprite,
@@ -360,6 +370,25 @@ export function definitionToCatalogCover(definition: GameDefinition): CatalogCov
       levelsCount: definition.puzzle?.rooms.length ?? 4,
     };
   }
+  if (definition.mode === "free") {
+    const firstStage = definition.free?.stages[0];
+    const firstEnemy = firstStage?.instances.find(
+      (i) => i.role === "enemy" && VALID_ENEMY_SPRITES.has(i.sprite)
+    );
+    const firstItem = firstStage?.instances.find(
+      (i) => i.role === "item" && VALID_ITEM_SPRITES.has(i.sprite)
+    );
+    return {
+      biome: firstStage?.biome ?? "forest",
+      heroColor: definition.hero.color,
+      palette: firstStage?.palette ?? definition.palette,
+      enemySprite: (firstEnemy?.sprite as CatalogCover["enemySprite"]) ?? null,
+      enemyFlies: false,
+      itemSprite: (firstItem?.sprite as CatalogCover["itemSprite"]) ?? "star",
+      goalSprite: "portal",
+      levelsCount: definition.free?.stages.length ?? 3,
+    };
+  }
   const levels = getGameLevels(definition);
   const first = levels[0] ?? definition.level;
   const firstEnemy = first?.enemies?.[0];
@@ -378,6 +407,38 @@ export function definitionToCatalogCover(definition: GameDefinition): CatalogCov
 /** Animated pixel cover drawn from the game's first level (world, enemy, collectibles, goal, hero). */
 export function LiveCover({ cover, heroSprite, width, height, title, className }: LiveCoverProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const memoCover = useMemo<CatalogCover>(
+    () => ({
+      biome: cover.biome,
+      heroColor: cover.heroColor,
+      palette: {
+        sky: cover.palette.sky,
+        ground: cover.palette.ground,
+        platform: cover.palette.platform,
+        accent: cover.palette.accent,
+        hazard: cover.palette.hazard,
+      },
+      enemySprite: cover.enemySprite,
+      enemyFlies: cover.enemyFlies,
+      itemSprite: cover.itemSprite,
+      goalSprite: cover.goalSprite,
+      levelsCount: cover.levelsCount,
+    }),
+    [
+      cover.biome,
+      cover.heroColor,
+      cover.palette.sky,
+      cover.palette.ground,
+      cover.palette.platform,
+      cover.palette.accent,
+      cover.palette.hazard,
+      cover.enemySprite,
+      cover.enemyFlies,
+      cover.itemSprite,
+      cover.goalSprite,
+      cover.levelsCount,
+    ]
+  );
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -385,7 +446,7 @@ export function LiveCover({ cover, heroSprite, width, height, title, className }
     if (!canvas || !ctx) return;
 
     const seed = (title.length * 977) % 3000;
-    const draw = (t: number) => paintScene(ctx, cover, heroSprite, width, height, t + seed);
+    const draw = (t: number) => paintScene(ctx, memoCover, heroSprite, width, height, t + seed);
     draw(0);
 
     if (reducedMotion() || typeof IntersectionObserver === "undefined") return;
@@ -415,7 +476,7 @@ export function LiveCover({ cover, heroSprite, width, height, title, className }
       observer.disconnect();
       if (unsubscribe) unsubscribe();
     };
-  }, [cover, heroSprite, width, height, title]);
+  }, [memoCover, heroSprite, width, height, title]);
 
   return (
     <canvas

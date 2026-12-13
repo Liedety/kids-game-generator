@@ -120,17 +120,17 @@ const CONTACT_LATIN_HOMOGLYPH_MAP: Record<string, string> = {
 const EMAIL_REGEX = /[a-zа-яё0-9._%+-]+@[a-zа-яё0-9.-]+\.[a-zа-яё]{2,}/gi;
 
 const MESSENGER_REGEX =
-  /(?:https?:\/\/|www\.)?(?:t\.me|telegram\.me|telegram\.dog|vk\.com|vkontakte\.ru|wa\.me|whatsapp\.com|api\.whatsapp\.com|discord\.gg|discord\.com\/invite|instagram\.com|tiktok\.com)(?:\/[^\s,;!?"')>\]]*)?/gi;
+  /(?:(?:tg|whatsapp|viber):\/\/[^\s,;!?"')>\]]+|(?:https?:\/\/|www\.)?(?:t\.me|telegram\.me|telegram\.dog|vk\.com|vkontakte\.ru|wa\.me|whatsapp\.com|api\.whatsapp\.com|discord\.gg|discord\.com\/invite|instagram\.com|tiktok\.com)(?:\/[^\s,;!?"')>\]]*)?)/gi;
 
-const HANDLE_REGEX =
-  /(?:^|[\s(,;:[\]"'«„]|(?:тг|tg|вк|vk|дс|ds|инст|inst|ник|nick|чат|chat))(@[a-zа-яё0-9_]{3,32})/gi;
+const HANDLE_REGEX = /(@[a-zа-яё0-9_]{3,32})/gi;
 
 const PHONE_REGEX = /(?<![a-zа-яё0-9_#])\+?\d(?:[\s().-]*\d){6,}/gi;
 
-const GLUED_RU_PHONE_REGEX = /(?:\+7|(?<!\d)8)(?:[\s().-]*\d){10}(?!\d)/g;
+const GLUED_RU_PHONE_REGEX =
+  /(?:\+7|(?<!\d)[78])(?:[\s().-]*\d){10}(?!\d)|(?<!\d)9\d{2}(?:[\s().-]*\d){7}(?!\d)/g;
 
 const URL_OR_DOMAIN_REGEX =
-  /(?:https?:\/\/[^\s"'<>)]+|www\.[^\s"'<>)]+|(?<![a-zа-яё0-9_@.-])(?:[a-zа-яё0-9-]+\.)+(?:ru|com|me|org|net|io|gg|tv|su|rf|рф|xyz|info|biz|by|kz|ly|co|cc|online|site|app|link)(?=$|[\s/:?#.,;!?"')»\]]))/gi;
+  /(?:https?:\/\/[^\s"'<>)]+|www\.[^\s"'<>)]+|(?<![a-zа-яё0-9_@.-])(?:[a-zа-яё0-9-]+\.)+(?:ru|com|me|org|net|io|gg|tv|su|rf|рф|xyz|info|biz|by|kz|ly|co|cc|tk|pw|do|to|online|site|app|link)(?=$|[\s/:?#.,;!?"')»\]]))/gi;
 
 const CYRILLIC_CHAR_REGEX = /[а-яё]/i;
 const OBFUSCATED_SPACED_LETTERS_REGEX =

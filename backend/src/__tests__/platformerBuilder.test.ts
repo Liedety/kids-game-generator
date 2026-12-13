@@ -10,6 +10,7 @@ import {
 import { generateGame, resolveTargetLevelCount } from "../services/gameGenerator.js";
 import {
   buildGameGeneratorSystemPrompt,
+  hasExplicitBossRequest,
   pickSuggestedBlockRhythms,
   platformerGenreHandler,
   resolveIncludeBoss,
@@ -1205,5 +1206,9 @@ describe("Platformer Block Builder", () => {
     expect(lvl.coins.length).toBe(2);
     expect(lvl.goalCoinsRequired).toBeLessThanOrEqual(lvl.coins.length);
     expect(lvl.goalCoinsRequired).toBe(2);
+  });
+
+  it("detects Cyrillic boss request phrases with hasExplicitBossRequest (P1-2)", () => {
+    expect(hasExplicitBossRequest({ freeIdea: "финальная битва с врагом" })).toBe(true);
   });
 });

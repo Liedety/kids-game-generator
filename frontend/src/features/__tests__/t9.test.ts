@@ -2,7 +2,9 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { SAMPLE_GAMES } from "@kids-game/shared";
 import { ApiClientError, apiClient, setAuthToken } from "../../api/client.ts";
+import { definitionToCatalogCover } from "../../components/LiveCover.tsx";
 import { shareGameLink } from "../catalog/shareLink.ts";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -208,5 +210,66 @@ describe("T9 Roblox Catalog, /play/:id & Profile/My Games", () => {
     const remixed = await apiClient.remixGame("pub-1");
     expect(remixed.game.id).toBe("remix-1");
     expect(String(fetchMock.mock.calls[1][0])).toBe("/api/games/pub-1/remix");
+  });
+
+  it("builds CatalogCover for free mode in definitionToCatalogCover (P1-9)", () => {
+    const base = structuredClone(SAMPLE_GAMES[0]);
+    const freeDef = {
+      ...base,
+      mode: "free" as const,
+      free: {
+        heroAction: "pulse" as const,
+        customSprites: [],
+        stages: [
+          {
+            name: "Тайный ход",
+            biome: "castle" as const,
+            weather: "none" as const,
+            layout: "maze" as const,
+            width: 16,
+            height: 12,
+            tiles: Array.from({ length: 12 }, () => "#..............#"),
+            spawn: { x: 2, y: 2 },
+            instances: [
+              {
+                id: "g0",
+                entityId: "ghost_1",
+                name: "Призрак",
+                x: 8,
+                y: 5,
+                role: "enemy" as const,
+                behavior: "patrol" as const,
+                sprite: "ghost" as const,
+                speed: 0.4,
+                hp: 1,
+              },
+              {
+                id: "s0",
+                entityId: "star_1",
+                name: "Звезда",
+                x: 5,
+                y: 4,
+                role: "item" as const,
+                behavior: "collectible" as const,
+                sprite: "star" as const,
+                speed: 0.2,
+                hp: 1,
+              },
+            ],
+            win: { type: "reach_exit" as const },
+            lose: [{ type: "hp_zero" as const }],
+            triggers: [],
+            difficulty: 1,
+            seed: 101,
+          },
+        ],
+      },
+    };
+    const cover = definitionToCatalogCover(freeDef);
+    expect(cover.biome).toBe("castle");
+    expect(cover.goalSprite).toBe("portal");
+    expect(cover.levelsCount).toBe(1);
+    expect(cover.enemySprite).toBe("ghost");
+    expect(cover.itemSprite).toBe("star");
   });
 });

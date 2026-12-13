@@ -7,7 +7,7 @@ import {
 import { AppError } from "../errors.js";
 import { createIpRateLimiter, extractAiRateLimitKey } from "./gamesAi.js";
 
-export const VOICE_PARSE_IP_RATE_LIMIT_MAX = 20;
+export const VOICE_PARSE_IP_RATE_LIMIT_MAX = 50;
 export const VOICE_REFINE_IP_RATE_LIMIT_MAX = 30;
 export const VOICE_IP_RATE_LIMIT_WINDOW_MS = 5 * 60 * 1000;
 

@@ -524,6 +524,39 @@ export const FreeStageDefSchema = z
         });
       }
     }
+
+    for (let i = 0; i < (stage.crates?.length ?? 0); i += 1) {
+      const crate = stage.crates![i];
+      if (!isWalkable(crate.x, crate.y)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["crates", i],
+          message: `Ящик "${crate.id}" находится на непроходимом тайле (${crate.x},${crate.y})`,
+        });
+      }
+    }
+
+    for (let i = 0; i < (stage.plates?.length ?? 0); i += 1) {
+      const plate = stage.plates![i];
+      if (!isWalkable(plate.x, plate.y)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["plates", i],
+          message: `Плита "${plate.id}" находится на непроходимом тайле (${plate.x},${plate.y})`,
+        });
+      }
+    }
+
+    for (let i = 0; i < (stage.pickups?.length ?? 0); i += 1) {
+      const pickup = stage.pickups![i];
+      if (!isWalkable(pickup.x, pickup.y)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["pickups", i],
+          message: `Бонус "${pickup.id}" находится на непроходимом тайле (${pickup.x},${pickup.y})`,
+        });
+      }
+    }
   });
 export type FreeStageDef = z.infer<typeof FreeStageDefSchema>;
 

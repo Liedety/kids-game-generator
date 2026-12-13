@@ -4,6 +4,10 @@ import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { SAMPLE_GAMES } from "@kids-game/shared";
 import { buildApp } from "../app.js";
+import { LlmClient } from "../services/llmClient.js";
+import { createModerationService } from "../services/moderationService.js";
+import { createThemeLoader } from "../services/themeLoader.js";
+import { createVoiceService } from "../services/voiceService.js";
 
 function makeOpenAiResponse(content: string, status = 200): Response {
   return new Response(
@@ -991,12 +995,19 @@ describe("AI & Voice routes integration", () => {
 
     const mp = makeMultipartAudioPayload("fake-audio");
     const ipVoice = "198.51.100.77";
+    const voiceUserA = await registerUser(app, "ГолосПарсА");
+    const voiceUserB = await registerUser(app, "ГолосПарсБ");
 
-    for (let i = 0; i < 20; i += 1) {
+    for (let i = 0; i < 50; i += 1) {
+      const tok = i < 25 ? voiceUserA : voiceUserB;
       const res = await app.inject({
         method: "POST",
         url: "/api/voice/parse-idea",
-        headers: { "x-forwarded-for": ipVoice, "content-type": mp.contentType },
+        headers: {
+          Authorization: `Bearer ${tok}`,
+          "x-forwarded-for": ipVoice,
+          "content-type": mp.contentType,
+        },
         payload: mp.body,
       });
       expect(res.statusCode).toBe(200);
@@ -1005,7 +1016,11 @@ describe("AI & Voice routes integration", () => {
     const blockedParse = await app.inject({
       method: "POST",
       url: "/api/voice/parse-idea",
-      headers: { "x-forwarded-for": ipVoice, "content-type": mp.contentType },
+      headers: {
+        Authorization: `Bearer ${voiceUserB}`,
+        "x-forwarded-for": ipVoice,
+        "content-type": mp.contentType,
+      },
       payload: mp.body,
     });
     expect(blockedParse.statusCode).toBe(429);
@@ -1118,5 +1133,167 @@ describe("AI & Voice routes integration", () => {
     } finally {
       fs.rmSync(tmpThemesDir, { recursive: true, force: true });
     }
+  });
+
+  it("moderates themeId on POST /api/games/generate and alternatives on POST /api/voice/refine-text before LLM (P1-5, P1-6)", async () => {
+    const llmFetch = vi.fn(async () => makeOpenAiResponse("{}"));
+    const app = await buildApp({
+      config: {
+        databasePath: ":memory:",
+        llm: {
+          baseUrl: "http://localhost:11434/v1",
+          apiKey: "",
+          model: "test-llm",
+          timeoutMs: 5000,
+          maxRetries: 0,
+        },
+      },
+      llmFetch: llmFetch as typeof fetch,
+    });
+    appsToClose.push(app);
+
+    const token = await registerUser(app, "МодТема1");
+
+    for (const badThemeId of ["t.me/badchannel", "пиши@ivan123"]) {
+      const genRes = await app.inject({
+        method: "POST",
+        url: "/api/games/generate",
+        headers: { Authorization: `Bearer ${token}` },
+        payload: { themeId: badThemeId, freeIdea: "кот" },
+      });
+      expect(genRes.statusCode).toBe(422);
+      expect((genRes.json() as { error: { code: string } }).error.code).toBe(
+        "MODERATION_REJECTED"
+      );
+    }
+
+    for (const badAlt of ["пиши @bad_kid", "супер игра \u{1F680}"]) {
+      const refRes = await app.inject({
+        method: "POST",
+        url: "/api/voice/refine-text",
+        payload: {
+          transcript: "кот в космосе",
+          alternatives: [badAlt],
+          context: "create",
+        },
+      });
+      expect(refRes.statusCode).toBe(422);
+      expect((refRes.json() as { error: { code: string } }).error.code).toBe(
+        "MODERATION_REJECTED"
+      );
+    }
+
+    expect(llmFetch).not.toHaveBeenCalled();
+  });
+
+  it("retries transient STT failures in voiceService and supports free mode in parseIdeaFromAudio (P1-6)", async () => {
+    const mod = createModerationService();
+    const themeLoader = createThemeLoader();
+    const dummyLlm = new LlmClient({
+      baseUrl: "http://mock-llm.local/v1",
+      apiKey: "test",
+      model: "mock",
+      timeoutMs: 5000,
+      maxRetries: 0,
+      fetchImpl: vi.fn(async () => new Response("down", { status: 503 })) as typeof fetch,
+    });
+
+    // 1. Retries 503 -> 429 -> 200
+    let attemptTransient = 0;
+    const sttRetryFetch = vi.fn(async () => {
+      attemptTransient += 1;
+      if (attemptTransient === 1) return new Response("err", { status: 503 });
+      if (attemptTransient === 2) return new Response("rate", { status: 429 });
+      return new Response(JSON.stringify({ text: "рубить ящики и искать выход в лабиринте" }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    });
+
+    let capturedSysPrompt = "";
+    const captureLlm = new LlmClient({
+      baseUrl: "http://mock-llm.local/v1",
+      apiKey: "test",
+      model: "mock",
+      timeoutMs: 5000,
+      maxRetries: 0,
+      fetchImpl: vi.fn(async (_url: unknown, init?: RequestInit) => {
+        const body = JSON.parse(String(init?.body ?? "{}")) as {
+          messages?: Array<{ content: string }>;
+        };
+        capturedSysPrompt = body.messages?.[0]?.content ?? "";
+        return new Response("down", { status: 503 });
+      }) as typeof fetch,
+    });
+
+    const voiceFree = createVoiceService({
+      sttConfig: {
+        baseUrl: "http://mock-stt.local/v1",
+        apiKey: "stt-key",
+        model: "whisper-1",
+        timeoutMs: 5000,
+      },
+      llmClient: captureLlm,
+      themeLoader,
+      moderationService: mod,
+      freeModeEnabled: true,
+      fetchImpl: sttRetryFetch as typeof fetch,
+      sttMaxRetries: 2,
+      sttRetryBaseDelayMs: 0,
+    });
+
+    const parsed = await voiceFree.parseIdeaFromAudio({
+      buffer: Buffer.from("audio"),
+      filename: "idea.webm",
+      mimetype: "audio/webm",
+    });
+    expect(sttRetryFetch).toHaveBeenCalledTimes(3);
+    expect(capturedSysPrompt).toContain('"free"');
+    expect(parsed.mode).toBe("free");
+
+    // 2. Does not retry 400 or timeout
+    const sttBadReq = vi.fn(async () => new Response("bad", { status: 400 }));
+    const voiceNoRetry = createVoiceService({
+      sttConfig: {
+        baseUrl: "http://mock-stt.local/v1",
+        apiKey: "stt-key",
+        model: "whisper-1",
+        timeoutMs: 5000,
+      },
+      llmClient: dummyLlm,
+      themeLoader,
+      moderationService: mod,
+      fetchImpl: sttBadReq as typeof fetch,
+      sttMaxRetries: 2,
+      sttRetryBaseDelayMs: 0,
+    });
+    await expect(
+      voiceNoRetry.transcribeAudio({ buffer: Buffer.from("audio") })
+    ).rejects.toMatchObject({ code: "STT_UNAVAILABLE" });
+    expect(sttBadReq).toHaveBeenCalledTimes(1);
+
+    const sttTimeout = vi.fn(async () => {
+      const err = new Error("timed out");
+      err.name = "TimeoutError";
+      throw err;
+    });
+    const voiceTimeout = createVoiceService({
+      sttConfig: {
+        baseUrl: "http://mock-stt.local/v1",
+        apiKey: "stt-key",
+        model: "whisper-1",
+        timeoutMs: 5000,
+      },
+      llmClient: dummyLlm,
+      themeLoader,
+      moderationService: mod,
+      fetchImpl: sttTimeout as typeof fetch,
+      sttMaxRetries: 2,
+      sttRetryBaseDelayMs: 0,
+    });
+    await expect(
+      voiceTimeout.transcribeAudio({ buffer: Buffer.from("audio") })
+    ).rejects.toMatchObject({ code: "STT_TIMEOUT" });
+    expect(sttTimeout).toHaveBeenCalledTimes(1);
   });
 });

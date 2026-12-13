@@ -47,6 +47,8 @@ export interface CreateVoiceServiceDeps {
   moderationService: ModerationService;
   freeModeEnabled?: boolean;
   fetchImpl?: typeof fetch;
+  sttMaxRetries?: number;
+  sttRetryBaseDelayMs?: number;
 }
 
 function isAbortOrTimeout(err: unknown): boolean {
@@ -84,11 +86,24 @@ function hasSimulatedLlmErrorHeader(
   return false;
 }
 
-function detectModeFallback(lower: string): GameMode | null {
-  if (/шутер|стрелял|стрелять|бластер|волн\w*\s+враг|космическ\w*\s+бой|нло.*стрел/i.test(lower)) {
+const FREE_VOICE_MODE_RE =
+  /вид[а-яё]*\s+сверху|топдаун|top[\s-]?down|лабиринт|догонялк|салк|арен[а-яё]*\s+выжив|с\s+фонар|руби[а-яё]*\s+(?:ящик|бочк)|лома[а-яё]*\s+(?:ящик|бочк)|мечом[^.]{0,50}(?:ящик|турел)|нажимн[а-яё]*\s+плит|(?:относ|принос|доста)[а-яё]*\s+[^.]{0,30}на\s+баз/i;
+
+function detectModeFallback(
+  lower: string,
+  freeModeEnabled = false
+): GameMode | null {
+  if (/шутер|стрелял|стрелять|бластер|волн[а-яё]*\s+враг|космическ[а-яё]*\s+бой|нло.*стрел/i.test(lower)) {
     return "shooter";
   }
-  if (/головоломк|сокобан|ящик|пазл|загадк/i.test(lower)) {
+  if (freeModeEnabled && FREE_VOICE_MODE_RE.test(lower)) {
+    return "free";
+  }
+  if (
+    /головоломк|сокобан|(?:толка|двиг)[а-яё]*\s+(?:ящик|книг|сундук|бочк)|ящик[а-яё]*\s+на\s+(?:плит|кнопк|цел)|пазл|загадк/i.test(
+      lower
+    )
+  ) {
     return "puzzle";
   }
   if (/платформер|обби|раннер|джампер|прыг/i.test(lower)) {
@@ -99,7 +114,8 @@ function detectModeFallback(lower: string): GameMode | null {
 
 function extractIdeaFallback(
   transcript: string,
-  themes: readonly ThemeConfig[]
+  themes: readonly ThemeConfig[],
+  freeModeEnabled = false
 ): Record<string, unknown> {
   const lower = transcript.toLowerCase();
   let matchedThemeId: string | null = null;
@@ -120,7 +136,7 @@ function extractIdeaFallback(
   }
 
   return {
-    mode: detectModeFallback(lower),
+    mode: detectModeFallback(lower, freeModeEnabled),
     themeId: matchedThemeId,
     customTheme: matchedThemeId ? null : transcript.slice(0, 80) || null,
     hero: null,
@@ -131,6 +147,23 @@ function extractIdeaFallback(
 export function createVoiceService(deps: CreateVoiceServiceDeps): VoiceService {
   const fetchImpl = deps.fetchImpl ?? globalThis.fetch;
   const baseUrl = deps.sttConfig.baseUrl.replace(/\/+$/, "");
+  const sttMaxRetries =
+    deps.sttMaxRetries !== undefined &&
+    Number.isFinite(deps.sttMaxRetries) &&
+    deps.sttMaxRetries >= 0
+      ? Math.floor(deps.sttMaxRetries)
+      : 2;
+  const sttRetryBaseDelayMs =
+    deps.sttRetryBaseDelayMs !== undefined &&
+    Number.isFinite(deps.sttRetryBaseDelayMs) &&
+    deps.sttRetryBaseDelayMs >= 0
+      ? deps.sttRetryBaseDelayMs
+      : 250;
+
+  async function sleepMs(ms: number): Promise<void> {
+    if (ms <= 0) return;
+    await new Promise((resolve) => setTimeout(resolve, ms));
+  }
 
   async function transcribeAudio(audio: AudioUploadInput): Promise<string> {
     if (!audio.buffer || audio.buffer.byteLength === 0) {
@@ -159,52 +192,75 @@ export function createVoiceService(deps: CreateVoiceServiceDeps): VoiceService {
       });
     }
 
-    const formData = new FormData();
-    const blob = new Blob([new Uint8Array(audio.buffer)], {
-      type: audio.mimetype || "audio/webm",
-    });
-    formData.append("file", blob, audio.filename || "idea.webm");
-    formData.append("model", deps.sttConfig.model);
-    formData.append("language", "ru");
-
     const headers: Record<string, string> = {};
     if (apiKey) {
       headers.Authorization = `Bearer ${apiKey}`;
     }
 
-    let response: Response;
-    try {
-      response = await fetchImpl(`${baseUrl}/audio/transcriptions`, {
-        method: "POST",
-        headers,
-        body: formData,
-        signal: AbortSignal.timeout(deps.sttConfig.timeoutMs),
+    let response: Response | null = null;
+    for (let attempt = 0; attempt <= sttMaxRetries; attempt += 1) {
+      const formData = new FormData();
+      const blob = new Blob([new Uint8Array(audio.buffer)], {
+        type: audio.mimetype || "audio/webm",
       });
-    } catch (err) {
-      if (isAbortOrTimeout(err)) {
+      formData.append("file", blob, audio.filename || "idea.webm");
+      formData.append("model", deps.sttConfig.model);
+      formData.append("language", "ru");
+
+      try {
+        response = await fetchImpl(`${baseUrl}/audio/transcriptions`, {
+          method: "POST",
+          headers,
+          body: formData,
+          signal: AbortSignal.timeout(deps.sttConfig.timeoutMs),
+        });
+      } catch (err) {
+        if (isAbortOrTimeout(err)) {
+          throw new AppError({
+            statusCode: 504,
+            code: "STT_TIMEOUT",
+            message: "Распознавание речи заняло слишком много времени. Попробуй ещё раз.",
+            retryable: true,
+            cause: err,
+          });
+        }
+        if (attempt < sttMaxRetries) {
+          await sleepMs(sttRetryBaseDelayMs * (attempt + 1));
+          continue;
+        }
         throw new AppError({
-          statusCode: 504,
-          code: "STT_TIMEOUT",
-          message: "Распознавание речи заняло слишком много времени. Попробуй ещё раз.",
+          statusCode: 502,
+          code: "STT_UNAVAILABLE",
+          message: "Не удалось связаться с сервисом распознавания речи.",
           retryable: true,
           cause: err,
         });
       }
+
+      if (response.ok) {
+        break;
+      }
+
+      const retryableStatus = response.status === 429 || response.status >= 500;
+      if (retryableStatus && attempt < sttMaxRetries) {
+        await sleepMs(sttRetryBaseDelayMs * (attempt + 1));
+        continue;
+      }
+
+      throw new AppError({
+        statusCode: 502,
+        code: "STT_UNAVAILABLE",
+        message: `Ошибка сервиса распознавания речи (HTTP ${response.status}).`,
+        retryable: retryableStatus,
+      });
+    }
+
+    if (!response || !response.ok) {
       throw new AppError({
         statusCode: 502,
         code: "STT_UNAVAILABLE",
         message: "Не удалось связаться с сервисом распознавания речи.",
         retryable: true,
-        cause: err,
-      });
-    }
-
-    if (!response.ok) {
-      throw new AppError({
-        statusCode: 502,
-        code: "STT_UNAVAILABLE",
-        message: `Ошибка сервиса распознавания речи (HTTP ${response.status}).`,
-        retryable: response.status === 429 || response.status >= 500,
       });
     }
 
@@ -269,6 +325,14 @@ export function createVoiceService(deps: CreateVoiceServiceDeps): VoiceService {
       .map((t) => `${t.id} (${t.title}: ${t.description})`)
       .join("; ");
 
+    const freeEnabled = Boolean(deps.freeModeEnabled);
+    const modeSchemaText = freeEnabled
+      ? '"platformer" | "shooter" | "puzzle" | "free" | null'
+      : '"platformer" | "shooter" | "puzzle" | null';
+    const modeRuleText = freeEnabled
+      ? '1. Если ребёнок явно просит шутер/стрелялку/волны врагов, укажи mode = "shooter"; если пошаговую головоломку/сокобан (толкать ящики на плиты без врагов и меча), укажи mode = "puzzle"; если вид сверху/лабиринт/догонялки/арена выживания/меч/разрушаемые ящики с бонусами/фонарь в темноте, укажи mode = "free"; если платформер/обби/раннер/прыжки, укажи mode = "platformer"; иначе null.'
+      : '1. Если ребёнок явно просит шутер/стрелялку/волны врагов, укажи mode = "shooter"; если головоломку/сокобан/толкать ящики на плиты/пазл/загадки, укажи mode = "puzzle"; если платформер/обби/раннер/прыжки, укажи mode = "platformer"; иначе null.';
+
     let extracted: Record<string, unknown>;
     try {
       extracted = await deps.llmClient.chatJson<Record<string, unknown>>(
@@ -278,11 +342,11 @@ export function createVoiceService(deps: CreateVoiceServiceDeps): VoiceService {
             content: [
               "Ты помогаешь ребёнку 6–13 лет превратить голосовую фразу в параметры 2D-игры.",
               "Извлеки из текста JSON-объект:",
-              '{ "mode": "platformer" | "shooter" | "puzzle" | null, "themeId": string | null, "customTheme": string | null, "hero": string | null, "goal": string | null }',
+              `{ "mode": ${modeSchemaText}, "themeId": string | null, "customTheme": string | null, "hero": string | null, "goal": string | null }`,
               "",
               `Доступные themeId: ${themesHint || "нет"}`,
               "Правила:",
-              '1. Если ребёнок явно просит шутер/стрелялку/волны врагов, укажи mode = "shooter"; если головоломку/сокобан/ящики/пазл/загадки, укажи mode = "puzzle"; если платформер/обби/раннер/прыжки, укажи mode = "platformer"; иначе null.',
+              modeRuleText,
               "2. Если идея подходит под одну из доступных тем, укажи её точный id в themeId и null в customTheme.",
               "3. Если не подходит ни под одну, поставь themeId = null и кратко опиши тему в customTheme.",
               "4. Язык русский, СТРОГО БЕЗ ЭМОДЗИ.",
@@ -309,7 +373,7 @@ export function createVoiceService(deps: CreateVoiceServiceDeps): VoiceService {
       ) {
         throw err;
       }
-      extracted = extractIdeaFallback(transcript, themes);
+      extracted = extractIdeaFallback(transcript, themes, freeEnabled);
     }
 
     const rawMode =
@@ -401,6 +465,35 @@ export function createVoiceService(deps: CreateVoiceServiceDeps): VoiceService {
         message: "В голосовой идее есть недопустимые слова или контакты.",
         violations: rawModeration.violations,
       });
+    }
+
+    for (const alt of input.alternatives ?? []) {
+      if (hasEmoji(alt)) {
+        throw new AppError({
+          statusCode: 422,
+          code: "MODERATION_REJECTED",
+          message: "В голосовой идее запрещены эмодзи.",
+          violations: [
+            {
+              type: "invalid_schema",
+              field: "alternatives",
+              reason: "Эмодзи запрещены",
+            },
+          ],
+        });
+      }
+      const altModeration = deps.moderationService.moderateText(
+        alt,
+        "alternatives"
+      );
+      if (!altModeration.ok) {
+        throw new AppError({
+          statusCode: 422,
+          code: "MODERATION_REJECTED",
+          message: "В голосовой идее есть недопустимые слова или контакты.",
+          violations: altModeration.violations,
+        });
+      }
     }
 
     const uniqueAlts = Array.from(

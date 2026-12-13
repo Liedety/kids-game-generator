@@ -5,6 +5,9 @@ import {
   type FreeHeroAction,
   type FreeStageBlueprint,
 } from "../schemas/free.js";
+import { ENEMY_SPRITES, type EnemySpriteId } from "../schemas/sprites.js";
+
+const VALID_ENEMY_SPRITES: ReadonlySet<string> = new Set(ENEMY_SPRITES);
 
 export type FreeLintCode =
   | "WIN_NEEDS_SHOOT"
@@ -428,11 +431,11 @@ export function autofixFreeBlueprint(
 
     if (win.type === "defeat_boss" && !stage.boss) {
       const firstEnemy = fixed.entities.find(
-        (e) => e.role === "enemy" && !e.sprite.startsWith("custom:")
+        (e) => e.role === "enemy" && VALID_ENEMY_SPRITES.has(e.sprite)
       );
       stage.boss = {
         name: "Главарь",
-        sprite: (firstEnemy?.sprite as "golem") ?? "golem",
+        sprite: (firstEnemy?.sprite as EnemySpriteId | undefined) ?? "golem",
         pattern: "charge",
         hp: 5,
       };

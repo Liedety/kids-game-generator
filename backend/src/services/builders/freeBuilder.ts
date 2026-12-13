@@ -1154,6 +1154,7 @@ export function buildFreeFromBlueprint(
       ...s,
       name: stages[idx].name,
       seed: resolvedStageSeeds[idx],
+      ...(stages[idx].lighting ? { lighting: stages[idx].lighting } : {}),
       ...(s.boss
         ? {
             boss: {

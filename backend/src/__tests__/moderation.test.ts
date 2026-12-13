@@ -170,6 +170,17 @@ describe("moderationService (ФТ-6)", () => {
       "Смотри bit.ly/abc123",
       "Заходи на play.online",
       "Чат t.mе/secret",
+      "тел79991234567",
+      "мой_номер79991234567",
+      "звони9991234567",
+      "пиши@ivan123",
+      "телеграм@ivan123",
+      "tg://resolve?domain=badguy",
+      "whatsapp://send?phone=123",
+      "example.tk",
+      "site.pw",
+      "bit.do/abc",
+      "go.to/chat",
     ];
 
     for (const sample of bypassSamples) {

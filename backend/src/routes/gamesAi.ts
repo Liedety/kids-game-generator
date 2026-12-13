@@ -201,6 +201,7 @@ export const gamesAiRoutes: FastifyPluginAsync = async (app) => {
       }
 
       const moderation = app.ctx.moderationService.moderateFields({
+        themeId: parsed.data.themeId,
         customTheme: parsed.data.customTheme,
         hero: parsed.data.hero,
         goal: parsed.data.goal,

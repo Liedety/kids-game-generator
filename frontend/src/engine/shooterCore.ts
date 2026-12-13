@@ -1359,7 +1359,7 @@ export function renderShooterFrame(
         : state.freezeT > 0
           ? "#7DD3FC"
           : isBackArmored
-            ? shadeHex(vp.hazard, -18)
+            ? shadeHex(vp.hazard, -0.18)
             : vp.hazard,
       primaryLight: isHit
         ? "#FFFFFF"
@@ -1512,8 +1512,8 @@ export function renderShooterFrame(
       Math.round((state.py + state.heroRecoilY) * 2) - 4,
       {
         primary: def.hero.color,
-        primaryLight: shadeHex(def.hero.color, 34),
-        primaryDark: shadeHex(def.hero.color, -34),
+        primaryLight: shadeHex(def.hero.color, 0.28),
+        primaryDark: shadeHex(def.hero.color, -0.28),
         accent: vp.accent,
         hat: def.hero.hat,
         accessory: def.hero.accessory,

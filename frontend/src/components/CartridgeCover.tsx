@@ -42,28 +42,33 @@ export function CartridgeCover({
   const heroColor = accentColor ?? p.accent;
   const isShooter = mode === "shooter";
   const isPuzzle = mode === "puzzle";
+  const isFree = mode === "free";
 
   const spriteRects: Array<{ x: number; y: number; fill: string }> = [];
   const startX = isShooter
     ? 26
     : isPuzzle
       ? 14
-      : subgenre === "jumper"
-        ? 35
-        : subgenre === "runner"
-          ? 9
-          : subgenre === "obby"
-            ? 8
-            : 11;
+      : isFree
+        ? 14
+        : subgenre === "jumper"
+          ? 35
+          : subgenre === "runner"
+            ? 9
+            : subgenre === "obby"
+              ? 8
+              : 11;
   const startY = isShooter
     ? 32
     : isPuzzle
       ? 24
-      : subgenre === "jumper"
-        ? 12
-        : subgenre === "runner"
-          ? 26
-          : 18;
+      : isFree
+        ? 18
+        : subgenre === "jumper"
+          ? 12
+          : subgenre === "runner"
+            ? 26
+            : 18;
 
   for (let row = 0; row < matrix.length; row += 1) {
     const line = matrix[row];
@@ -125,6 +130,25 @@ export function CartridgeCover({
           <rect x="46" y="27" width="4" height="4" fill={p.accent} />
           <rect x="29" y="24" width="10" height="10" fill={p.platform} />
           <rect x="31" y="26" width="6" height="6" fill={p.accent} opacity="0.7" />
+        </>
+      ) : isFree ? (
+        <>
+          {/* Top-down dungeon/arena border walls */}
+          <rect x="0" y="0" width="64" height="5" fill={p.ground} />
+          <rect x="0" y="43" width="64" height="5" fill={p.ground} />
+          <rect x="0" y="0" width="5" height="48" fill={p.ground} />
+          <rect x="59" y="0" width="5" height="48" fill={p.ground} />
+          {/* Top-down inner pillars / destructible crates */}
+          <rect x="10" y="8" width="8" height="6" fill={p.platform} />
+          <rect x="30" y="12" width="7" height="7" fill={p.platform} />
+          <rect x="27" y="32" width="8" height="6" fill={p.platform} />
+          {/* Top-down enemy / hazard */}
+          <rect x="44" y="11" width="7" height="7" fill={p.hazard} />
+          <rect x="46" y="13" width="3" height="2" fill="#FFF4C2" />
+          {/* Collectible & exit portal */}
+          <rect x="13" y="34" width="4" height="4" fill={p.accent} />
+          <rect x="47" y="30" width="8" height="8" fill={p.accent} opacity="0.35" />
+          <rect x="49" y="32" width="4" height="4" fill="#FFF4C2" />
         </>
       ) : (
         <>

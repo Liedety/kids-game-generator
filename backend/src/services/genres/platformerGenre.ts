@@ -189,7 +189,7 @@ function detectSuggestedSubgenreHint(text: string): string | null {
   if (/гонк|погон|убега|скорост|бесконечн|раннер|runner|автобег/i.test(text)) {
     return "Для темы гонки/погони/скорости отлично подойдёт subgenre=\"runner\" (если подходит по идее).";
   }
-  if (/лав|испытан|полос\w*\s+препят|ловушк|паркур|обби|obby/i.test(text)) {
+  if (/лав|испытан|полос[а-яё]*\s+препят|ловушк|паркур|обби|obby/i.test(text)) {
     return "Для темы лавы/испытаний/паркура отлично подойдёт subgenre=\"obby\" (если подходит по идее).";
   }
   return null;
@@ -202,7 +202,7 @@ export function hasExplicitBossRequest(
   if (/без\s+босс|no\s+boss/i.test(text)) {
     return false;
   }
-  if (/босс|boss|мини-босс|главар|финальн\w*\s+(?:враг|битв|бой)/i.test(text)) {
+  if (/босс|boss|мини-босс|главар|финальн[а-яё]*\s+(?:враг|битв|бой)/i.test(text)) {
     return true;
   }
   return null;

@@ -69,14 +69,14 @@ function detectRequestedGenreSwitch(
   const text = instruction.toLowerCase();
   const matches: GameMode[] = [];
   if (
-    /шутер|стрелялк|волн\w*\s+враг|стрелять\s+по\s+волн|космическ\w*\s+бой|космобо|аркад\w*\s+шутер|галаг|spaceshooter|space\s+shooter/.test(
+    /шутер|стрелялк|волн[а-яё]*\s+враг|стрелять\s+по\s+волн|космическ[а-яё]*\s+бой|космобо|аркад[а-яё]*\s+шутер|галаг|spaceshooter|space\s+shooter/.test(
       text
     )
   ) {
     matches.push("shooter");
   }
   if (
-    /головоломк|сокобан|пазл|двигать\s+ящик|толкать\s+ящик|ящик\w*\s+на\s+плит|sokoban|puzzle/.test(
+    /головоломк|сокобан|пазл|двигать\s+ящик|толкать\s+ящик|ящик[а-яё]*\s+на\s+плит|sokoban|puzzle/.test(
       text
     )
   ) {
@@ -91,7 +91,7 @@ function detectRequestedGenreSwitch(
   }
   if (
     freeModeEnabled &&
-    /вид\w*\s+сверху|топдаун|top[\s-]?down|лабиринт|догонялк|арен\w*\s+выжив|островн\w*\s+квест|свободн\w*\s+режим/.test(
+    /вид[а-яё]*\s+сверху|топдаун|top[\s-]?down|лабиринт|догонялк|арен[а-яё]*\s+выжив|островн[а-яё]*\s+квест|свободн[а-яё]*\s+режим/.test(
       text
     )
   ) {
@@ -104,7 +104,7 @@ function detectRequestedGenreSwitch(
 }
 
 function isFullRemakeInstruction(instruction: string): boolean {
-  return /поменя\w*\s+жанр|смен\w*\s+жанр|другой\s+жанр|другую\s+игру|новую\s+игру|передела\w*\s+(полностью|всю|игру)|сделай\s+совсем\s+друг|вместо\s+этой\s+игры|измени\s+жанр/i.test(
+  return /поменя[а-яё]*\s+жанр|смен[а-яё]*\s+жанр|другой\s+жанр|другую\s+игру|новую\s+игру|передела[а-яё]*\s+(полностью|всю|игру)|сделай\s+совсем\s+друг|вместо\s+этой\s+игры|измени\s+жанр/i.test(
     instruction
   );
 }
@@ -141,7 +141,7 @@ export async function reviseGame(
     if (classified.mode !== snapshot.mode && (classified.mode !== "free" || freeModeEnabled)) {
       targetMode = classified.mode;
     } else if (
-      /поменя\w*\s+жанр|смен\w*\s+жанр|другой\s+жанр|измени\s+жанр/i.test(
+      /поменя[а-яё]*\s+жанр|смен[а-яё]*\s+жанр|другой\s+жанр|измени\s+жанр/i.test(
         input.instruction
       )
     ) {

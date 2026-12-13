@@ -32,6 +32,7 @@ import {
   stripEmojisDeep,
   TILE_STYLE_TYPES,
   WEATHER_TYPES,
+  type EnemySpriteId,
   type FreeBlueprint,
   type FreeLayoutType,
   type FreeLintCode,
@@ -66,14 +67,16 @@ import type {
 export const FREE_GENERATOR_TEMPERATURE = 0.7;
 export const FREE_GENERATOR_MAX_TOKENS = 2800;
 
+const VALID_ENEMY_SPRITES: ReadonlySet<string> = new Set(ENEMY_SPRITES);
+
 const RUSSIAN_SAFE_RULE =
   "Все тексты (title, summary, introLine, victoryLine, hero.name, entities[].name, customSprites[].name, stages[].name, stages[].boss.name, controlsHint) пиши СТРОГО НА РУССКОМ ЯЗЫКЕ, без эмодзи и без жестокости (используй «догнать / поймать / остановить» вместо «убить»).";
 
-const EXAMPLE_1_MAZE =
+export const EXAMPLE_1_MAZE =
   '{"mode":"free","title":"Клад в Лабиринте","summary":"Лисёнок ищет звёзды в лабиринте и открывает портал.","introLine":"Собери звёзды и выберись из древнего лабиринта!","victoryLine":"Все сокровища собраны, ура!","genre":"Лабиринт","themeId":"detectives","accentColor":"#E5B24C","controlsHint":"Крестовина — движение, A — импульс, B — рывок","difficulty":"normal","palette":{"sky":"#1E2233","ground":"#3D4463","platform":"#616C94","accent":"#E5B24C","hazard":"#E11D48"},"hero":{"name":"Лисёнок","sprite":"fox","hat":"cap","accessory":"backpack","accessoryColor":"#E5B24C","color":"#E07A38","speed":74,"jumpForce":150,"gravity":320,"maxJumps":1,"dashEnabled":true,"freeAction":"pulse"},"customSprites":[],"entities":[{"id":"star_gem","name":"Звезда","role":"item","behavior":"collectible","sprite":"star","speed":0.2,"count":4},{"id":"maze_ghost","name":"Призрак","role":"enemy","behavior":"patrol","sprite":"ghost","speed":0.4,"count":2,"hp":2}],"stages":[{"name":"Тайный ход","biome":"castle","weather":"none","lighting":"dark","features":["crates","plates"],"visualStyle":{"backdrop":"cave","bgMotif":"castle","tileStyle":"stone","propStyle":"torches","hazardStyle":"spikes"},"layout":"maze","layoutParams":{"size":"S","density":"low"},"win":{"type":"deliver_n","target":"star_gem","n":2},"lose":[{"type":"hp_zero"},{"type":"timer_out","seconds":75}],"triggers":[],"difficulty":0.8},{"name":"Зал врат","biome":"castle","weather":"none","features":["plates"],"visualStyle":{"backdrop":"indoor_wall","bgMotif":"bookshelves","tileStyle":"brick","propStyle":"lamps","hazardStyle":"spikes"},"layout":"rooms","layoutParams":{"size":"M","density":"mid"},"win":{"type":"reach_exit"},"lose":[{"type":"hp_zero"}],"triggers":[{"when":"collected_all","then":"open_exit","entityId":"star_gem"}],"difficulty":1.0},{"name":"Лесная поляна","biome":"forest","weather":"clouds","features":["crates","boosts"],"visualStyle":{"backdrop":"sky_day","bgMotif":"trees","tileStyle":"grass","propStyle":"flowers","hazardStyle":"thorns"},"layout":"arena","layoutParams":{"size":"S","density":"mid"},"win":{"type":"survive_seconds","seconds":15},"lose":[{"type":"hp_zero"}],"triggers":[{"when":"timer","then":"speed_up","value":8}],"difficulty":1.1}]}';
 
-const EXAMPLE_2_ARENA =
-  '{"mode":"free","title":"Космическая Арена","summary":"Робот отбивается от дронов и побеждает главаря на арене.","introLine":"Останови озорных дронов на орбитальной арене!","victoryLine":"Арена спасена, ты настоящий герой!","genre":"Арена","themeId":"space","accentColor":"#38BDF8","controlsHint":"Крестовина — движение, A — огонь, B — рывок","difficulty":"normal","palette":{"sky":"#0F1E36","ground":"#2A4763","platform":"#4C7596","accent":"#38BDF8","hazard":"#EF4444"},"hero":{"name":"Бип","sprite":"robot","hat":"helmet","accessory":"jetpack","accessoryColor":"#38BDF8","color":"#60A5FA","speed":76,"jumpForce":150,"gravity":320,"maxJumps":1,"dashEnabled":true,"freeAction":"shoot"},"customSprites":[],"entities":[{"id":"energy_bat","name":"Батарейка","role":"item","behavior":"collectible","sprite":"battery","speed":0.2,"count":4},{"id":"mini_drone","name":"Дрон","role":"enemy","behavior":"patrol","sprite":"drone","speed":0.4,"count":3,"hp":2},{"id":"fast_chaser","name":"Охотник","role":"enemy","behavior":"chase","sprite":"alien","speed":0.5,"count":2,"hp":2}],"stages":[{"name":"Арена выживания","biome":"space","weather":"stars","features":["crates","boosts"],"visualStyle":{"backdrop":"space","bgMotif":"planets","tileStyle":"metal","propStyle":"monitors","hazardStyle":"electric"},"layout":"arena","layoutParams":{"size":"S","density":"low"},"win":{"type":"survive_seconds","seconds":15},"lose":[{"type":"hp_zero"}],"triggers":[{"when":"timer","then":"speed_up","value":8}],"difficulty":0.85},{"name":"Отсек дронов","biome":"space","weather":"stars","features":["plates"],"visualStyle":{"backdrop":"indoor_wall","bgMotif":"lab_monitors","tileStyle":"metal","propStyle":"monitors","hazardStyle":"electric"},"layout":"rooms","layoutParams":{"size":"M","density":"mid"},"win":{"type":"defeat_n","target":"mini_drone","n":3},"lose":[{"type":"hp_zero"}],"triggers":[],"difficulty":1.0},{"name":"Ледяной шлюз","biome":"snow","weather":"snow","features":["ice","boosts"],"visualStyle":{"backdrop":"sky_night","bgMotif":"snow_peaks","tileStyle":"ice","propStyle":"crystals","hazardStyle":"icicles"},"layout":"arena","layoutParams":{"size":"S","density":"mid"},"win":{"type":"defeat_boss"},"boss":{"name":"Мега-Дрон","sprite":"golem","pattern":"burst","hp":5},"lose":[{"type":"hp_zero"}],"triggers":[],"difficulty":1.15}]}';
+export const EXAMPLE_2_ARENA =
+  '{"mode":"free","title":"Космическая Арена","summary":"Робот отбивается от дронов и побеждает главаря на арене.","introLine":"Останови озорных дронов на орбитальной арене!","victoryLine":"Арена спасена, ты настоящий герой!","genre":"Арена","themeId":"space","accentColor":"#38BDF8","controlsHint":"Крестовина — движение, A — огонь, B — рывок","difficulty":"normal","palette":{"sky":"#0F1E36","ground":"#2A4763","platform":"#4C7596","accent":"#38BDF8","hazard":"#EF4444"},"hero":{"name":"Бип","sprite":"robot","hat":"helmet","accessory":"jetpack","accessoryColor":"#38BDF8","color":"#60A5FA","speed":76,"jumpForce":150,"gravity":320,"maxJumps":1,"dashEnabled":true,"freeAction":"shoot"},"customSprites":[],"entities":[{"id":"energy_bat","name":"Батарейка","role":"item","behavior":"collectible","sprite":"battery","speed":0.2,"count":4},{"id":"mini_drone","name":"Дрон","role":"enemy","behavior":"patrol","sprite":"drone","speed":0.4,"count":3,"hp":2},{"id":"fast_chaser","name":"Охотник","role":"enemy","behavior":"chase","sprite":"alien","speed":0.5,"count":2,"hp":2}],"stages":[{"name":"Арена выживания","biome":"space","weather":"stars","features":["crates","boosts"],"visualStyle":{"backdrop":"space","bgMotif":"stars","tileStyle":"metal","propStyle":"monitors","hazardStyle":"electric"},"layout":"arena","layoutParams":{"size":"S","density":"low"},"win":{"type":"survive_seconds","seconds":15},"lose":[{"type":"hp_zero"}],"triggers":[{"when":"timer","then":"speed_up","value":8}],"difficulty":0.85},{"name":"Отсек дронов","biome":"space","weather":"stars","features":["plates"],"visualStyle":{"backdrop":"indoor_wall","bgMotif":"lab_monitors","tileStyle":"metal","propStyle":"monitors","hazardStyle":"electric"},"layout":"rooms","layoutParams":{"size":"M","density":"mid"},"win":{"type":"defeat_n","target":"mini_drone","n":3},"lose":[{"type":"hp_zero"}],"triggers":[],"difficulty":1.0},{"name":"Ледяной шлюз","biome":"snow","weather":"snow","features":["ice","boosts"],"visualStyle":{"backdrop":"sky_night","bgMotif":"mountains","tileStyle":"ice","propStyle":"crystals","hazardStyle":"ice_spikes"},"layout":"arena","layoutParams":{"size":"S","density":"mid"},"win":{"type":"defeat_boss"},"boss":{"name":"Мега-Дрон","sprite":"golem","pattern":"burst","hp":5},"lose":[{"type":"hp_zero"}],"triggers":[],"difficulty":1.15}]}';
 
 const STARTER_TWISTS = [
   "при сборе всех предметов открывается выход (collected_all -> open_exit)",
@@ -139,9 +142,9 @@ export function enforceThemeAppropriateFirstLayout(
   };
 }
 
-const NO_BOSS_RE = /без\s+босс|не\s+нуж\w*\s+босс|без\s+главар/i;
+const NO_BOSS_RE = /без\s+босс|не\s+нуж[а-яё]*\s+босс|без\s+главар/i;
 const WANT_BOSS_RE =
-  /\bбосс|главар|финальн\w*\s+битв|короля\s+монстр|побед\w*\s+главн/i;
+  /(?:^|[^а-яё])босс|главар|финальн[а-яё]*\s+битв|короля\s+монстр|побед[а-яё]*\s+главн/i;
 const MELEE_THEME_RE =
   /меч|рыцар|ниндзя|удар|самурай|пират|сабл|топор|когт|лап/i;
 const DARK_THEME_RE =
@@ -188,14 +191,14 @@ export function applyFreeV2Policies(
     }
     const s3 = nextStages[2];
     const firstEnemy = bp.entities.find(
-      (e) => e.role === "enemy" && !e.sprite.startsWith("custom:")
+      (e) => e.role === "enemy" && VALID_ENEMY_SPRITES.has(e.sprite)
     );
     nextStages[2] = {
       ...s3,
       win: { type: "defeat_boss" },
       boss: s3.boss ?? {
         name: "Главарь",
-        sprite: (firstEnemy?.sprite as "golem") ?? "golem",
+        sprite: (firstEnemy?.sprite as EnemySpriteId | undefined) ?? "golem",
         pattern: "burst",
         hp: 5,
       },
@@ -462,6 +465,16 @@ function rebuildWinningStages(
     }
     return st;
   });
+  let seenDark = false;
+  for (let i = stages.length - 1; i >= 0; i -= 1) {
+    if (stages[i].lighting === "dark") {
+      if (seenDark) {
+        stages[i] = { ...stages[i], lighting: "normal" };
+      } else {
+        seenDark = true;
+      }
+    }
+  }
   return {
     ...built,
     free: {
@@ -475,6 +488,7 @@ function rebuildWinningStages(
             stages: built.freeBlueprint.stages.map((s, idx) => ({
               ...s,
               seed: stages[idx].seed,
+              ...(stages[idx].lighting ? { lighting: stages[idx].lighting } : {}),
             })),
           },
         }

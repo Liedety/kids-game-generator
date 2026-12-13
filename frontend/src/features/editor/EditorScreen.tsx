@@ -55,6 +55,15 @@ const PUZZLE_QUICK_EDITS = [
   { label: "Больше комнат", prompt: "Добавь ещё одну новую комнату с загадкой" },
 ];
 
+const FREE_QUICK_EDITS = [
+  { label: "Босс в конце", prompt: "Добавь финального босса на третьем этапе" },
+  { label: "Фонарь и мрак", prompt: "Сделай один этап тёмным с фонарём" },
+  { label: "Удар мечом", prompt: "Дай герою атаку мечом для ближнего боя" },
+  { label: "Ящики и плиты", prompt: "Добавь разрушаемые ящики и нажимные плиты" },
+  { label: "Ледяной пол", prompt: "Добавь скользкий лёд и ускорители на карте" },
+  { label: "Полегче", prompt: "Сделай игру проще и дружелюбнее для ребёнка" },
+];
+
 export function EditorScreen() {
   const { id } = useParams<{ id: string }>();
   const location = useLocation();
@@ -299,7 +308,9 @@ export function EditorScreen() {
       ? SHOOTER_QUICK_EDITS
       : game.definition.mode === "puzzle"
         ? PUZZLE_QUICK_EDITS
-        : PLATFORMER_QUICK_EDITS;
+        : game.definition.mode === "free"
+          ? FREE_QUICK_EDITS
+          : PLATFORMER_QUICK_EDITS;
 
   const ridges = (
     <div className="gbc-grip-ridges" aria-hidden="true">

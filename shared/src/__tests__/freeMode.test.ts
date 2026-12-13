@@ -7,6 +7,7 @@ import {
   FREE_TILE_SIZE,
   FreeBlueprintSchema,
   FreeDefSchema,
+  FreeStageDefSchema,
   GameDefinitionSchema,
   instructionRequestsMechanicChange,
   lintFreeBlueprint,
@@ -1241,6 +1242,153 @@ describe("Phase 2: Free mode schemas, linter, core, diff, BFS, and headless bot"
         expect(overlapX > 0.01 && overlapY > 0.01).toBe(false);
       }
       expect(pat.dirX).toBe(-1);
+    });
+
+    it("autofixFreeBlueprint falls back to golem when enemy sprite is from ITEM_SPRITES (P1-3)", () => {
+      const bp = FreeBlueprintSchema.parse({
+        mode: "free",
+        title: "Тест босса",
+        summary: "Проверяем безопасный фолбэк спрайта босса.",
+        genre: "Арена",
+        themeId: "space",
+        accentColor: "#38BDF8",
+        controlsHint: "Крестовина — движение, A — огонь, B — рывок",
+        difficulty: "normal",
+        palette: {
+          sky: "#0F1E36",
+          ground: "#2A4763",
+          platform: "#4C7596",
+          accent: "#38BDF8",
+          hazard: "#EF4444",
+        },
+        hero: {
+          name: "Бип",
+          sprite: "robot",
+          hat: "none",
+          accessory: "none",
+          color: "#60A5FA",
+          speed: 74,
+          jumpForce: 150,
+          gravity: 320,
+          maxJumps: 1,
+          dashEnabled: true,
+          freeAction: "shoot",
+        },
+        customSprites: [],
+        entities: [
+          {
+            id: "star_item",
+            name: "Звезда",
+            role: "item",
+            behavior: "collectible",
+            sprite: "star",
+            speed: 0.2,
+            count: 3,
+          },
+          {
+            id: "gear_bot",
+            name: "Шестерня",
+            role: "enemy",
+            behavior: "patrol",
+            sprite: "gear",
+            speed: 0.4,
+            count: 2,
+            hp: 2,
+          },
+        ],
+        stages: [
+          {
+            name: "Этап 1",
+            biome: "space",
+            weather: "none",
+            layout: "arena",
+            layoutParams: { size: "S", density: "low" },
+            win: { type: "collect_n", target: "star_item", n: 2 },
+            lose: [{ type: "hp_zero" }],
+            triggers: [],
+            difficulty: 0.8,
+          },
+          {
+            name: "Этап 2",
+            biome: "space",
+            weather: "none",
+            layout: "rooms",
+            layoutParams: { size: "S", density: "low" },
+            win: { type: "survive_seconds", seconds: 15 },
+            lose: [{ type: "hp_zero" }],
+            triggers: [],
+            difficulty: 1.0,
+          },
+          {
+            name: "Этап 3",
+            biome: "space",
+            weather: "none",
+            layout: "arena",
+            layoutParams: { size: "S", density: "low" },
+            win: { type: "defeat_boss" },
+            lose: [{ type: "hp_zero" }],
+            triggers: [],
+            difficulty: 1.1,
+          },
+        ],
+      });
+
+      const { blueprint: fixed } = autofixFreeBlueprint(bp);
+      expect(FreeBlueprintSchema.safeParse(fixed).success).toBe(true);
+      expect(fixed.stages[2].boss?.sprite).toBe("golem");
+    });
+
+    it("instructionRequestsMechanicChange treats Cyrillic title/hero renames as text-only (P1-2)", () => {
+      expect(instructionRequestsMechanicChange("смени название игры")).toBe(false);
+      expect(instructionRequestsMechanicChange("поменяй имя героя")).toBe(false);
+    });
+
+    it("FreeStageDefSchema rejects crates, plates, and pickups on non-walkable tiles (P2-2)", () => {
+      const baseStage = {
+        name: "Проверка тайлов",
+        biome: "forest",
+        weather: "none",
+        layout: "arena",
+        width: 8,
+        height: 8,
+        tiles: [
+          "########",
+          "#......#",
+          "#.S....#",
+          "#..~~..#",
+          "#......#",
+          "#......#",
+          "#....E.#",
+          "########",
+        ],
+        spawn: { x: 2, y: 2 },
+        exit: { x: 5, y: 6, locked: false },
+        instances: [],
+        win: { type: "reach_exit" },
+        lose: [{ type: "hp_zero" }],
+        triggers: [],
+        difficulty: 1,
+        seed: 101,
+      };
+
+      expect(
+        FreeStageDefSchema.safeParse({
+          ...baseStage,
+          crates: [{ id: "c0", x: 0, y: 0, drop: "coin" }],
+        }).success
+      ).toBe(false);
+      expect(
+        FreeStageDefSchema.safeParse({
+          ...baseStage,
+          plates: [{ id: "p0", x: 3, y: 3, effect: "spawn_bonus" }],
+        }).success
+      ).toBe(false);
+      expect(
+        FreeStageDefSchema.safeParse({
+          ...baseStage,
+          pickups: [{ id: "k0", x: 4, y: 3, kind: "shield" }],
+        }).success
+      ).toBe(false);
     });
   });
 });

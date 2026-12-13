@@ -178,8 +178,8 @@ export function renderStoryIntroCard16Bit(
 
   renderHeroWithGear16Bit(ctx, heroMatrix, heroDrawX, heroDrawY, {
     primary: hero.color,
-    primaryLight: shadeHex(hero.color, 34),
-    primaryDark: shadeHex(hero.color, -34),
+    primaryLight: shadeHex(hero.color, 0.28),
+    primaryDark: shadeHex(hero.color, -0.28),
     accent: vp.accent,
     hat: hero.hat,
     accessory: hero.accessory,

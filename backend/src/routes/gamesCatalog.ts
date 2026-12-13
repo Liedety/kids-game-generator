@@ -303,6 +303,14 @@ export const gamesCatalogRoutes: FastifyPluginAsync = async (app) => {
         });
       }
 
+      if (row.mode === "free" && !app.ctx.config.freeModeEnabled) {
+        throw new AppError({
+          statusCode: 403,
+          code: "FREE_MODE_DISABLED",
+          message: "Свободный режим сейчас отключён.",
+        });
+      }
+
       let rawDefinition: unknown;
       try {
         rawDefinition = JSON.parse(row.definition_json);

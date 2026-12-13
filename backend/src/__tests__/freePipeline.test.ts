@@ -22,6 +22,8 @@ import {
   applyFreeV2Policies,
   buildStarterIdeasHint,
   enforceThemeAppropriateFirstLayout,
+  EXAMPLE_1_MAZE,
+  EXAMPLE_2_ARENA,
   freeGenreHandler,
   generateFreeGameWithPipeline,
 } from "../services/genres/freeGenre.js";
@@ -879,5 +881,135 @@ describe("Phase 3: Free mode backend pipeline (builder, validator, archetypes, g
     expect(sanitized.controlsHint.length).toBeGreaterThanOrEqual(3);
     expect(sanitized.freeBlueprint?.stages[2].boss?.name).toBe("Босс");
     expect(GameDefinitionSchema.safeParse(sanitized).success).toBe(true);
+  });
+
+  it("validates few-shot EXAMPLE_1_MAZE and EXAMPLE_2_ARENA against FreeBlueprintSchema and lintFreeBlueprint (P1-1)", () => {
+    for (const raw of [EXAMPLE_1_MAZE, EXAMPLE_2_ARENA]) {
+      const bp = FreeBlueprintSchema.parse(JSON.parse(raw));
+      expect(lintFreeBlueprint(bp)).toEqual([]);
+    }
+  });
+
+  it("forces boss on stage 3 for Cyrillic boss requests and guards enemy sprite cast (P1-2, P1-3)", () => {
+    const base = makeSampleFreeBlueprint();
+    for (const phrase of [
+      "Сделай игру про рыцаря и финального босса",
+      "босс дракон в конце",
+      "финальная битва с врагом",
+    ]) {
+      const res = applyFreeV2Policies(base, { freeIdea: phrase });
+      expect(res.stages[2].win.type).toBe("defeat_boss");
+      expect(res.stages[2].boss).toBeDefined();
+    }
+
+    const itemEnemyBp = makeSampleFreeBlueprint();
+    itemEnemyBp.entities = [
+      itemEnemyBp.entities[0],
+      {
+        id: "gear_enemy",
+        name: "Шестерня",
+        role: "enemy",
+        behavior: "patrol",
+        sprite: "gear",
+        speed: 0.4,
+        count: 2,
+        hp: 2,
+      },
+    ];
+    const policed = applyFreeV2Policies(itemEnemyBp, { freeIdea: "босс дракон в конце" });
+    expect(FreeBlueprintSchema.safeParse(policed).success).toBe(true);
+    expect(policed.stages[2].boss?.sprite).toBe("golem");
+  });
+
+  it("keeps at most 1 dark stage across both built.free and built.freeBlueprint (P2-2)", () => {
+    const bp = makeSampleFreeBlueprint();
+    bp.stages[0] = { ...bp.stages[0], lighting: "dark" };
+    bp.stages[1] = { ...bp.stages[1], lighting: "dark" };
+    const built = buildFreeFromBlueprint(bp, 4242);
+    const builtDark = built.free!.stages.filter((s) => s.lighting === "dark").length;
+    const bpDark = built.freeBlueprint!.stages.filter((s) => s.lighting === "dark").length;
+    expect(builtDark).toBeLessThanOrEqual(1);
+    expect(bpDark).toBeLessThanOrEqual(1);
+  });
+
+  it("returns 403 FREE_MODE_DISABLED on POST /api/games/:id/remix for published free game when flag is false (P2-3)", async () => {
+    const fs = await import("node:fs");
+    const os = await import("node:os");
+    const path = await import("node:path");
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "remix-free-flag-"));
+    const dbPath = path.join(tmpDir, "app.sqlite");
+    const sampleBp = makeSampleFreeBlueprint();
+
+    try {
+      const app1 = await buildApp({
+        config: {
+          databasePath: dbPath,
+          freeModeEnabled: true,
+          llm: {
+            baseUrl: "http://localhost:11434/v1",
+            apiKey: "",
+            model: "test-llm",
+            timeoutMs: 5000,
+            maxRetries: 0,
+          },
+        },
+        llmFetch: vi.fn(async () =>
+          makeOpenAiResponse(JSON.stringify(sampleBp))
+        ) as typeof fetch,
+      });
+      const r1 = await app1.inject({
+        method: "POST",
+        url: "/api/auth/register-nickname",
+        payload: { nickname: "РемиксАвтор" },
+      });
+      const tok1 = (r1.json() as { token: string }).token;
+      const gen = await app1.inject({
+        method: "POST",
+        url: "/api/games/generate",
+        headers: { Authorization: `Bearer ${tok1}` },
+        payload: { mode: "free", freeIdea: "Лабиринт со звёздами" },
+      });
+      expect(gen.statusCode).toBe(201);
+      const gameId = (gen.json() as { game: { id: string } }).game.id;
+      const pub = await app1.inject({
+        method: "POST",
+        url: `/api/games/${gameId}/publish`,
+        headers: { Authorization: `Bearer ${tok1}` },
+      });
+      expect(pub.statusCode).toBe(200);
+      await app1.close();
+
+      const app2 = await buildApp({
+        config: { databasePath: dbPath, freeModeEnabled: false },
+      });
+      try {
+        const r2 = await app2.inject({
+          method: "POST",
+          url: "/api/auth/register-nickname",
+          payload: { nickname: "РемиксГость" },
+        });
+        const tok2 = (r2.json() as { token: string }).token;
+
+        const getRes = await app2.inject({
+          method: "GET",
+          url: `/api/games/${gameId}`,
+        });
+        expect(getRes.statusCode).toBe(200);
+
+        const remixRes = await app2.inject({
+          method: "POST",
+          url: `/api/games/${gameId}/remix`,
+          headers: { Authorization: `Bearer ${tok2}` },
+        });
+        expect(remixRes.statusCode).toBe(403);
+        expect((remixRes.json() as { error: { code: string } }).error.code).toBe(
+          "FREE_MODE_DISABLED"
+        );
+      } finally {
+        await app2.close();
+      }
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
   });
 });
