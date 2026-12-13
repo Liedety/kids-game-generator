@@ -12,6 +12,7 @@ import {
   ArrowLeft,
   ArrowUp,
   FastForward,
+  Flag,
   Heart,
   Home,
   KeyRound,
@@ -30,6 +31,7 @@ import {
 import { playRetroSfx } from "../retroAudio.ts";
 import { setAmbientMuted, startAmbient, stopAmbient } from "../ambientAudio.ts";
 import {
+  continueFromCheckpoint,
   createStickerWorld,
   stepStickerWorld,
   type StickerWorldState,
@@ -105,6 +107,7 @@ export function StickerPlatformerStage({
     keysCollected: 0,
     keysTotal: stickerDef?.acts[0]?.keys?.length ?? 0,
     hasShield: false,
+    checkpointActivated: false,
     status: "playing" as StickerWorldState["status"],
     cooldownPct: 0,
   });
@@ -157,10 +160,31 @@ export function StickerPlatformerStage({
       keysCollected: 0,
       keysTotal: w.keys.length,
       hasShield: w.player.hasShield,
+      checkpointActivated: false,
       status: "playing",
       cooldownPct: 0,
     });
   }, [stickerDef]);
+
+  const handleContinueFromCheckpoint = useCallback(() => {
+    const w = worldRef.current;
+    if (!w) return;
+    continueFromCheckpoint(w);
+    setPaused(false);
+    setHud({
+      actIndex: w.actIndex,
+      totalActs: w.game.acts.length,
+      lives: w.lives,
+      maxLives: w.maxLives,
+      collected: w.collectedTotal,
+      keysCollected: w.keys.filter((k) => k.collected).length,
+      keysTotal: w.keys.length,
+      hasShield: w.player.hasShield,
+      checkpointActivated: w.checkpoints.some((cp) => cp.activated),
+      status: "playing",
+      cooldownPct: 0,
+    });
+  }, []);
 
   useEffect(() => {
     setAmbientMuted(muted);
@@ -282,6 +306,7 @@ export function StickerPlatformerStage({
                 : Math.min(1, world.player.abilityCooldown / 0.8);
             const keysCollected = world.keys.filter((k) => k.collected).length;
             const keysTotal = world.keys.length;
+            const checkpointActivated = world.checkpoints.some((cp) => cp.activated);
             if (
               prev.actIndex === world.actIndex &&
               prev.lives === world.lives &&
@@ -289,6 +314,7 @@ export function StickerPlatformerStage({
               prev.keysCollected === keysCollected &&
               prev.keysTotal === keysTotal &&
               prev.hasShield === world.player.hasShield &&
+              prev.checkpointActivated === checkpointActivated &&
               prev.status === world.status &&
               Math.abs(prev.cooldownPct - nextCd) < 0.05
             ) {
@@ -303,6 +329,7 @@ export function StickerPlatformerStage({
               keysCollected,
               keysTotal,
               hasShield: world.player.hasShield,
+              checkpointActivated,
               status: world.status,
               cooldownPct: nextCd,
             };
@@ -602,14 +629,35 @@ export function StickerPlatformerStage({
                 {hud.status === "victory" ? "Победа!" : "Попробуй ещё"}
               </div>
               <div className="sticker-v3-btns">
-                <button
-                  type="button"
-                  className={`studio-v3-btn ${hud.status === "victory" ? "is-teal" : "is-coral"}`}
-                  onClick={initWorld}
-                >
-                  <RotateCcw size={16} strokeWidth={2.5} />
-                  <span>Заново</span>
-                </button>
+                {hud.status === "gameover" && (hud.checkpointActivated || hud.actIndex > 0) ? (
+                  <>
+                    <button
+                      type="button"
+                      className="studio-v3-btn is-teal"
+                      onClick={handleContinueFromCheckpoint}
+                    >
+                      <Flag size={16} strokeWidth={2.5} />
+                      <span>{hud.checkpointActivated ? "С чекпоинта" : "С начала акта"}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="studio-v3-btn is-white"
+                      onClick={initWorld}
+                    >
+                      <RotateCcw size={16} strokeWidth={2.5} />
+                      <span>Заново</span>
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    className={`studio-v3-btn ${hud.status === "victory" ? "is-teal" : "is-coral"}`}
+                    onClick={initWorld}
+                  >
+                    <RotateCcw size={16} strokeWidth={2.5} />
+                    <span>Заново</span>
+                  </button>
+                )}
                 {hud.status === "gameover" && onEdit ? (
                   <button type="button" className="studio-v3-btn is-white" onClick={onEdit}>
                     <Sliders size={16} strokeWidth={2.4} />

@@ -592,19 +592,6 @@ export function renderStickerWorld(
       ctx.fill();
     }
 
-    ctx.fillStyle = cp.activated ? "#00A896" : "#94A3B8";
-    ctx.strokeStyle = INK_COLOR;
-    ctx.lineWidth = 2;
-    drawRoundedRect(ctx, cp.x - 4, cp.y - 6, 16, 6, 3);
-    ctx.fill();
-    ctx.stroke();
-
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.moveTo(cp.x + 4, cp.y - 4);
-    ctx.lineTo(cp.x + 4, cp.y - 44);
-    ctx.stroke();
-
     const flagTopY = cp.activated
       ? cp.y - 22 - 22 * Math.min(1, animT * 1.35)
       : cp.y - 32;
@@ -612,15 +599,16 @@ export function renderStickerWorld(
       ? Math.sin(world.time * 7 + cp.x * 0.05) * 3.5
       : Math.sin(world.time * 3 + cp.x * 0.05) * 1.2;
 
+    // Draw pennant first flush to flagpole centerline so there is zero gap
     ctx.save();
-    ctx.translate(cp.x + 6, flagTopY + 10);
+    ctx.translate(cp.x + 4.5, flagTopY + 10);
     ctx.scale(pop, pop);
-    ctx.translate(-(cp.x + 6), -(flagTopY + 10));
+    ctx.translate(-(cp.x + 4.5), -(flagTopY + 10));
     ctx.fillStyle = cp.activated ? "#00A896" : "#CBD5E1";
     ctx.beginPath();
-    ctx.moveTo(cp.x + 6, flagTopY);
+    ctx.moveTo(cp.x + 4.5, flagTopY);
     ctx.lineTo(cp.x + 28, flagTopY + 10 + wave);
-    ctx.lineTo(cp.x + 6, flagTopY + 20);
+    ctx.lineTo(cp.x + 4.5, flagTopY + 20);
     ctx.closePath();
     ctx.fill();
     ctx.lineWidth = 2;
@@ -628,9 +616,25 @@ export function renderStickerWorld(
     ctx.stroke();
     ctx.restore();
 
+    // Flagpole over the pennant seam
+    ctx.strokeStyle = INK_COLOR;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(cp.x + 4, cp.y - 3);
+    ctx.lineTo(cp.x + 4, cp.y - 44);
+    ctx.stroke();
+
+    // Base pedestal seated flush onto the platform top border
+    ctx.fillStyle = cp.activated ? "#00A896" : "#94A3B8";
+    ctx.strokeStyle = INK_COLOR;
+    ctx.lineWidth = 2;
+    drawRoundedRect(ctx, cp.x - 4, cp.y - 5, 16, 6, 3);
+    ctx.fill();
+    ctx.stroke();
+
     ctx.fillStyle = cp.activated ? "#FACC15" : "#94A3B8";
     ctx.beginPath();
-    ctx.arc(cp.x + 4, cp.y - 45, 3.8, 0, Math.PI * 2);
+    ctx.arc(cp.x + 4, cp.y - 44, 3.8, 0, Math.PI * 2);
     ctx.fill();
     ctx.lineWidth = 1.8;
     ctx.strokeStyle = INK_COLOR;

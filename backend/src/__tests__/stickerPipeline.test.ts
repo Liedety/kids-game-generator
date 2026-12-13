@@ -919,6 +919,16 @@ describe("Sticker Platformer Pipeline & Trends", () => {
             expect(onSameCpSpot).toBe(false);
           }
         }
+
+        for (const p of act.platforms) {
+          if (p.kind !== "solid" || p.h >= 40) continue;
+          const overlapsGoal =
+            p.x < act.goal.x + 46 &&
+            p.x + p.w > act.goal.x - 16 &&
+            p.y < act.goal.y + 52 &&
+            p.y + p.h > act.goal.y - 16;
+          expect(overlapsGoal).toBe(false);
+        }
       }
     }
   });

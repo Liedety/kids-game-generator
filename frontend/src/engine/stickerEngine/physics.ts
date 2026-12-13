@@ -284,6 +284,23 @@ function initActState(
     bounceAnimTimer: 0,
   }));
 
+  // Separate any floating ledge overlapping the goal portal (e.g. boss arena right shelf)
+  for (const p of platforms) {
+    if (
+      p.kind === "solid" &&
+      p.h < 40 &&
+      p.curX < act.goal.x + 46 &&
+      p.curX + p.w > act.goal.x - 16 &&
+      p.curY < act.goal.y + 52 &&
+      p.curY + p.h > act.goal.y - 16
+    ) {
+      const shiftedX = Math.max(24, act.goal.x - p.w - 42);
+      p.x = shiftedX;
+      p.baseX = shiftedX;
+      p.curX = shiftedX;
+    }
+  }
+
   const updrafts: RuntimeUpdraft[] = (act.updrafts ?? []).map((u) => ({ ...u }));
   const keys: RuntimeKey[] = (act.keys ?? []).map((k) => ({
     ...k,
@@ -855,6 +872,50 @@ function respawnAtCheckpoint(world: StickerWorldState): void {
   spawnParticles(world, player.x + player.w / 2, player.y + player.h / 2, "#00A896", 8, 120);
 }
 
+export function continueFromCheckpoint(world: StickerWorldState): void {
+  world.lives = world.maxLives;
+  world.status = "playing";
+  world.hitstop = 0;
+  world.shakeTime = 0;
+  world.projectiles.length = 0;
+  world.meteors.length = 0;
+
+  for (const plat of world.platforms) {
+    if (plat.kind === "crumbling") {
+      plat.crumbleState = "idle";
+      plat.crumbleTimer = 0;
+      plat.crumbleFallAnim = 0;
+      plat.crumbleRespawnAnim = 0;
+    }
+  }
+
+  if (world.boss && world.boss.alive) {
+    world.boss.x = world.boss.anchorX;
+    world.boss.y = world.boss.baseY;
+    world.boss.vx = 0;
+    world.boss.vy = 0;
+    world.boss.hp = world.boss.maxHp;
+    world.boss.state = "chase";
+    world.boss.enraged = false;
+    world.boss.timer = 0.9;
+    world.boss.hurtFlash = 0;
+    world.boss.invulnTimer = 0;
+  }
+
+  respawnAtCheckpoint(world);
+  world.player.invulnTime = 1.6;
+  world.cameraX = clamp(
+    world.player.x + world.player.w / 2 - STICKER_VIEW_W * 0.38,
+    0,
+    Math.max(0, world.act.worldWidth - STICKER_VIEW_W)
+  );
+  world.cameraY = clamp(
+    world.player.y + world.player.h / 2 - STICKER_VIEW_H * 0.55,
+    0,
+    Math.max(0, world.act.worldHeight - STICKER_VIEW_H)
+  );
+}
+
 export function stepStickerWorld(
   world: StickerWorldState,
   input: StickerInputState,
@@ -1207,14 +1268,19 @@ export function stepStickerWorld(
   // 3. Move & resolve collisions X then Y
   player.x = clamp(player.x + player.vx * dt, 0, act.worldWidth - player.w);
 
-  // Soft side collision for thick solid blocks (pillars/walls h >= 44) with 8px ledge forgiveness
+  // Soft side collision for thick solid blocks (pillars/walls h >= 44) and ?-blocks
   for (const plat of world.platforms) {
-    if (plat.kind !== "solid" || plat.h < 44) continue;
+    if (plat.crumbleState === "fallen") continue;
+    const isSideSolid =
+      (plat.kind === "solid" && plat.h >= 44) || plat.kind === "qblock";
+    if (!isSideSolid) continue;
+    const topForgive = plat.kind === "qblock" ? 10 : 8;
+    const botForgive = plat.kind === "qblock" ? 3 : 4;
     if (
       player.x + player.w > plat.curX &&
       player.x < plat.curX + plat.w &&
-      player.y + player.h > plat.curY + 8 &&
-      player.y < plat.curY + plat.h - 4
+      player.y + player.h > plat.curY + topForgive &&
+      player.y < plat.curY + plat.h - botForgive
     ) {
       const pCx = player.x + player.w / 2;
       const platCx = plat.curX + plat.w / 2;
@@ -1236,7 +1302,10 @@ export function stepStickerWorld(
 
   for (const plat of world.platforms) {
     if (plat.crumbleState === "fallen") continue;
-    const overlapX = player.x + player.w > plat.curX + 3 && player.x < plat.curX + plat.w - 3;
+    const xInset = plat.kind === "qblock" ? 0 : 3;
+    const overlapX =
+      player.x + player.w > plat.curX + xInset &&
+      player.x < plat.curX + plat.w - xInset;
     if (!overlapX) continue;
 
     // Surface pad triggers (bounce & boost overlays work cleanly when walking onto them!)
@@ -1272,10 +1341,11 @@ export function stepStickerWorld(
     }
 
     // Question block hit from below
+    const headTolerance = Math.max(16, Math.abs(player.vy * dt) + 6);
     if (
       plat.kind === "qblock" &&
       player.vy < 0 &&
-      prevTop >= plat.curY + plat.h - 14 &&
+      prevTop >= plat.curY + plat.h - headTolerance &&
       player.y <= plat.curY + plat.h
     ) {
       player.y = plat.curY + plat.h + 1;
@@ -1308,9 +1378,10 @@ export function stepStickerWorld(
     }
 
     // Landing on top of platform
+    const landingTolerance = plat.kind === "qblock" ? 22 : 14;
     if (
       player.vy >= 0 &&
-      prevBottom <= plat.curY + 14 + Math.max(0, plat.dy) &&
+      prevBottom <= plat.curY + landingTolerance + Math.max(0, plat.dy) &&
       player.y + player.h >= plat.curY
     ) {
       player.y = plat.curY - player.h;

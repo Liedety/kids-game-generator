@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { SAMPLE_GAMES, type StickerGameDef } from "@kids-game/shared";
 import {
+  continueFromCheckpoint,
   createStickerWorld,
   stepStickerWorld,
   type StickerInputState,
@@ -751,5 +752,87 @@ describe("Sticker Platformer Engine (svgCache + physics)", () => {
     expect(wConf.player.x).toBeGreaterThanOrEqual(200);
     expect(wConf.player.x).toBeLessThanOrEqual(375 - wConf.player.w);
     expect(wConf.player.invulnTime).toBeGreaterThanOrEqual(1.2);
+  });
+
+  it("blocks falling onto and walking into ?-blocks on all sides, continues from checkpoint on gameover, and separates boss ledge from goal", () => {
+    const baseAct = SAMPLE_GAMES[0]!.stickerPlatformer!.acts[0]!;
+    const def = makeFixtureGame({
+      lives: 2,
+      acts: [
+        {
+          ...baseAct,
+          archetype: "run",
+          enemies: [],
+          hazards: [],
+          platforms: [
+            { id: "g", x: 0, y: 420, w: 900, h: 60, kind: "solid" },
+            { id: "qb", x: 200, y: 318, w: 46, h: 36, kind: "qblock", qReward: "coins" },
+          ],
+          checkpoints: [{ id: "cp-cont", x: 420, y: 420 }],
+          spawn: { x: 60, y: 376 },
+          goal: { x: 820, y: 356 },
+        },
+        SAMPLE_GAMES[0]!.stickerPlatformer!.acts[1]!,
+        {
+          ...SAMPLE_GAMES[0]!.stickerPlatformer!.acts[2]!,
+          archetype: "boss",
+          platforms: [
+            { id: "arena", x: 0, y: 420, w: 920, h: 60, kind: "solid" },
+            { id: "br", x: 665, y: 346, w: 160, h: 22, kind: "solid" },
+          ],
+          goal: { x: 820, y: 356 },
+        },
+      ],
+    });
+
+    const w = createStickerWorld(def);
+    // 1. Falling fast from above onto ?-block lands cleanly on top
+    w.player.x = 205;
+    w.player.y = 260;
+    w.player.vy = 500;
+    for (let i = 0; i < 12; i += 1) {
+      stepStickerWorld(w, IDLE, 0.016);
+      if (w.player.onGround) break;
+    }
+    expect(w.player.onGround).toBe(true);
+    expect(w.player.y).toBe(318 - w.player.h);
+
+    // 2. Walking horizontally into the left side of ?-block stops cleanly at its wall
+    w.player.x = 155;
+    w.player.y = 314;
+    w.player.vy = 0;
+    w.player.vx = 0;
+    for (let i = 0; i < 12; i += 1) {
+      stepStickerWorld(w, { ...IDLE, moveX: 1 }, 0.016);
+    }
+    expect(w.player.x + w.player.w).toBeLessThanOrEqual(200);
+    expect(w.player.vx).toBe(0);
+
+    // 3. Activate checkpoint, lose all lives -> gameover, then continueFromCheckpoint restores lives at checkpoint
+    w.player.x = 420;
+    w.player.y = 420 - w.player.h;
+    stepStickerWorld(w, IDLE, 0.016);
+    expect(w.checkpoints[0]!.activated).toBe(true);
+
+    w.lives = 1;
+    w.player.invulnTime = 0;
+    w.player.y = w.act.worldHeight + 100;
+    stepStickerWorld(w, IDLE, 0.016);
+    expect(w.status).toBe("gameover");
+
+    continueFromCheckpoint(w);
+    expect(w.status).toBe("playing");
+    expect(w.lives).toBe(w.maxLives);
+    expect(w.player.x).toBeGreaterThanOrEqual(400);
+    expect(w.player.x).toBeLessThanOrEqual(440);
+    expect(w.player.invulnTime).toBeGreaterThanOrEqual(1.5);
+
+    // 4. Boss act floating platform overlapping goal is shifted left cleanly on init
+    const wBoss = createStickerWorld({
+      ...def,
+      acts: [def.acts[2]!, def.acts[1]!, def.acts[2]!],
+    });
+    const br = wBoss.platforms.find((p) => p.id === "br")!;
+    expect(br.curX + br.w).toBeLessThanOrEqual(800);
   });
 });

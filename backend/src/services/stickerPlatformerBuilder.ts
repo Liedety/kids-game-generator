@@ -487,7 +487,7 @@ function buildModularRunOrObbyAct(
   let keyPlaced = false;
   const biomePreferred = getBiomePreferredChunks(actBp.biome);
 
-  for (let c = 0; c < chunkCount && curX < 2550; c += 1) {
+  for (let c = 0; c < chunkCount && curX < 2380; c += 1) {
     let pool = allChunks.filter((k) => k !== prevChunk);
     if (!actBp.hasBounce) {
       pool = pool.filter((k) => k !== "bounce_canyon" && k !== "double_bounce_sky");
@@ -1035,7 +1035,13 @@ function buildTowerAct(
   const goalX = topX + 185;
   const goalY = topY - 64;
 
-  const checkpoints = [{ id: `a${index}-tcp1`, x: midPlat.x + 50, y: midPlat.y }];
+  const checkpoints = [
+    {
+      id: `a${index}-tcp1`,
+      x: Math.floor(midPlat.x + midPlat.w * 0.5) - 4,
+      y: midPlat.y,
+    },
+  ];
   const enemies = placeEnemiesCleanly({
     actIndex: index,
     platforms,
@@ -1163,7 +1169,7 @@ function buildBossAct(
       { id: `a${index}-arena`, x: 0, y: groundY, w: worldWidth, h: 60, kind: "solid" },
       { id: `a${index}-tl`, x: 115, y: 346, w: 165, h: 22, kind: "solid" },
       { id: `a${index}-tc`, x: 375, y: 286, w: 170, h: 22, kind: "solid" },
-      { id: `a${index}-tr`, x: 640, y: 346, w: 165, h: 22, kind: "solid" },
+      { id: `a${index}-tr`, x: 600, y: 346, w: 155, h: 22, kind: "solid" },
       { id: `a${index}-qb1`, x: 30, y: 318, w: 46, h: 36, kind: "qblock", qReward: "heart" }
     );
   } else {
@@ -1172,7 +1178,7 @@ function buildBossAct(
       { id: `a${index}-arena`, x: 0, y: groundY, w: worldWidth, h: 60, kind: "solid" },
       { id: `a${index}-bl`, x: 95, y: 346, w: 160, h: 22, kind: "solid" },
       { id: `a${index}-bm`, x: 370, y: 282, w: 180, h: 22, kind: "solid" },
-      { id: `a${index}-br`, x: 665, y: 346, w: 160, h: 22, kind: "solid" },
+      { id: `a${index}-br`, x: 605, y: 346, w: 155, h: 22, kind: "solid" },
       { id: `a${index}-bb1`, x: 280, y: groundY - 16, w: 58, h: 16, kind: "bounce" },
       { id: `a${index}-bb2`, x: 582, y: groundY - 16, w: 58, h: 16, kind: "bounce" }
     );
