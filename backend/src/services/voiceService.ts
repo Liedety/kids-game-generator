@@ -1,3 +1,9 @@
+import { execFile } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { promisify } from "node:util";
 import {
   GameModeSchema,
   hasEmoji,
@@ -86,36 +92,16 @@ function hasSimulatedLlmErrorHeader(
   return false;
 }
 
-const FREE_VOICE_MODE_RE =
-  /вид[а-яё]*\s+сверху|топдаун|top[\s-]?down|лабиринт|догонялк|салк|арен[а-яё]*\s+выжив|с\s+фонар|руби[а-яё]*\s+(?:ящик|бочк)|лома[а-яё]*\s+(?:ящик|бочк)|мечом[^.]{0,50}(?:ящик|турел)|нажимн[а-яё]*\s+плит|(?:относ|принос|доста)[а-яё]*\s+[^.]{0,30}на\s+баз/i;
-
-function detectModeFallback(
-  lower: string,
-  freeModeEnabled = false
-): GameMode | null {
-  if (/шутер|стрелял|стрелять|бластер|волн[а-яё]*\s+враг|космическ[а-яё]*\s+бой|нло.*стрел/i.test(lower)) {
-    return "shooter";
-  }
-  if (freeModeEnabled && FREE_VOICE_MODE_RE.test(lower)) {
-    return "free";
-  }
-  if (
-    /головоломк|сокобан|(?:толка|двиг)[а-яё]*\s+(?:ящик|книг|сундук|бочк)|ящик[а-яё]*\s+на\s+(?:плит|кнопк|цел)|пазл|загадк/i.test(
-      lower
-    )
-  ) {
-    return "puzzle";
-  }
-  if (/платформер|обби|раннер|джампер|прыг/i.test(lower)) {
+function detectModeFallback(lower: string): GameMode | null {
+  if (/платформер|обби|раннер|джампер|прыг|бег|башн|босс/i.test(lower)) {
     return "platformer";
   }
-  return null;
+  return "platformer";
 }
 
 function extractIdeaFallback(
   transcript: string,
-  themes: readonly ThemeConfig[],
-  freeModeEnabled = false
+  themes: readonly ThemeConfig[]
 ): Record<string, unknown> {
   const lower = transcript.toLowerCase();
   let matchedThemeId: string | null = null;
@@ -136,7 +122,7 @@ function extractIdeaFallback(
   }
 
   return {
-    mode: detectModeFallback(lower, freeModeEnabled),
+    mode: detectModeFallback(lower),
     themeId: matchedThemeId,
     customTheme: matchedThemeId ? null : transcript.slice(0, 80) || null,
     hero: null,
@@ -165,12 +151,150 @@ export function createVoiceService(deps: CreateVoiceServiceDeps): VoiceService {
     await new Promise((resolve) => setTimeout(resolve, ms));
   }
 
+const execFileAsync = promisify(execFile);
+
+function detectRawAudioFormat(filename?: string, mimetype?: string): "wav" | "mp3" | "m4a" | "ogg" {
+  const hint = `${filename ?? ""} ${mimetype ?? ""}`.toLowerCase();
+  if (hint.includes("wav")) return "wav";
+  if (hint.includes("mp3") || hint.includes("mpeg")) return "mp3";
+  if (hint.includes("ogg") || hint.includes("opus")) return "ogg";
+  return "m4a";
+}
+
+async function convertAudioToWavBase64(
+  buffer: Buffer,
+  filename?: string,
+  mimetype?: string
+): Promise<{ data: string; format: "wav" | "mp3" | "m4a" | "ogg" }> {
+  const id = randomUUID();
+  const ext = path.extname(filename || "") || (mimetype?.includes("webm") ? ".webm" : ".m4a");
+  const inPath = path.join(os.tmpdir(), `kg-in-${id}${ext}`);
+  const outPath = path.join(os.tmpdir(), `kg-out-${id}.wav`);
+  try {
+    await fs.writeFile(inPath, buffer);
+    await execFileAsync(
+      "ffmpeg",
+      ["-y", "-i", inPath, "-ar", "16000", "-ac", "1", "-f", "wav", outPath],
+      { timeout: 8000 }
+    );
+    const wavBuf = await fs.readFile(outPath);
+    if (wavBuf.length > 44) {
+      return { data: wavBuf.toString("base64"), format: "wav" };
+    }
+  } catch {
+    // Fallback cleanly if ffmpeg is unavailable or test payload is synthetic
+  } finally {
+    await fs.rm(inPath, { force: true }).catch(() => {});
+    await fs.rm(outPath, { force: true }).catch(() => {});
+  }
+  return {
+    data: buffer.toString("base64"),
+    format: detectRawAudioFormat(filename, mimetype),
+  };
+}
+
+  async function transcribeViaOpenRouterAudio(audio: AudioUploadInput): Promise<string> {
+    const llmBaseUrl = deps.llmClient.config.baseUrl.replace(/\/+$/, "");
+    const llmKey = deps.llmClient.config.apiKey.trim();
+    const { data, format } = await convertAudioToWavBase64(
+      audio.buffer,
+      audio.filename,
+      audio.mimetype
+    );
+
+    const envModel = process.env.STT_AUDIO_LLM_MODEL?.trim();
+    const candidateModels = [
+      ...(envModel ? [envModel] : []),
+      "google/gemini-4-hydrogen",
+      "xiaomi/mimo-v2.6-flash-mopd",
+    ];
+
+    let lastStatus = 0;
+    for (const model of candidateModels) {
+      try {
+        const res = await fetchImpl(`${llmBaseUrl}/chat/completions`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${llmKey}`,
+          },
+          body: JSON.stringify({
+            model,
+            temperature: 0,
+            max_tokens: 240,
+            reasoning: { enabled: false },
+            messages: [
+              {
+                role: "user",
+                content: [
+                  {
+                    type: "text",
+                    text: "Точно расшифруй русскую детскую речь из аудио без комментариев и кавычек. Сохраняй названия популярных персонажей и мемов (Тун-Тун Сахур, Балерина Капучино, Тралалеро Тралала, Бомбардиро Крокодило, Капибара, Майнкрафт, Роблокс, Хагги Вагги, Лабубу). Если на записи только тишина или неразборчивый шум — ответь ровно одним словом: ТИШИНА.",
+                  },
+                  {
+                    type: "input_audio",
+                    input_audio: { data, format },
+                  },
+                ],
+              },
+            ],
+          }),
+          signal: AbortSignal.timeout(deps.sttConfig.timeoutMs),
+        });
+
+        lastStatus = res.status;
+        if (!res.ok) continue;
+
+        const payload = (await res.json()) as {
+          choices?: Array<{ message?: { content?: unknown } }>;
+        };
+        const content = payload.choices?.[0]?.message?.content;
+        const text =
+          typeof content === "string"
+            ? content
+            : Array.isArray(content)
+              ? content
+                  .map((p) => (typeof (p as { text?: unknown }).text === "string" ? (p as { text: string }).text : ""))
+                  .join(" ")
+              : "";
+        const cleaned = stripEmojis(text).replace(/^["«]+|["»]+$/g, "").trim();
+
+        if (!cleaned || /^тишина[.!]?$/i.test(cleaned)) {
+          throw new AppError({
+            statusCode: 400,
+            code: "EMPTY_TRANSCRIPT",
+            message: "Не расслышал слова. Нажми на микрофон и скажи чуть громче.",
+          });
+        }
+        return cleaned;
+      } catch (err) {
+        if (err instanceof AppError) throw err;
+        if (isAbortOrTimeout(err)) {
+          throw new AppError({
+            statusCode: 504,
+            code: "STT_TIMEOUT",
+            message: "Распознавание речи заняло слишком много времени. Попробуй ещё раз.",
+            retryable: true,
+            cause: err,
+          });
+        }
+      }
+    }
+
+    throw new AppError({
+      statusCode: 502,
+      code: "STT_UNAVAILABLE",
+      message: `Не удалось распознать голос (HTTP ${lastStatus || 502}). Нажми и попробуй ещё раз.`,
+      retryable: true,
+    });
+  }
+
   async function transcribeAudio(audio: AudioUploadInput): Promise<string> {
     if (!audio.buffer || audio.buffer.byteLength === 0) {
       throw new AppError({
         statusCode: 400,
         code: "EMPTY_AUDIO",
-        message: "Аудиофайл пустой. Попробуй записать голос ещё раз.",
+        message: "Нажми на микрофон и скажи идею громче.",
       });
     }
 
@@ -178,12 +302,15 @@ export function createVoiceService(deps: CreateVoiceServiceDeps): VoiceService {
       throw new AppError({
         statusCode: 413,
         code: "FILE_TOO_LARGE",
-        message: "Аудио слишком большое (максимум 5 МБ).",
+        message: "Запись слишком длинная.",
       });
     }
 
     const apiKey = deps.sttConfig.apiKey.trim();
     if (!apiKey && !isLocalOllamaUrl(baseUrl)) {
+      if (deps.llmClient.config.apiKey.trim()) {
+        return transcribeViaOpenRouterAudio(audio);
+      }
       throw new AppError({
         statusCode: 502,
         code: "STT_CONFIG_ERROR",
@@ -325,13 +452,9 @@ export function createVoiceService(deps: CreateVoiceServiceDeps): VoiceService {
       .map((t) => `${t.id} (${t.title}: ${t.description})`)
       .join("; ");
 
-    const freeEnabled = Boolean(deps.freeModeEnabled);
-    const modeSchemaText = freeEnabled
-      ? '"platformer" | "shooter" | "puzzle" | "free" | null'
-      : '"platformer" | "shooter" | "puzzle" | null';
-    const modeRuleText = freeEnabled
-      ? '1. Если ребёнок явно просит шутер/стрелялку/волны врагов, укажи mode = "shooter"; если пошаговую головоломку/сокобан (толкать ящики на плиты без врагов и меча), укажи mode = "puzzle"; если вид сверху/лабиринт/догонялки/арена выживания/меч/разрушаемые ящики с бонусами/фонарь в темноте, укажи mode = "free"; если платформер/обби/раннер/прыжки, укажи mode = "platformer"; иначе null.'
-      : '1. Если ребёнок явно просит шутер/стрелялку/волны врагов, укажи mode = "shooter"; если головоломку/сокобан/толкать ящики на плиты/пазл/загадки, укажи mode = "puzzle"; если платформер/обби/раннер/прыжки, укажи mode = "platformer"; иначе null.';
+    const modeSchemaText = '"platformer" | null';
+    const modeRuleText =
+      '1. Все игры создаются в жанре 2D-платформер, поэтому указывай mode = "platformer" (или null если идея неясна).';
 
     let extracted: Record<string, unknown>;
     try {
@@ -373,7 +496,7 @@ export function createVoiceService(deps: CreateVoiceServiceDeps): VoiceService {
       ) {
         throw err;
       }
-      extracted = extractIdeaFallback(transcript, themes, freeEnabled);
+      extracted = extractIdeaFallback(transcript, themes);
     }
 
     const rawMode =
@@ -382,10 +505,11 @@ export function createVoiceService(deps: CreateVoiceServiceDeps): VoiceService {
         : extracted.mode;
     const parsedMode = GameModeSchema.safeParse(rawMode);
     const mode: GameMode | null =
-      parsedMode.success &&
-      ((parsedMode.data as string) !== "free" || Boolean(deps.freeModeEnabled))
-        ? parsedMode.data
-        : null;
+      parsedMode.success && parsedMode.data === "platformer"
+        ? "platformer"
+        : rawMode === null
+          ? null
+          : "platformer";
 
     const rawThemeId = normalizeNullableString(extracted.themeId, 40);
     let themeId: string | null = null;

@@ -16,6 +16,7 @@ import {
   WorldPaletteSchema,
 } from "./sprites.js";
 import { ThemeConfigSchema } from "./theme.js";
+import { StickerBiomeSchema, StickerSvgMarkupSchema } from "./stickerPlatformer.js";
 
 // --- Ошибки и модерация ---
 export const ModerationViolationSchema = z.object({
@@ -216,8 +217,20 @@ export const CatalogQuerySchema = z.object({
 export type CatalogQuery = z.infer<typeof CatalogQuerySchema>;
 
 /** Lightweight snapshot of the first level, enough to draw an animated catalog cover. */
+export const StickerCoverSchema = z.object({
+  heroSvg: StickerSvgMarkupSchema,
+  enemySvg: StickerSvgMarkupSchema,
+  itemSvg: StickerSvgMarkupSchema,
+  goalSvg: StickerSvgMarkupSchema,
+  skyTop: HexColorSchema,
+  skyBottom: HexColorSchema,
+  groundTop: HexColorSchema,
+  platColor: HexColorSchema,
+});
+export type StickerCover = z.infer<typeof StickerCoverSchema>;
+
 export const CatalogCoverSchema = z.object({
-  biome: BiomeTypeSchema.default("forest"),
+  biome: z.union([BiomeTypeSchema, StickerBiomeSchema]).default("forest"),
   heroColor: HexColorSchema,
   palette: WorldPaletteSchema,
   enemySprite: EnemySpriteSchema.nullable(),
@@ -225,6 +238,7 @@ export const CatalogCoverSchema = z.object({
   itemSprite: ItemSpriteSchema,
   goalSprite: GoalSpriteSchema,
   levelsCount: z.number().int().min(1),
+  stickerCover: StickerCoverSchema.optional(),
 });
 export type CatalogCover = z.infer<typeof CatalogCoverSchema>;
 

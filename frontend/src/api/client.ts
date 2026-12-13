@@ -287,6 +287,19 @@ export const apiClient = {
     });
   },
 
+  parseVoiceBase64(payload: {
+    audioBase64: string;
+    filename?: string;
+    mimetype?: string;
+  }): Promise<VoiceParseIdeaResponse> {
+    return requestJson("/api/voice/parse-idea", {
+      method: "POST",
+      auth: true,
+      timeoutMs: 90000,
+      body: JSON.stringify(payload),
+    });
+  },
+
   refineVoiceText(payload: VoiceRefineTextRequest): Promise<VoiceRefineTextResponse> {
     return requestJson("/api/voice/refine-text", {
       method: "POST",
@@ -345,6 +358,7 @@ export const apiClient = {
     return requestJson(`/api/games/${encodeURIComponent(gameId)}`, {
       method: "DELETE",
       auth: true,
+      body: JSON.stringify({}),
     });
   },
 

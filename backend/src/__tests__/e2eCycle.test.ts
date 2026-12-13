@@ -100,27 +100,53 @@ describe("E2E full user cycle, resilience, themes, and deployment configs (T11)"
     const workDir = makeTempDir("kids-e2e-flow-");
     const dbPath = path.join(workDir, "data", "app.sqlite");
 
-    const v1Draft = structuredClone(SAMPLE_GAMES[0]);
-    v1Draft.themeId = "space";
-    v1Draft.title = "Космическая одиссея Алисы";
-    v1Draft.summary = "Робот Бип исследует астероиды и собирает звёздные кристаллы.";
+    const validSvg =
+      '<svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="20" fill="#38BDF8" stroke="#111827" stroke-width="3"/><circle cx="25" cy="28" r="3" fill="#FFFFFF"/><circle cx="39" cy="28" r="3" fill="#FFFFFF"/></svg>';
 
-    const v2Draft = structuredClone(v1Draft);
-    v2Draft.difficulty = "hard";
-    v2Draft.title = "Космическая одиссея Алисы: Турбо";
+    const makeBlueprint = (overrides: Record<string, unknown> = {}) => ({
+      title: "Космическая одиссея Алисы",
+      summary: "Робот Бип исследует астероиды и собирает звёздные кристаллы.",
+      victoryLine: "Ура! Робот Бип собрал все кристаллы!",
+      heroName: "Робот Бип",
+      enemyName: "Красный дрон",
+      itemName: "Кристалл",
+      goalName: "Звёздный портал",
+      themeId: "space",
+      ability: "double_jump",
+      difficulty: "normal",
+      acts: [
+        { title: "Старт", introLine: "Поехали!", archetype: "run", biome: "space", enemyCount: 2, itemCount: 5, hasBounce: true, hasMoving: false, hasCrumbling: false },
+        { title: "Башня", introLine: "Выше!", archetype: "tower", biome: "sky", enemyCount: 3, itemCount: 5, hasBounce: true, hasMoving: true, hasCrumbling: false },
+        { title: "Босс", introLine: "Финал!", archetype: "boss", biome: "castle", enemyCount: 2, itemCount: 4, hasBounce: true, hasMoving: false, hasCrumbling: false, bossName: "Мега-Дрон", bossPattern: "hop" },
+      ],
+      ...overrides,
+    });
 
-    let llmCalls = 0;
-    const llmFetch = vi.fn(async () => {
-      llmCalls += 1;
-      if (llmCalls === 1) {
-        return makeOpenAiChatResponse(JSON.stringify(v1Draft));
+    const llmFetch = vi.fn(async (_url: unknown, init?: RequestInit) => {
+      const bodyStr = String(init?.body ?? "");
+      if (bodyStr.includes("viewBox") || bodyStr.includes("visualBrief")) {
+        return makeOpenAiChatResponse(
+          JSON.stringify({
+            visualBrief: "Космический робот стикер",
+            heroSvg: validSvg,
+            enemySvg: validSvg,
+            itemSvg: validSvg,
+            goalSvg: validSvg,
+          })
+        );
       }
-      return makeOpenAiChatResponse(
-        JSON.stringify({
-          definition: v2Draft,
-          changeSummary: "Увеличена сложность до hard и обновлена цель игры",
-        })
-      );
+      if (bodyStr.includes("Текущий blueprint") || bodyStr.includes("измени") || bodyStr.includes("changeSummary")) {
+        return makeOpenAiChatResponse(
+          JSON.stringify({
+            blueprint: makeBlueprint({
+              title: "Космическая одиссея Алисы: Турбо",
+              difficulty: "hard",
+            }),
+            changeSummary: "Увеличена сложность до hard и обновлена цель игры",
+          })
+        );
+      }
+      return makeOpenAiChatResponse(JSON.stringify(makeBlueprint()));
     });
 
     const app = await buildApp({
@@ -331,9 +357,41 @@ describe("E2E full user cycle, resilience, themes, and deployment configs (T11)"
     const unsafeGame = structuredClone(SAMPLE_GAMES[1]);
     unsafeGame.summary = "Заходи к нам в +7 999 555-44-33 прямо сейчас";
 
-    const llmFetch = vi.fn(async () =>
-      makeOpenAiChatResponse(JSON.stringify(unsafeGame))
-    );
+    const unsafeBlueprint = {
+      title: "Лесной герой",
+      summary: "Заходи к нам в +7 999 555-44-33 прямо сейчас",
+      victoryLine: "Победа!",
+      heroName: "Лис",
+      enemyName: "Слайм",
+      itemName: "Монета",
+      goalName: "Портал",
+      themeId: "magic-forest",
+      ability: "double_jump",
+      difficulty: "normal",
+      acts: [
+        { title: "Акт 1", introLine: "Старт", archetype: "run", biome: "forest", enemyCount: 2, itemCount: 4, hasBounce: true, hasMoving: false, hasCrumbling: false },
+        { title: "Акт 2", introLine: "Прыг", archetype: "tower", biome: "sky", enemyCount: 2, itemCount: 4, hasBounce: true, hasMoving: true, hasCrumbling: false },
+        { title: "Акт 3", introLine: "Босс", archetype: "boss", biome: "castle", enemyCount: 2, itemCount: 4, hasBounce: true, hasMoving: false, hasCrumbling: false, bossName: "Босс", bossPattern: "hop" },
+      ],
+    };
+
+    const validSvg =
+      '<svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="20" fill="#22C55E" stroke="#111827" stroke-width="3"/><circle cx="26" cy="28" r="3" fill="#FFFFFF"/><circle cx="38" cy="28" r="3" fill="#FFFFFF"/></svg>';
+
+    const llmFetch = vi.fn(async (_url: unknown, init?: RequestInit) => {
+      const bodyStr = String(init?.body ?? "");
+      if (bodyStr.includes("viewBox") || bodyStr.includes("visualBrief")) {
+        return makeOpenAiChatResponse(
+          JSON.stringify({
+            heroSvg: validSvg,
+            enemySvg: validSvg,
+            itemSvg: validSvg,
+            goalSvg: validSvg,
+          })
+        );
+      }
+      return makeOpenAiChatResponse(JSON.stringify(unsafeBlueprint));
+    });
 
     const app = await buildApp({
       config: {

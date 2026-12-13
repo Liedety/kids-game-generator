@@ -15,6 +15,7 @@ public class MainActivity extends BridgeActivity {
     public void onCreate(Bundle savedInstanceState) {
         boolean upgraded = clearStaleWebViewServiceWorkerOnUpgrade();
         registerPlugin(NativeSpeechPlugin.class);
+        registerPlugin(ScreenOrientationPlugin.class);
         super.onCreate(savedInstanceState);
         if (upgraded && this.bridge != null && this.bridge.getWebView() != null) {
             this.bridge.getWebView().clearCache(true);

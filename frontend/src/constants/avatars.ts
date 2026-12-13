@@ -1,37 +1,37 @@
-import type { HeroSpriteId } from "@kids-game/shared";
+import {
+  STICKER_HERO_SVGS,
+  type HeroSpriteId,
+  type StickerHeroPresetId,
+} from "@kids-game/shared";
 
 export const AVATAR_STORAGE_KEY = "kg_player_avatar";
 
 export interface AvatarOption {
   id: HeroSpriteId;
+  stickerId: StickerHeroPresetId;
   color: string;
   accent: string;
 }
 
 export const AVATAR_OPTIONS: readonly AvatarOption[] = [
-  { id: "cat", color: "#E5B24C", accent: "#D9A414" },
-  { id: "robot", color: "#7CA8B0", accent: "#E5B24C" },
-  { id: "dino", color: "#6AA332", accent: "#C89B42" },
-  { id: "knight", color: "#A5B0B5", accent: "#E6B84D" },
-  { id: "capybara", color: "#B87E40", accent: "#E3B341" },
-  { id: "unicorn", color: "#E8E2F0", accent: "#D95F8C" },
-  { id: "panda", color: "#EAEFF2", accent: "#4E8F5B" },
-  { id: "fox", color: "#D96A32", accent: "#F2C94C" },
-  { id: "ninja", color: "#435361", accent: "#C93256" },
-  { id: "astronaut", color: "#E6EEF2", accent: "#4BA3C7" },
-  { id: "wizard", color: "#634894", accent: "#F2C94C" },
-  { id: "dragon_kid", color: "#4E8F5B", accent: "#E5A032" },
-  { id: "owl", color: "#8C684C", accent: "#F2C94C" },
-  { id: "raccoon", color: "#68788C", accent: "#E5B24C" },
-  { id: "samurai", color: "#A83B3B", accent: "#F2C94C" },
-  { id: "superhero", color: "#3B6FB8", accent: "#E5534B" },
-  { id: "cowboy", color: "#9E6B43", accent: "#E5B24C" },
-  { id: "diver", color: "#2D8CA6", accent: "#F2C94C" },
-  { id: "bee_hero", color: "#E5B24C", accent: "#2B2D33" },
-  { id: "alien_friend", color: "#58A65C", accent: "#A78BFA" },
-  { id: "mech", color: "#6E7F91", accent: "#38BDF8" },
-  { id: "wolf", color: "#5C6B7A", accent: "#E5B24C" },
+  { id: "shark", stickerId: "shark_sneakers", color: "#38BDF8", accent: "#2563EB" },
+  { id: "capybara", stickerId: "capybara_ninja", color: "#D97706", accent: "#EF4444" },
+  { id: "knight", stickerId: "block_crafter", color: "#22D3EE", accent: "#0EA5E9" },
+  { id: "cat", stickerId: "cyber_cat", color: "#A5B4FC", accent: "#6366F1" },
+  { id: "unicorn", stickerId: "candy_unicorn", color: "#F472B6", accent: "#FACC15" },
+  { id: "pirate", stickerId: "pirate_fox", color: "#F97316", accent: "#DC2626" },
+  { id: "panda", stickerId: "friendly_bear", color: "#B45309", accent: "#FDE68A" },
+  { id: "dino", stickerId: "speed_hedgehog", color: "#3B82F6", accent: "#EF4444" },
+  { id: "robot", stickerId: "robot_buddy", color: "#94A3B8", accent: "#FACC15" },
+  { id: "frog", stickerId: "creeper_block", color: "#22C55E", accent: "#15803D" },
+  { id: "bunny", stickerId: "huggy_plush", color: "#2563EB", accent: "#FACC15" },
+  { id: "bee_hero", stickerId: "electric_mouse", color: "#FDE047", accent: "#EF4444" },
 ];
+
+export function getStickerSvgForAvatar(heroId: string): string {
+  const found = AVATAR_OPTIONS.find((a) => a.id === heroId) ?? AVATAR_OPTIONS[0]!;
+  return STICKER_HERO_SVGS[found.stickerId];
+}
 
 export function readSelectedHero(): HeroSpriteId {
   try {
@@ -42,5 +42,5 @@ export function readSelectedHero(): HeroSpriteId {
   } catch {
     // Ignore storage errors
   }
-  return "cat";
+  return "shark";
 }

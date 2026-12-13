@@ -1,28 +1,33 @@
-# «ИгроДел» — мобильный генератор 2D-игр для детей (6–13 лет)
+# «ИгроДел» — мобильный ИИ-генератор 2D стикер-платформеров для детей (6–13 лет)
 
-Прототип платформы для детей 6–13 лет, позволяющей пройти полный цикл создания собственной мобильной 2D-игры без программирования: **идея (подсказки/кубик, текст или голос) -> работающая 16-битная 2D-игра (`v1`) -> проба и точечная ИИ-правка (`v1 -> v2`, включая смену жанра) -> публикация в общую витрину -> запуск или ремикс другим игроком (`/play/:id`)**.
+Прототип платформы **Sticker Album Studio**, позволяющей ребёнку 6–13 лет пройти полный цикл создания собственной мобильной 2D-игры на телефоне без программирования: **идея (большая кнопка микрофона, кубик случайных идей или текст) -> 3-актовый векторный стикер-платформер (`v1`) -> проба в полноэкранном горизонтальном режиме -> точечная ИИ-правка (`v1 -> v2`) -> публикация в витрину -> запуск и ремикс другим игроком (`/play/:id`)**.
 
-Репозиторий содержит воспроизводимый Fullstack TypeScript монорепозиторий (`shared/`, `backend/`, `frontend/`) в формате **Mobile-first PWA** с готовой конфигурацией для сборки **Android APK (Capacitor)** и деплоя на сервер через **Docker Compose + Caddy (авто-HTTPS)**.
+Репозиторий представляет собой воспроизводимый Fullstack TypeScript монорепозиторий (`shared/`, `backend/`, `frontend/`) в формате **Mobile-first PWA** с нативной интеграцией **Android APK (Capacitor)** и конфигурацией продакшн-деплоя через **Docker Compose + Caddy (авто-HTTPS)**.
 
 ---
 
-## Ключевые возможности прототипа
+## Ключевые возможности
 
-- **16-битный Canvas-движок (`640x480`) с 4 жанрами и авто-выбором ИИ (`genreRouter.ts`):**
-  - `platformer` (`classic`, `obby`, `jumper`, `runner`) — `platformerCore.ts`, 6-уровневая вертикаль, 2 типа врагов на уровень, физика по биому (включая `space`/`sky` и подводную `underwater` с `gravity=225`), цель по монетам (`goalCoinsRequired`), `mystery`/`breakable`/`disappearing` блоки, `windZones`, ключи/переключатели/телепорты и финальный мини-босс `24x24` (строго исключён в `runner`).
-  - `shooter` (Radiant-lite) — `shooterCore.ts`, одноэкранный волновой шутер (5–7 волн, 6 формаций: `wedge`, `sine`, `dive`, `diamond`, `pincer`, `wall`), 3 стиля оружия (`rapid`, `twin`, `heavy`), 3 вида дропов (`spread`, `freeze`, `heart`), передышка между волнами и финальный босс `24x24` с 4 паттернами атак (`spread`, `aimed`, `rain`, `burst`).
-  - `puzzle` (Sokoban-lite) — `puzzleCore.ts`, 3/4 GBA-перспектива (`10x7`/`12x8`), тематические ящики (`crateStyle`), лёд (`ice`), хрупкий пол (`cracked`), ключи и двери (`key_door`), BFS-подсказка (`A`), отмена (`B`), гарантированно решаемые комнаты с `3 <= parMoves <= 40` и анти-повтором раскладок.
-  - `free` (Free Mode V1+V2, за флагом `FREE_MODE_ENABLED`) — `freeStage.ts` + общее ядро `shared/src/free/freeCore.ts`, top-down 3-этапное приключение (`maze`, `rooms`, `arena`, `islands`), 3 действия кнопки `A` (`shoot`, `pulse`, `slash` с отражением вражеских выстрелов), разрушаемые ящики с бонусами (`shield`, `magnet`, `speed`, `heart`), нажимные плиты `P`, ускорители `+`, скользкий лёд `I`, доставка предметов на базу `B` (`deliver_n`), режим фонаря в темноте (`lighting: "dark"`, не более 1 этапа) и финальный мини-босс `24x24` (`defeat_boss`). Сервер проверяет проходимость через линтер (`freeLint.ts`), BFS и headless-бота (`freeBot.ts`, бюджет `<= 150` мс/этап).
-  - **Процедурная 16-битная пиксель-графика (`pixelSprites.ts`):** **29 героев `12x12`**, **26 врагов `12x12`**, **23 предмета**, **8 нативных боссов `24x24`**, `customSpriteHalf`, paper-doll экипировка (`hat`, `accessory`) и мобильный геймпад (`D-Pad` + `A`/`B`).
-  - Ребёнок не выбирает технические режимы вручную: ИИ автоматически подбирает жанр и структуру по идее, а бэкенд математически проверяет и чинит проходимость (BFS-достижимость прыжков и BFS-солвер комнат пазла).
-- **Точечное ИИ-редактирование (`v1 -> v2`):** после пробы игры можно написать или продиктовать пожелание (`POST /api/games/:id/revise`) — обновлённая игра сохраняется новой версией с кратким списком изменений и оптимистической блокировкой (`409 VERSION_CONFLICT`). Поддерживается кросс-жанровая переделка игры. Валидация `GameDefinitionSchema.safeParse` выполняется строго до записи в SQLite, поэтому при ошибке или таймауте ИИ версия `v1` никогда не теряется.
-- **3-уровневый голосовой ввод идеи (бонус):**
-  1. Нативный распознаватель речи Android (`NativeSpeechPlugin` в Capacitor).
-  2. Браузерный `Web Speech API` + `childSpeechFix.ts` + серверное уточнение `POST /api/voice/refine-text` (`optionalAuth`).
-  3. Fallback-запись `MediaRecorder` -> Whisper-совместимый STT (`POST /api/voice/parse-idea`, `optionalAuth`) с разбором в `{mode, themeId, customTheme, hero, goal}`. Текстовый ввод и кнопка случайной идеи (кубик) доступны всегда.
-- **Вход без персональных данных (`ФТ-1`):** 2-шаговый вход `Ник + 4-значный PIN` без телефона, email и паспорта; 256-битный сессионный токен устройства (в БД только SHA-256 хэш); локальный переключатель профилей (`savedAccounts.ts`); перенос профиля на другое устройство по `Ник + PIN` (в API также доступны одноразовые 5-минутные коды переноса `/api/auth/transfer-code` и `/api/auth/redeem-transfer`). Защита от перебора: IP-лимиты и блокировка после 5 неверных попыток PIN на ник за 10 минут.
-- **Витрина в духе Roblox (`ФТ-5`):** общая SQLite (WAL), вкладки «Популярные», «Лучшие», «Новые» (`FeedShowcase`, `LiveCover`, `HeroStage`), поиск (`u_lower`), фильтры по темам, прямая ссылка `/play/:id`, счётчики запусков/лайков, ремикс (`POST /api/games/:id/remix`) и **6 стартовых игр** (по 2 на каждый жанр).
-- **Детская безопасность (`ФТ-6`) и расширяемость тем (`ФТ-7`):** 3-точечная модерация (ник, вход `generate`/`revise`/`voice`, выход LLM и глубокий обход `deepModerateJson` перед публикацией) блокирует телефоны (включая слитные `+7`/`8`), email (включая кириллицу и гомоглифы), внешние ссылки и расширенный список TLD, `@`-хэндлы, **эмодзи (`hasEmoji`)** и словарь `config/moderation/banned-words.json`. Темы вынесены в `config/themes/*.json` с hot-reload.
+- **Векторный 2D стикер-движок (`frontend/src/engine/stickerEngine/`):**
+  - Единый 3-актовый формат стикер-платформера (`StickerPlatformerStage.tsx`, `physics.ts`, `vectorRenderer.ts`, `svgCache.ts`), оптимизированный под игру на телефоне с финальной ареной/боссом в 3-м акте.
+  - **8 биомов** с собственным векторным декором и физикой: `forest`, `candy`, `space`, `underwater`, `desert`, `snow`, `castle`, `sky`.
+  - **Интерактивная механика уровней:** `?`-блоки с наградами (`coins`, `heart`, `shield`), батуты (`bounce`), ускорители (`boost`), восходящие потоки (`updraft`), собираемые ключи + запертая клетка финала, временный щит, комбо-попапы и 3 способности героя (`double_jump`, `dash`, `shoot`).
+  - **Плавный старт и мобильное управление:** бесшовный переход шторкой (`PixelWipe`) из экрана создания в игру, полупрозрачный виртуальный джойстик слева, крупные кнопки прыжка и способности справа, пауза/рестарт/звук в компактном меню и **6 готовых стартовых игр** в каталоге.
+- **Гибридная система героев, трендов и SVG-графики:**
+  - **26 трендовых персонажей** в `config/trends/characters.json` (включая популярные мемы, игры и животных) с поддержкой **мульти-ролей** (`hero`, `goal`, `enemy`) прямо из детского запроса.
+  - **41 готовый векторный стикер SVG** в `shared/src/utils/stickerFallbacks.ts` с чёткой тёмной обводкой без единого эмодзи.
+  - Модульный конструктор **«Стикер-Лего»** (`shared/src/utils/stickerComposer.ts`), генератор/подборщик SVG (`svgSpriteGenerator.ts`) и строгий **SVG-санитайзер** (`shared/src/utils/svgSanitizer.ts`, проверка в `svgSanitizer.test.ts`).
+- **Математическая гарантия проходимости (`stickerPlatformerValidator.ts`):**
+  - Параболический **BFS-валидатор** с детским запасом безопасности **22%** моделирует прыжки, батуты, бусты и потоки `updraft`, проверяет достижимость всех ключей и финальной цели и автоматически достраивает/чинит непроходимые разрывы (`stickerPlatformerBuilder.ts`).
+- **Мобильный UX и нативный Android (Capacitor):**
+  - **Жёсткий портрет в меню + авто-ландшафт в игре:** в `AndroidManifest.xml` приложение зафиксировано вертикально для экранов создания, каталога, профиля и редактирования; при переходе в игру плагин `ScreenOrientationPlugin.java` автоматически переводит экран в горизонтальный иммерсивный режим со скрытием системных панелей, а при выходе возвращает в портрет.
+  - **Голосовой ввод для детей без привязки к клавиатуре:** нативная запись AAC `.m4a` через Android `MediaRecorder` (`NativeSpeechPlugin.java` + индикатор уровня звука `rms`), браузерный `Web Speech API` / `MediaRecorder` и серверный разбор `POST /api/voice/parse-idea`. Если ключ `STT_API_KEY` не задан, бэкенд автоматически использует **OpenRouter multimodal fallback** (`ffmpeg` `.m4a -> .wav` + `input_audio`).
+- **Точечное ИИ-редактирование (`v1 -> v2`):**
+  - После тестовой игры можно голосом или текстом попросить правку (`POST /api/games/:id/revise`): валидация схемой и проходимостью выполняется до записи в SQLite, действует защита от гонок (`409 VERSION_CONFLICT`), а при сбое или таймауте ИИ версия `v1` сохраняется полностью.
+- **Анонимный вход `Ник + PIN` (`ФТ-1`) и детская безопасность (`ФТ-6`, `ФТ-7`):**
+  - 2-шаговый вход по никнейму и 4-значному PIN без телефона, email и ПДн; SHA-256 хэширование токенов, локальный переключатель профилей, защита от перебора PIN и одноразовые 5-минутные коды переноса (`/api/auth/transfer-code`, `/api/auth/redeem-transfer`).
+  - 3-точечная модерация (ник, вход и выход LLM, глубокий обход JSON перед публикацией) блокирует телефоны, email (включая кириллицу и гомоглифы), ссылки, `@`-хэндлы, **эмодзи (`hasEmoji`)** и словарь `config/moderation/banned-words.json`.
+  - Темы (`config/themes/*.json`) и тренды (`config/trends/characters.json`) загружаются без переделки приложения.
 
 ---
 
@@ -30,8 +35,9 @@
 
 ### Требования
 - **Node.js 22 LTS** и **npm 10+** (в проекте настроен `allowScripts` для `better-sqlite3` и `esbuild`).
+- **ffmpeg** (опционально — требуется для автоматического OpenRouter multimodal STT fallback при записи `.m4a`/`.webm` без отдельного Whisper-ключа).
 
-### 1. Установка, сборка и запуск одной командой
+### 1. Установка, сборка и запуск
 ```bash
 cp .env.example .env
 npm install
@@ -42,34 +48,36 @@ npm run dev
 - **Фронтенд (PWA):** `http://localhost:5173` (проксирует `/api/*` на бэкенд).
 - **Бэкенд (API):** `http://localhost:3001` (`GET /api/health` -> `200 OK`).
 
-### 2. Запуск автотестов и Free Mode eval
+### 2. Запуск автотестов
 ```bash
-npm test
-npm run eval:free --workspace=@kids-game/backend -- --mock
+npm test --workspace=@kids-game/shared
+cd backend && npx vitest run --no-file-parallelism
+cd .. && npm test --workspace=@kids-game/frontend
 ```
-- `npm test` запускает тесты всех трёх пакетов (`@kids-game/shared`: 25, `@kids-game/backend`: 175, `@kids-game/frontend`: 66): **266 / 266** тестов в **23** тестовых файлах.
-- `eval:free --mock` прогоняет 30 детских идей для Free Mode через роутер, билдер, BFS и headless-бота (`30 / 30` pass, `0%` fallback).
+Актуальное покрытие всех трёх пакетов:
+- `@kids-game/shared`: **24 / 24** тестов (3 файла)
+- `@kids-game/backend`: **92 / 92** тестов (10 файлов)
+- `@kids-game/frontend`: **37 / 37** тестов (6 файлов)
+- **Итого:** **153 / 153 тестов** в **19** тестовых файлах.
 
 ---
 
 ## Настройка ИИ-генератора и голосового ввода (`.env`)
 
-Все ключи, прокси и таймауты задаются в `.env` (образец — в [.env.example](.env.example)).
+Все параметры задаются в `.env` (образец — в [.env.example](.env.example)).
 
 ### Вариант A: Облачный OpenAI-совместимый API (OpenRouter / DeepSeek / Groq)
 ```env
 TRUST_PROXY=true
-FREE_MODE_ENABLED=true
 LLM_BASE_URL=https://openrouter.ai/api/v1
-LLM_API_KEY=sk-or-...
+LLM_API_KEY=replace_with_your_api_key
 LLM_MODEL=google/gemini-2.5-flash
 LLM_TIMEOUT_MS=45000
 LLM_MAX_RETRIES=2
 ```
-`FREE_MODE_ENABLED` по умолчанию в `.env.example` установлен в `false`; для включения 4-го жанра (Free Mode V1+V2) на демо или проде задайте `FREE_MODE_ENABLED=true`.
-При необходимости исходящего прокси на сервере можно задать `HTTPS_PROXY`, `NO_PROXY` и `NODE_USE_ENV_PROXY=1`.
+При необходимости исходящего прокси можно задать `HTTPS_PROXY`, `NO_PROXY` и `NODE_USE_ENV_PROXY=1`.
 
-### Вариант B: Локальная модель Ollama (для разработки и демо без внешних ключей)
+### Вариант B: Локальная модель Ollama
 ```env
 LLM_BASE_URL=http://localhost:11434/v1
 LLM_API_KEY=ollama
@@ -77,109 +85,64 @@ LLM_MODEL=qwen2.5:7b-instruct
 LLM_TIMEOUT_MS=45000
 LLM_MAX_RETRIES=2
 ```
-*При использовании Docker Compose контейнер бэкенда обращается к Ollama на хосте по адресу `http://host.docker.internal:11434/v1` (прописан в `extra_hosts`).*
+*В Docker Compose контейнер бэкенда обращается к Ollama на хосте по адресу `http://host.docker.internal:11434/v1`.*
 
-### Настройка распознавания речи (Whisper STT)
+### Настройка распознавания речи (Whisper STT / OpenRouter Audio Fallback)
 ```env
 STT_BASE_URL=https://api.groq.com/openai/v1
-STT_API_KEY=gsk_...
+STT_API_KEY=replace_with_your_stt_api_key
 STT_MODEL=whisper-large-v3-turbo
 STT_TIMEOUT_MS=20000
 ```
-Если ключ `STT_API_KEY` не задан, клиент автоматически использует нативный распознаватель Android или браузерный `Web Speech API` с локальной коррекцией детской речи (`childSpeechFix.ts`), а текстовый ввод доступен всегда.
+Если `STT_API_KEY` оставить пустым при заполненном `LLM_API_KEY` (например, OpenRouter) и установленном в системе `ffmpeg`, сервер автоматически конвертирует присланный аудиофайл (`.m4a`/`.webm`) в 16 кГц моно `.wav` и распознаёт речь через мультимодальный `input_audio` запрос к LLM без необходимости поднимать отдельный Whisper-сервер.
 
 ### Воспроизведение сбоя LLM для теста (ФТ-2)
-Чтобы проверить обработку таймаута или сбоя без падения приложения, задайте в `.env`:
-```env
-ALLOW_TEST_HEADERS=true
-```
-После этого запрос `POST /api/games/generate` или `POST /api/games/:id/revise` с HTTP-заголовком `x-simulate-llm-error: timeout` (или `invalid_json` / `network`) детерминированно вернёт ошибку с `retryable: true` и сохранит предыдущую версию игры `v1`.
+Задайте в `.env` `ALLOW_TEST_HEADERS=true` — тогда запрос `POST /api/games/generate` или `POST /api/games/:id/revise` с заголовком `x-simulate-llm-error: timeout` (или `invalid_json` / `network`) детерминированно вернёт ошибку с `retryable: true` и сохранит версию `v1`.
 
 ---
 
 ## Запуск через Docker Compose и деплой на VPS с HTTPS
 
-HTTPS необходим для установки PWA на смартфон и работы микрофона (`MediaRecorder`) на мобильных устройствах.
+HTTPS необходим для установки PWA и работы микрофона (`MediaRecorder`) в браузере на мобильных устройствах.
 
-### Локальный запуск в Docker
 ```bash
 cp .env.example .env
-# Заполните LLM_API_KEY (или укажите LLM_BASE_URL=http://host.docker.internal:11434/v1)
+mkdir -p data && chown 1000:1000 data
 docker compose up --build -d
 ```
-- Веб-приложение (Nginx + проксирование `/api/*` с таймаутом `95s`): `http://127.0.0.1:8080`
-- Бэкенд API: `http://127.0.0.1:3001` (порты в `docker-compose.yml` привязаны к `127.0.0.1`, включён `TRUST_PROXY=true`)
-- База SQLite сохраняется на хост в `./data/app.sqlite`, а конфиги `./config` монтируются в режиме `:ro`.
-- **Заметка для чистого VPS:** контейнер бэкенда запускается под `USER node` (uid `1000`). Перед первым `docker compose up -d` создайте папку с нужным владельцем, чтобы избежать `EACCES`: `mkdir -p data && chown 1000:1000 data`.
+- Веб-приложение (Nginx + проксирование `/api/*`): `http://127.0.0.1:8080`
+- Бэкенд API: `http://127.0.0.1:3001` (привязано к `127.0.0.1`, включён `TRUST_PROXY=true`)
 
-### Прод-деплой на арендованный VPS с автоматическим HTTPS (Caddy)
-1. Направьте DNS A-запись вашего домена (например, `games.example.com`) на IP сервера и откройте порты `80` и `443`.
-2. Запустите профиль `https`:
+Для продакшн-деплоя с автоматическим HTTPS через Caddy:
 ```bash
 APP_DOMAIN=games.example.com CORS_ORIGINS=https://games.example.com,capacitor://localhost,https://localhost docker compose --profile https up -d --build
 ```
-`Caddyfile` автоматически получит сертификат Let's Encrypt, включит `Permissions-Policy "microphone=(self)"` и настроит маршрутизацию `/api/* -> backend:3001` и остальное -> `frontend:80`.
 
 ---
 
-## Как добавить новую тему без переделки приложения (ФТ-7)
+## Расширение тем и трендовых персонажей без переделки приложения (`ФТ-7`)
 
-Темы полностью отделены от кода фронтенда и бэкенда и лежат в папке `config/themes/` в виде отдельных JSON-файлов (`space.json`, `magic-forest.json`, `detectives.json`, `pirates.json`). Загрузчик `themeLoader.ts` отслеживает сигнатуру файлов (hot-reload без пересборки фронтенда), а `gamesAi.ts` автоматически сопоставляет текстовую идею с подходящей темой и передаёт её палитру и спрайты в LLM.
-
-Чтобы добавить новую тему (например, «Динозавры»):
-1. Создайте файл `config/themes/dinosaurs.json`:
-   ```json
-   {
-     "id": "dinosaurs",
-     "title": "Парк динозавров",
-     "description": "Древние джунгли, вулканы, тайные гнезда и загадочные тропы.",
-     "icon": "Flame",
-     "accentColor": "#38B764",
-     "palette": {
-       "sky": "#ECFDF3",
-       "ground": "#D1FAE5",
-       "platform": "#38B764",
-       "accent": "#FFAB19",
-       "hazard": "#E54B4B"
-     },
-     "suggestedHeroes": [
-       { "name": "Динозаврик Ти", "sprite": "dino", "color": "#38B764" }
-     ],
-     "suggestedGoals": [
-       "Найти три золотых яйца и спастись от извержения вулкана"
-     ],
-     "preferredSprites": {
-       "enemies": ["dragon", "spider", "slime"],
-       "items": ["crystal", "star", "key"],
-       "goals": ["portal", "flag"]
-     }
-   }
-   ```
-   - `id` должен совпадать с именем файла (`^[a-z0-9-]+$`).
-   - `icon` — имя векторной иконки из `lucide-react` (например: `Rocket`, `Trees`, `Search`, `Compass`, `Sparkles`, `Castle`, `Crown`, `Flame`). Использование эмодзи запрещено и отклоняется валидатором при загрузке.
-   - Доступные спрайты перечислены в `shared/src/schemas/sprites.ts`.
-2. При работе без перезапуска `themeLoader` подхватит новый файл автоматически по сигнатуре директории (в Docker при необходимости перезапустите контейнер `backend`).
-3. Новая тема автоматически провалидируется через `ThemeConfigSchema`, появится в `GET /api/themes`, в фильтрах каталога, в подсказках LLM/STT и при авто-матчинге `themeId` из `freeIdea`. Правка и пересборка фронтенда не требуются.
+1. **Темы (`config/themes/*.json`):** добавление JSON-файла в `config/themes/` автоматически подхватывается `themeLoader.ts` (hot-reload по сигнатуре файлов), появляется в `GET /api/themes`, фильтрах каталога и авто-матчинге `themeId`. Использование эмодзи запрещено схемой `ThemeConfigSchema`.
+2. **Тренды и популярные герои (`config/trends/characters.json`):** добавление персонажа с `aliases`, `keywords`, `style` и привязкой к пресету или описанию для «Стикер-Лего» подхватывается `trendsLoader.ts` для распознавания популярных героев из голосовых и текстовых запросов детей.
 
 ---
 
 ## Сборка Android APK (Capacitor)
 
-Android-проект уже настроен в `frontend/android/` (права `INTERNET`, `RECORD_AUDIO`, `MODIFY_AUDIO_SETTINGS`, нативный плагин `NativeSpeechPlugin.java`, `capacitor.config.ts`). Подробная пошаговая инструкция по сборке `.apk` и подключению к серверу приведена в [frontend/ANDROID_BUILD.md](frontend/ANDROID_BUILD.md).
+Подробная инструкция приведена в [frontend/ANDROID_BUILD.md](frontend/ANDROID_BUILD.md). Для нативного APK обязательно собирать фронтенд с `VITE_DISABLE_PWA=1` (чтобы WebView не кэшировал старый бандл через Service Worker):
 
-Коротко:
 ```bash
-VITE_API_BASE_URL=https://games.example.com npm run build
+npm run build:shared
+VITE_DISABLE_PWA=1 VITE_API_BASE_URL=https://games.example.com npm run build --workspace=@kids-game/frontend
 npm run cap:sync --workspace=@kids-game/frontend
 cd frontend/android && ./gradlew assembleDebug
 ```
 
 ---
 
-## Документация и материалы к защите
+## Документация
 
 - [Схема архитектуры и описание модулей](docs/architecture.md)
-- [Результаты проверок (таблица «проверка — ожидание — результат»)](docs/test-report.md)
+- [Результаты автотестов и проверок](docs/test-report.md)
 - [Каркас презентации (5 слайдов)](docs/presentation-outline.md)
-- [Спецификация Free Mode V1+V2 (`mode = "free"`)](docs/spec-free-mode.md)
 - [Инструкция сборки Android APK](frontend/ANDROID_BUILD.md)

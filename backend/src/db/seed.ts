@@ -122,6 +122,20 @@ export function seedSampleGames(db: SqliteDatabase): SeedResult {
       ).run(SYSTEM_AUTHOR_ID, ...activeIds);
     }
 
+    // Purge legacy pixel games without stickerPlatformer so only Sticker Studio games remain
+    db.prepare(
+      "DELETE FROM games WHERE json_valid(definition_json) = 1 AND json_extract(definition_json, '$.stickerPlatformer') IS NULL"
+    ).run();
+    db.prepare(
+      "DELETE FROM games WHERE json_valid(definition_json) = 1 AND json_extract(definition_json, '$.stickerPlatformer.sprites.visualBrief') LIKE '%мальчик-воин%'"
+    ).run();
+    db.prepare(
+      "DELETE FROM games WHERE json_valid(definition_json) = 1 AND (title LIKE '%Барабанчик%' OR json_extract(definition_json, '$.stickerPlatformer.sprites.heroSvg') LIKE '%#92400E%' AND json_extract(definition_json, '$.stickerPlatformer.sprites.visualBrief') LIKE '%деревянный цилиндр%')"
+    ).run();
+    db.prepare(
+      "DELETE FROM svg_sprites_cache WHERE cache_key = 'hero:смелый_герой' OR cache_key LIKE 'hero:тралале%' OR cache_key LIKE '%балерин%' OR cache_key LIKE '%капучин%' OR cache_key LIKE '%сахур%' OR cache_key LIKE '%барабан%'"
+    ).run();
+
     return {
       seededCount,
       authorId: SYSTEM_AUTHOR_ID,

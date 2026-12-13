@@ -13,6 +13,14 @@ interface NativeSpeechPlugin {
     listenerFunc: (data: { text?: string; alternatives?: string[] }) => void
   ): Promise<PluginListenerHandle>;
   addListener(
+    eventName: "audio",
+    listenerFunc: (data: {
+      audioBase64?: string;
+      filename?: string;
+      mimeType?: string;
+    }) => void
+  ): Promise<PluginListenerHandle>;
+  addListener(
     eventName: "rms",
     listenerFunc: (data: { level?: number }) => void
   ): Promise<PluginListenerHandle>;
@@ -331,11 +339,11 @@ export function useVoiceRecorder({
 
     recognition.onerror = (ev) => {
       if (ev?.error === "not-allowed" || ev?.error === "service-not-allowed") {
-        setError("Разреши доступ к микрофону в браузере или напиши идею текстом.");
+        setError("Разреши доступ к микрофону и нажми ещё раз.");
       } else if (ev?.error === "audio-capture") {
-        setError("Микрофон недоступен или занят другим приложением.");
+        setError("Микрофон занят другим приложением. Попробуй ещё раз.");
       } else if (ev?.error === "network") {
-        setError("Для распознавания голоса нужен интернет. Попробуй снова или напиши текстом.");
+        setError("Нет связи с сервером — нажми и попробуй ещё раз.");
       } else if (ev?.error !== "aborted") {
         if (latestInterim.trim() && !finalized) {
           finalized = true;
@@ -345,7 +353,7 @@ export function useVoiceRecorder({
           void finalizeSpokenAlternatives([latestInterim]);
           return;
         }
-        setError("Не расслышал фразу. Попробуй снова или напиши текстом.");
+        setError("Не расслышал — нажми на микрофон и скажи громче.");
       }
       setAudioLevel(0);
       setStatus("idle");
@@ -419,6 +427,38 @@ export function useVoiceRecorder({
           const lvl = typeof data?.level === "number" ? data.level : 0;
           setAudioLevel(Math.max(0, Math.min(1, lvl)));
         });
+        let audioUploadPending = false;
+        const audioHandle = await NativeSpeech.addListener("audio", async (data) => {
+          const base64 = typeof data?.audioBase64 === "string" ? data.audioBase64 : "";
+          if (!base64) {
+            setError("Нажми на микрофон и скажи идею громче.");
+            setAudioLevel(0);
+            setStatus("idle");
+            return;
+          }
+          audioUploadPending = true;
+          setAudioLevel(0);
+          setStatus("processing");
+          try {
+            const parsed = await apiClient.parseVoiceBase64({
+              audioBase64: base64,
+              filename: data.filename || "idea.m4a",
+              mimetype: data.mimeType || "audio/mp4",
+            });
+            playRetroSfx("micStop", false);
+            onParsedRef.current(parsed);
+          } catch (err) {
+            if (err instanceof ApiClientError) {
+              setError(err.message);
+            } else {
+              setError("Не удалось распознать голос. Нажми и скажи ещё раз.");
+            }
+          } finally {
+            audioUploadPending = false;
+            setStatus("idle");
+            void cleanupNativeListeners();
+          }
+        });
         const resultHandle = await NativeSpeech.addListener("result", (data) => {
           const alts: string[] = [];
           if (Array.isArray(data?.alternatives)) {
@@ -437,12 +477,12 @@ export function useVoiceRecorder({
           if (alts.length > 0) {
             void finalizeSpokenAlternatives(alts);
           } else {
-            setError("Не расслышал фразу. Попробуй сказать ещё раз.");
+            setError("Не расслышал — нажми и скажи ещё раз.");
           }
         });
         const errorHandle = await NativeSpeech.addListener("error", (data) => {
           setError(
-            data?.message || "Не удалось распознать голос. Попробуй снова или напиши текстом."
+            data?.message || "Не расслышал — нажми на микрофон и скажи громче."
           );
           setAudioLevel(0);
           setStatus("idle");
@@ -450,12 +490,15 @@ export function useVoiceRecorder({
         });
         const endHandle = await NativeSpeech.addListener("end", () => {
           setAudioLevel(0);
-          setStatus("idle");
-          void cleanupNativeListeners();
+          if (!audioUploadPending) {
+            setStatus("idle");
+            void cleanupNativeListeners();
+          }
         });
         nativeListenersRef.current = [
           partialHandle,
           rmsHandle,
+          audioHandle,
           resultHandle,
           errorHandle,
           endHandle,
@@ -469,7 +512,7 @@ export function useVoiceRecorder({
         const message =
           err instanceof Error && err.message
             ? err.message
-            : "Не удалось запустить микрофон. Проверь разрешение и напиши идею текстом.";
+            : "Включи доступ к микрофону и нажми ещё раз.";
         setError(message);
       }
       return;
@@ -486,7 +529,7 @@ export function useVoiceRecorder({
       typeof MediaRecorder !== "undefined";
 
     if (!canMediaRecord) {
-      setError("Голосовой ввод не поддерживается этим браузером. Опиши идею текстом.");
+      setError("Микрофон не поддерживается в этом окне.");
       return;
     }
 
@@ -534,11 +577,11 @@ export function useVoiceRecorder({
         } catch (err) {
           setStatus("idle");
           if (err instanceof ApiClientError && err.code === "STT_CONFIG_ERROR") {
-            setError("Распознавание речи не поддерживается здесь. Напиши идею текстом.");
+            setError("Сервис распознавания речи сейчас недоступен.");
           } else if (err instanceof ApiClientError) {
             setError(err.message);
           } else {
-            setError("Не удалось распознать голос. Попробуй снова или впиши текстом.");
+            setError("Не удалось распознать голос. Нажми и попробуй ещё раз.");
           }
         }
       };
@@ -551,7 +594,7 @@ export function useVoiceRecorder({
       }, MAX_RECORDING_MS);
     } catch {
       cleanupMedia();
-      setError("Нет доступа к микрофону. Разреши микрофон или впиши игру текстом.");
+      setError("Разреши доступ к микрофону и нажми ещё раз.");
     }
   }, [cleanupMedia, cleanupNativeListeners, finalizeSpokenAlternatives, startWebSpeech, status]);
 

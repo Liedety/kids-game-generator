@@ -4,10 +4,8 @@ import path from "node:path";
 import Database from "better-sqlite3";
 import {
   AuthSessionResponseSchema,
-  PlatformerBlueprintSchema,
-  PuzzleBlueprintSchema,
   SAMPLE_GAME_ENTRIES,
-  ShooterBlueprintSchema,
+  StickerPlatformerBlueprintSchema,
   VoiceParseIdeaResponseSchema,
 } from "@kids-game/shared";
 import { describe, expect, it, vi } from "vitest";
@@ -15,14 +13,15 @@ import { buildApp } from "../app.js";
 import { loadConfig } from "../config.js";
 import { createDbClient, CURRENT_SCHEMA_VERSION } from "../db/client.js";
 import { seedSampleGames, SYSTEM_AUTHOR_ID } from "../db/seed.js";
-import { buildPlatformerFromBlueprint } from "../services/builders/platformerBuilder.js";
-import { buildPuzzleFromBlueprint } from "../services/builders/puzzleBuilder.js";
-import { buildShooterFromBlueprint } from "../services/builders/shooterBuilder.js";
+import { buildStickerPlatformer } from "../services/stickerPlatformerBuilder.js";
 import { generateGame } from "../services/gameGenerator.js";
 import { reviseGame } from "../services/gameReviser.js";
 import { LlmClient, LlmError } from "../services/llmClient.js";
 import { createModerationService } from "../services/moderationService.js";
 import { createVoiceService } from "../services/voiceService.js";
+
+const TEST_AUDIT_SVG =
+  '<svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="20" fill="#FF5A36" stroke="#111827" stroke-width="3"/><circle cx="26" cy="28" r="3" fill="#FFFFFF"/></svg>';
 
 function makeMockLlmFetch(
   responder: (body: { messages: Array<{ role: string; content: string }> }, callIdx: number) => string
@@ -43,76 +42,43 @@ function makeMockLlmFetch(
   }) as typeof fetch;
 }
 
-function makeShooterFixture() {
-  const bp = ShooterBlueprintSchema.parse({
-    mode: "shooter",
-    title: "Звёздный Защитник",
-    summary: "Герой отбивает волны дронов в космосе.",
-    introLine: "Защити станцию от волн дронов!",
+function makeStickerFixture() {
+  return structuredClone(SAMPLE_GAME_ENTRIES[0]!.definition);
+}
+
+function makeStickerBpFixture(overrides: Record<string, unknown> = {}) {
+  return StickerPlatformerBlueprintSchema.parse({
+    title: "Звёздный Бегун",
+    summary: "Герой прыгает по звёздным островам и побеждает дрона.",
     victoryLine: "Станция спасена!",
-    genre: "Шутер",
+    heroName: "Пилот Бип",
+    enemyName: "Дрон",
+    itemName: "Звезда",
+    goalName: "Портал",
     themeId: "space",
-    accentColor: "#4ADE80",
-    coverArt: "tower",
-    controlsHint: "Влево/Вправо — манёвр, A — огонь, B — уворот",
+    ability: "shoot",
     difficulty: "normal",
-    seed: 7777,
-    palette: {
-      sky: "#0E1624",
-      ground: "#243447",
-      platform: "#3F5F73",
-      accent: "#4ADE80",
-      hazard: "#EF4444",
-    },
-    hero: {
-      name: "Пилот",
-      sprite: "sage",
-      hat: "helmet",
-      accessory: "cape",
-      accessoryColor: "#4ADE80",
-      color: "#5FA848",
-      speed: 88,
-      jumpForce: 150,
-      gravity: 320,
-      maxJumps: 1,
-      dashEnabled: true,
-      action: "shoot",
-      projectileKind: "laser",
-    },
-    biome: "space",
-    weather: "stars",
-    projectileKind: "laser",
-    waves: [
-      { pattern: "wedge", enemySprite: "ufo", count: 5, speed: 30, fireRate: 0.35, drop: "spread" },
-      { pattern: "diamond", enemySprite: "meteor", count: 5, speed: 32, fireRate: 0.3 },
-      { pattern: "pincer", enemySprite: "alien", count: 5, speed: 34, fireRate: 0.4, drop: "freeze" },
-      { pattern: "wall", enemySprite: "ufo", count: 6, speed: 32, fireRate: 0.45, drop: "heart" },
-      { pattern: "dive", enemySprite: "alien", count: 6, speed: 36, fireRate: 0.5 },
+    acts: [
+      { title: "Старт", introLine: "Поехали!", archetype: "run", biome: "space", enemyCount: 2, itemCount: 5, hasBounce: true, hasMoving: false, hasCrumbling: false },
+      { title: "Башня", introLine: "Выше!", archetype: "tower", biome: "sky", enemyCount: 3, itemCount: 5, hasBounce: true, hasMoving: true, hasCrumbling: false },
+      { title: "Финал", introLine: "Босс!", archetype: "boss", biome: "castle", enemyCount: 2, itemCount: 4, hasBounce: true, hasMoving: false, hasCrumbling: false, bossName: "Командир", bossPattern: "shoot" },
     ],
-    boss: {
-      name: "Командир",
-      sprite: "ufo",
-      hp: 14,
-      speed: 32,
-      fireRate: 0.95,
-      attackPattern: "spread",
-    },
+    ...overrides,
   });
-  return buildShooterFromBlueprint(bp);
 }
 
 describe("Backend Audit P0/P1/P2 Fixes", () => {
-  it("preserves coverArt on shooter blueprint revision and validates shooter fallback definition with shooterValidator", async () => {
-    const currentShooter = makeShooterFixture();
-    expect(currentShooter.coverArt).toBe("tower");
+  it("preserves coverArt and hero sprites on StickerPlatformer blueprint revision when labels do not change", async () => {
+    const current = makeStickerFixture();
+    expect(current.coverArt).toBe("tower");
 
-    // 1. Blueprint revision omits coverArt/introLine/victoryLine/seed -> all preserved
-    const bpWithoutCover = structuredClone(currentShooter.shooterBlueprint!);
-    delete bpWithoutCover.coverArt;
-    delete bpWithoutCover.introLine;
-    delete bpWithoutCover.victoryLine;
-    delete bpWithoutCover.seed;
-    bpWithoutCover.title = "Звёздный Защитник v2";
+    const bp = makeStickerBpFixture({
+      title: "Звёздный Защитник v2",
+      heroName: current.stickerPlatformer!.heroName,
+      enemyName: current.stickerPlatformer!.sprites.enemyLabel,
+      itemName: current.stickerPlatformer!.sprites.itemLabel,
+      goalName: current.stickerPlatformer!.sprites.goalLabel,
+    });
 
     const bpClient = new LlmClient({
       baseUrl: "http://mock-llm.local/v1",
@@ -122,57 +88,28 @@ describe("Backend Audit P0/P1/P2 Fixes", () => {
       maxRetries: 1,
       fetchImpl: makeMockLlmFetch(() =>
         JSON.stringify({
-          blueprint: bpWithoutCover,
-          changeSummary: "Обновили название шутера",
+          blueprint: bp,
+          changeSummary: "Обновили название",
         })
       ),
     });
 
     const bpRevised = await reviseGame(
-      currentShooter,
+      current,
       { instruction: "Переименуй в v2" },
       bpClient
     );
-    expect(bpRevised.definition.mode).toBe("shooter");
+    expect(bpRevised.definition.mode).toBe("platformer");
     expect(bpRevised.definition.coverArt).toBe("tower");
-    expect(bpRevised.definition.introLine).toBe("Защити станцию от волн дронов!");
-    expect(bpRevised.definition.victoryLine).toBe("Станция спасена!");
-    expect(bpRevised.definition.shooterBlueprint?.seed).toBe(7777);
-
-    // 2. Fallback branch: LLM returns { definition, changeSummary } instead of blueprint
-    const fallbackDef = structuredClone(currentShooter);
-    delete fallbackDef.coverArt;
-    fallbackDef.shooter!.boss.hp = 20;
-    fallbackDef.shooter!.bulletSpeed = 95;
-
-    const fallbackClient = new LlmClient({
-      baseUrl: "http://mock-llm.local/v1",
-      apiKey: "test",
-      model: "mock",
-      timeoutMs: 5000,
-      maxRetries: 1,
-      fetchImpl: makeMockLlmFetch(() =>
-        JSON.stringify({
-          definition: fallbackDef,
-          changeSummary: "Усилили босса",
-        })
-      ),
-    });
-
-    const fallbackRevised = await reviseGame(
-      currentShooter,
-      { instruction: "Усиль босса" },
-      fallbackClient
+    expect(bpRevised.definition.title).toBe("Звёздный Защитник v2");
+    expect(bpRevised.definition.stickerPlatformer?.sprites.heroSvg).toBe(
+      current.stickerPlatformer!.sprites.heroSvg
     );
-    expect(fallbackRevised.definition.mode).toBe("shooter");
-    expect(fallbackRevised.definition.level).toBeUndefined();
-    expect(fallbackRevised.definition.coverArt).toBe("tower");
-    expect(fallbackRevised.definition.shooter!.boss.hp).toBe(20);
   });
 
-  it("uses blueprint shape hint on LLM_INVALID_JSON retry in reviseGame", async () => {
-    const currentShooter = makeShooterFixture();
-    const seenPrompts: string[] = [];
+  it("retries broken JSON in reviseGame and applies StickerPlatformerBlueprintSchema", async () => {
+    const current = makeStickerFixture();
+    let calls = 0;
 
     const client = new LlmClient({
       baseUrl: "http://mock-llm.local/v1",
@@ -180,27 +117,30 @@ describe("Backend Audit P0/P1/P2 Fixes", () => {
       model: "mock",
       timeoutMs: 5000,
       maxRetries: 1,
-      fetchImpl: makeMockLlmFetch((body, callIdx) => {
+      fetchImpl: makeMockLlmFetch((_body, callIdx) => {
+        calls = callIdx;
         if (callIdx === 1) {
           return "not valid json {{{";
         }
-        seenPrompts.push(body.messages[body.messages.length - 1]?.content ?? "");
         return JSON.stringify({
-          blueprint: currentShooter.shooterBlueprint,
+          blueprint: makeStickerBpFixture({
+            heroName: current.stickerPlatformer!.heroName,
+            enemyName: current.stickerPlatformer!.sprites.enemyLabel,
+            itemName: current.stickerPlatformer!.sprites.itemLabel,
+            goalName: current.stickerPlatformer!.sprites.goalLabel,
+          }),
           changeSummary: "Исправлен ответ",
         });
       }),
     });
 
     const result = await reviseGame(
-      currentShooter,
+      current,
       { instruction: "Сделай сложнее" },
       client
     );
-    expect(result.definition.mode).toBe("shooter");
-    expect(seenPrompts).toHaveLength(1);
-    expect(seenPrompts[0]).toContain("ShooterBlueprint");
-    expect(seenPrompts[0]).not.toContain("<GameDefinition>");
+    expect(result.definition.mode).toBe("platformer");
+    expect(calls).toBe(2);
   });
 
   it("migrates legacy CHECK(mode IN ...) SQLite DB via PRAGMA user_version while preserving games and likes", () => {
@@ -318,11 +258,9 @@ describe("Backend Audit P0/P1/P2 Fixes", () => {
     const db = createDbClient(":memory:");
     try {
       seedSampleGames(db);
-      const shooterEntry = SAMPLE_GAME_ENTRIES.find(
-        (e) => e.definition.mode === "shooter"
-      )!;
-      db.prepare("UPDATE games SET mode = 'platformer' WHERE id = ? AND author_id = ?").run(
-        shooterEntry.id,
+      const entry = SAMPLE_GAME_ENTRIES[0]!;
+      db.prepare("UPDATE games SET mode = 'shooter' WHERE id = ? AND author_id = ?").run(
+        entry.id,
         SYSTEM_AUTHOR_ID
       );
 
@@ -330,18 +268,29 @@ describe("Backend Audit P0/P1/P2 Fixes", () => {
 
       const row = db
         .prepare<[string], { mode: string }>("SELECT mode FROM games WHERE id = ?")
-        .get(shooterEntry.id);
-      expect(row?.mode).toBe("shooter");
+        .get(entry.id);
+      expect(row?.mode).toBe("platformer");
     } finally {
       db.close();
     }
   });
 
   it("authenticates token only once per AI request (no double DB query between keyGenerator and requireAuth)", async () => {
-    const shooterDef = makeShooterFixture();
+    const bp = makeStickerBpFixture();
     const app = await buildApp({
       config: { databasePath: ":memory:" },
-      llmFetch: makeMockLlmFetch(() => JSON.stringify(shooterDef.shooterBlueprint)),
+      llmFetch: makeMockLlmFetch((body) => {
+        if (body.messages[0]?.content.includes("viewBox")) {
+          return JSON.stringify({
+            visualBrief: "Пилот",
+            heroSvg: TEST_AUDIT_SVG,
+            enemySvg: TEST_AUDIT_SVG,
+            itemSvg: TEST_AUDIT_SVG,
+            goalSvg: TEST_AUDIT_SVG,
+          });
+        }
+        return JSON.stringify(bp);
+      }),
     });
 
     try {
@@ -359,9 +308,9 @@ describe("Backend Audit P0/P1/P2 Fixes", () => {
         url: "/api/games/generate",
         headers: { authorization: `Bearer ${session.token}` },
         payload: {
-          mode: "shooter",
+          mode: "platformer",
           themeId: "space",
-          freeIdea: "Космический шутер с лазером",
+          freeIdea: "Космический платформер с лазером",
         },
       });
       expect(res.statusCode).toBe(201);
@@ -371,11 +320,11 @@ describe("Backend Audit P0/P1/P2 Fixes", () => {
     }
   });
 
-  it("auto-detects mode in POST /api/voice/parse-idea (both LLM and local fallback)", async () => {
+  it("routes voice parse-idea to unified platformer in local fallback", async () => {
     const sttFetch = (async () =>
       new Response(
         JSON.stringify({
-          text: "Хочу космический шутер про дронов с лазером",
+          text: "Хочу космический платформер про дронов",
         }),
         { status: 200, headers: { "content-type": "application/json" } }
       )) as typeof fetch;
@@ -428,15 +377,15 @@ describe("Backend Audit P0/P1/P2 Fixes", () => {
 
       expect(res.statusCode).toBe(200);
       const parsed = VoiceParseIdeaResponseSchema.parse(res.json());
-      expect(parsed.mode).toBe("shooter");
+      expect(parsed.mode).toBe("platformer");
       expect(parsed.themeId).toBe("space");
     } finally {
       await app.close();
     }
   });
 
-  it("handles blueprint revision without changeSummary and strips stale level field on shooter fallback", async () => {
-    const currentShooter = makeShooterFixture();
+  it("applies deterministic fallback adjustments on invalid blueprint shape in reviseGame", async () => {
+    const current = makeStickerFixture();
 
     const noSummaryClient = new LlmClient({
       baseUrl: "http://mock-llm.local/v1",
@@ -444,65 +393,38 @@ describe("Backend Audit P0/P1/P2 Fixes", () => {
       model: "mock",
       timeoutMs: 5000,
       maxRetries: 0,
-      fetchImpl: makeMockLlmFetch(() =>
-        JSON.stringify({
-          blueprint: {
-            ...currentShooter.shooterBlueprint,
-            title: "Шутер Без Описания",
-          },
-        })
-      ),
+      fetchImpl: makeMockLlmFetch((body) => {
+        if (body.messages[0]?.content.includes("viewBox")) {
+          return JSON.stringify({
+            heroSvg: TEST_AUDIT_SVG,
+            enemySvg: TEST_AUDIT_SVG,
+            itemSvg: TEST_AUDIT_SVG,
+            goalSvg: TEST_AUDIT_SVG,
+          });
+        }
+        return JSON.stringify({
+          blueprint: makeStickerBpFixture({
+            title: "Платформер Без Описания",
+            heroName: current.stickerPlatformer!.heroName,
+            enemyName: current.stickerPlatformer!.sprites.enemyLabel,
+            itemName: current.stickerPlatformer!.sprites.itemLabel,
+            goalName: current.stickerPlatformer!.sprites.goalLabel,
+          }),
+          changeSummary: "Смени название",
+        });
+      }),
     });
 
     const revised = await reviseGame(
-      currentShooter,
+      current,
       { instruction: "Смени название" },
       noSummaryClient
     );
-    expect(revised.definition.title).toBe("Шутер Без Описания");
+    expect(revised.definition.title).toBe("Платформер Без Описания");
     expect(revised.changeSummary).toContain("Смени название");
-
-    const legacyShooterWithStub = {
-      ...structuredClone(currentShooter),
-      level: {
-        width: 320,
-        height: 144,
-        spawn: { x: 16, y: 112 },
-        goal: { x: 280, y: 112, sprite: "flag" as const },
-        itemSprite: "coin" as const,
-        platforms: [{ x: 0, y: 128, w: 320, h: 16, kind: "solid" as const }],
-        enemies: [],
-        coins: [],
-        checkpoints: [],
-        teleports: [],
-      },
-    };
-
-    const legacyFallbackClient = new LlmClient({
-      baseUrl: "http://mock-llm.local/v1",
-      apiKey: "test",
-      model: "mock",
-      timeoutMs: 5000,
-      maxRetries: 0,
-      fetchImpl: makeMockLlmFetch(() =>
-        JSON.stringify({
-          definition: legacyShooterWithStub,
-          changeSummary: "Обновили legacy шутер",
-        })
-      ),
-    });
-
-    const cleaned = await reviseGame(
-      currentShooter,
-      { instruction: "Убери заглушку" },
-      legacyFallbackClient
-    );
-    expect(cleaned.definition.mode).toBe("shooter");
-    expect(cleaned.definition.level).toBeUndefined();
-    expect(cleaned.definition.levels).toBeUndefined();
   });
 
-  it("normalizes LLM-returned mode and drops invalid_genre in POST /api/voice/parse-idea", async () => {
+  it("normalizes LLM-returned mode to unified platformer in POST /api/voice/parse-idea", async () => {
     let llmCall = 0;
     const sttFetch = (async () =>
       new Response(
@@ -514,7 +436,7 @@ describe("Backend Audit P0/P1/P2 Fixes", () => {
       llmCall += 1;
       if (llmCall === 1) {
         return JSON.stringify({
-          mode: " SHOOTER ",
+          mode: " PLATFORMER ",
           themeId: "space",
           customTheme: null,
           hero: "Пилот",
@@ -579,7 +501,7 @@ describe("Backend Audit P0/P1/P2 Fixes", () => {
         payload: req1.body,
       });
       expect(res1.statusCode).toBe(200);
-      expect(VoiceParseIdeaResponseSchema.parse(res1.json()).mode).toBe("shooter");
+      expect(VoiceParseIdeaResponseSchema.parse(res1.json()).mode).toBe("platformer");
 
       const req2 = makeBody();
       const res2 = await app.inject({
@@ -592,7 +514,7 @@ describe("Backend Audit P0/P1/P2 Fixes", () => {
         payload: req2.body,
       });
       expect(res2.statusCode).toBe(200);
-      expect(VoiceParseIdeaResponseSchema.parse(res2.json()).mode).toBeUndefined();
+      expect(VoiceParseIdeaResponseSchema.parse(res2.json()).mode).toBe("platformer");
     } finally {
       await app.close();
     }
@@ -751,7 +673,7 @@ describe("Backend Audit P0/P1/P2 Fixes", () => {
   });
 
   it("N3 & N7: revise returns 422 on corrupted stored definition and 409 on version conflict", async () => {
-    const shooterDef = makeShooterFixture();
+    const bp = makeStickerBpFixture();
     let bumpVersionOnLlm = false;
     let isReviseCall = false;
     let gameIdForHook = "";
@@ -759,9 +681,17 @@ describe("Backend Audit P0/P1/P2 Fixes", () => {
 
     const app = await buildApp({
       config: { databasePath: ":memory:" },
-      llmFetch: makeMockLlmFetch(() => {
+      llmFetch: makeMockLlmFetch((body) => {
+        if (body.messages[0]?.content.includes("viewBox")) {
+          return JSON.stringify({
+            heroSvg: TEST_AUDIT_SVG,
+            enemySvg: TEST_AUDIT_SVG,
+            itemSvg: TEST_AUDIT_SVG,
+            goalSvg: TEST_AUDIT_SVG,
+          });
+        }
         if (!isReviseCall) {
-          return JSON.stringify(shooterDef.shooterBlueprint);
+          return JSON.stringify(bp);
         }
         if (bumpVersionOnLlm && dbRef && gameIdForHook) {
           dbRef
@@ -769,8 +699,8 @@ describe("Backend Audit P0/P1/P2 Fixes", () => {
             .run(gameIdForHook);
         }
         return JSON.stringify({
-          blueprint: shooterDef.shooterBlueprint,
-          changeSummary: "Обновлённый шутер",
+          blueprint: bp,
+          changeSummary: "Обновлённый стикер-платформер",
         });
       }),
     });
@@ -789,9 +719,9 @@ describe("Backend Audit P0/P1/P2 Fixes", () => {
         url: "/api/games/generate",
         headers: { authorization: `Bearer ${session.token}` },
         payload: {
-          mode: "shooter",
+          mode: "platformer",
           themeId: "space",
-          freeIdea: "Космический шутер",
+          freeIdea: "Космический стикер-платформер",
         },
       });
       expect(created.statusCode).toBe(201);
@@ -828,10 +758,10 @@ describe("Backend Audit P0/P1/P2 Fixes", () => {
     }
   });
 
-  it("N8: voiceService LLM system prompt includes puzzle mode", async () => {
+  it("N8: voiceService LLM system prompt includes unified platformer mode", async () => {
     let seenSystemPrompt = "";
     const sttFetch = (async () =>
-      new Response(JSON.stringify({ text: "Хочу головоломку с ящиками" }), {
+      new Response(JSON.stringify({ text: "Хочу платформер с прыжками" }), {
         status: 200,
         headers: { "content-type": "application/json" },
       })) as typeof fetch;
@@ -839,11 +769,11 @@ describe("Backend Audit P0/P1/P2 Fixes", () => {
     const llmFetch = makeMockLlmFetch((body) => {
       seenSystemPrompt = body.messages[0]?.content ?? "";
       return JSON.stringify({
-        mode: "puzzle",
+        mode: "platformer",
         themeId: "detectives",
         customTheme: null,
         hero: null,
-        goal: "Расставить ящики",
+        goal: "Пройти башню",
       });
     });
 
@@ -865,10 +795,10 @@ describe("Backend Audit P0/P1/P2 Fixes", () => {
       const reg = await app.inject({
         method: "POST",
         url: "/api/auth/register-nickname",
-        payload: { nickname: "ГолосПазл" },
+        payload: { nickname: "ГолосПлат" },
       });
       const session = AuthSessionResponseSchema.parse(reg.json());
-      const boundary = "----VoicePuzzleBoundary";
+      const boundary = "----VoicePlatformerBoundary";
       const body = [
         `--${boundary}`,
         'Content-Disposition: form-data; name="audio"; filename="idea.webm"',
@@ -889,15 +819,15 @@ describe("Backend Audit P0/P1/P2 Fixes", () => {
         payload: body,
       });
       expect(res.statusCode).toBe(200);
-      expect(seenSystemPrompt).toContain('"puzzle"');
-      expect(VoiceParseIdeaResponseSchema.parse(res.json()).mode).toBe("puzzle");
+      expect(seenSystemPrompt).toContain('"platformer"');
+      expect(VoiceParseIdeaResponseSchema.parse(res.json()).mode).toBe("platformer");
     } finally {
       await app.close();
     }
   });
 
   it("N9: reviseGame preserves retryable: false on non-retryable LlmError", async () => {
-    const currentShooter = makeShooterFixture();
+    const current = makeStickerFixture();
     const client = new LlmClient({
       baseUrl: "http://mock-llm.local/v1",
       apiKey: "test",
@@ -909,7 +839,7 @@ describe("Backend Audit P0/P1/P2 Fixes", () => {
     });
 
     await expect(
-      reviseGame(currentShooter, { instruction: "Поправь" }, client)
+      reviseGame(current, { instruction: "Поправь" }, client)
     ).rejects.toMatchObject({
       retryable: false,
     });
@@ -922,28 +852,23 @@ describe("Backend Audit P0/P1/P2 Fixes", () => {
     } as unknown as LlmClient;
 
     await expect(
-      reviseGame(currentShooter, { instruction: "Поправь" }, directClient)
+      reviseGame(current, { instruction: "Поправь" }, directClient)
     ).rejects.toMatchObject({
       code: "LLM_CONFIG_ERROR",
       retryable: false,
     });
   });
 
-  it("P0-1 & P1-1: moderation allows puzzle grid row '#..DICK..#', blocks 'DICK' in text and blocks emojis in definition", () => {
+  it("P0-1 & P1-1: moderation blocks profanity and emojis in StickerPlatformer definition", () => {
     const moderation = createModerationService();
-    const puzzleEntry = SAMPLE_GAME_ENTRIES.find((g) => g.definition.mode === "puzzle");
-    expect(puzzleEntry).toBeTruthy();
+    const entry = SAMPLE_GAME_ENTRIES[0]!;
 
-    const cleanDef = structuredClone(puzzleEntry!.definition);
-    cleanDef.puzzle!.rooms[0].grid[1] = "#..DICK..#";
-    expect(moderation.moderateGameDefinition(cleanDef).ok).toBe(true);
-
-    const badTextDef = structuredClone(puzzleEntry!.definition);
+    const badTextDef = structuredClone(entry.definition);
     badTextDef.title = "Тайна DICK";
     expect(moderation.moderateGameDefinition(badTextDef).ok).toBe(false);
 
-    const emojiDef = structuredClone(puzzleEntry!.definition);
-    emojiDef.summary = "Супер головоломка 🚀";
+    const emojiDef = structuredClone(entry.definition);
+    emojiDef.summary = "Супер платформер 🚀";
     const emojiRes = moderation.moderateGameDefinition(emojiDef);
     expect(emojiRes.ok).toBe(false);
     expect(emojiRes.violations.some((v) => v.type === "invalid_schema")).toBe(true);
@@ -993,163 +918,24 @@ describe("Backend Audit P0/P1/P2 Fixes", () => {
     }
   });
 
-  it("P0-3: platformerBuilder keeps long final level with 6 middle blocks + boss_goal within 1380px without squishing boss/goal", () => {
-    const basePalette = SAMPLE_GAME_ENTRIES[0].definition.palette;
-    const bp = PlatformerBlueprintSchema.parse({
-      mode: "platformer",
-      subgenre: "classic",
-      title: "Длинный Замок",
-      summary: "Рыцарь проходит длинный путь к боссу.",
-      genre: "Платформер",
-      themeId: "castle",
-      difficulty: "easy",
-      accentColor: "#f59e0b",
-      palette: basePalette,
-      hero: { name: "Рыцарь", sprite: "knight", power: "dash" },
-      levels: [
-        {
-          name: "Финал",
-          biome: "castle",
-          weather: "none",
-          enemySprite: "slime",
-          goalSprite: "flag",
-          itemSprite: "coin",
-          bossSprite: "dragon",
-          bossPattern: "hop",
-          bossHp: 4,
-          blocks: [
-            "start",
-            "bridge_chasm",
-            "split_path",
-            "key_high",
-            "mystery_boxes",
-            "stairs",
-            "bridge_chasm",
-            "boss_goal",
-          ],
-        },
-      ],
-    });
-    const game = buildPlatformerFromBlueprint(bp);
-    const lvl = game.levels![0];
-    expect(lvl.width).toBeLessThanOrEqual(1380);
-    expect(lvl.boss).toBeDefined();
-    expect(lvl.goal.x).toBeGreaterThan(lvl.boss!.x + 40);
-    expect(lvl.goal.x).toBeLessThanOrEqual(lvl.width - 10);
-  });
-
-  it("P1-2: puzzle revise regenerates seed on structural change even when LLM echoes old seed", async () => {
-    const basePalette = SAMPLE_GAME_ENTRIES[0].definition.palette;
-    const initialBp = PuzzleBlueprintSchema.parse({
-      mode: "puzzle",
-      title: "Библиотека",
-      summary: "Двигай книги на места.",
-      genre: "Головоломка",
-      themeId: "castle",
-      difficulty: "easy",
-      accentColor: "#f59e0b",
-      palette: basePalette,
-      hero: { name: "Маг", sprite: "wizard" },
-      seed: 123456,
-      rooms: [
-        {
-          name: "Зал 1",
-          crateCount: 2,
-          iceRatio: 0,
-          fragileCount: 0,
-          hasKeyDoor: false,
-        },
-        {
-          name: "Зал 2",
-          crateCount: 2,
-          iceRatio: 0,
-          fragileCount: 0,
-          hasKeyDoor: false,
-        },
-        {
-          name: "Зал 3",
-          crateCount: 2,
-          iceRatio: 0,
-          fragileCount: 0,
-          hasKeyDoor: false,
-        },
-        {
-          name: "Зал 4",
-          crateCount: 2,
-          iceRatio: 0,
-          fragileCount: 0,
-          hasKeyDoor: false,
-        },
-      ],
-    });
-    const current = buildPuzzleFromBlueprint(initialBp);
-    const client = new LlmClient({
-      baseUrl: "http://mock-llm.local/v1",
-      apiKey: "test",
-      model: "mock",
-      timeoutMs: 5000,
-      maxRetries: 0,
-      fetchImpl: makeMockLlmFetch(() =>
-        JSON.stringify({
-          blueprint: {
-            ...initialBp,
-            seed: 123456,
-            rooms: [
-              { name: "Зал 1", crateCount: 3, iceRatio: 0.2, fragileCount: 1, hasKeyDoor: false },
-              ...initialBp.rooms.slice(1),
-            ],
-          },
-          changeSummary: "Добавил ящик и лёд.",
-        })
-      ),
-    });
-
-    const revised = await reviseGame(current, { instruction: "Добавь ящик и лёд" }, client);
-    expect(revised.definition.puzzleBlueprint?.seed).not.toBe(123456);
-  });
-
-  it("P1-3: platformer generate removes boss when user explicitly asks 'без босса'", async () => {
-    const basePalette = SAMPLE_GAME_ENTRIES[0].definition.palette;
-    const bp = {
-      mode: "platformer",
-      subgenre: "classic",
-      title: "Мирный Лес",
-      summary: "Прогулка по лесу.",
-      genre: "Платформер",
-      themeId: "forest",
-      difficulty: "easy",
-      accentColor: "#22c55e",
-      palette: basePalette,
-      hero: { name: "Лис", sprite: "fox", power: "double_jump" },
-      levels: [
-        {
-          name: "Тропа",
-          biome: "forest",
-          weather: "none",
-          enemySprite: "slime",
-          goalSprite: "flag",
-          itemSprite: "coin",
-          bossSprite: "dragon",
-          bossPattern: "hop",
-          bossHp: 4,
-          blocks: ["start", "gap", "stairs", "boss_goal"],
-        },
-      ],
+  it("P0-3: buildStickerPlatformer creates 3 acts with boss act portal past spawn", () => {
+    const bp = makeStickerBpFixture();
+    const sprites = {
+      heroSvg: TEST_AUDIT_SVG,
+      enemySvg: TEST_AUDIT_SVG,
+      itemSvg: TEST_AUDIT_SVG,
+      goalSvg: TEST_AUDIT_SVG,
+      heroLabel: bp.heroName,
+      enemyLabel: bp.enemyName,
+      itemLabel: bp.itemName,
+      goalLabel: bp.goalName,
     };
-    const client = new LlmClient({
-      baseUrl: "http://mock-llm.local/v1",
-      apiKey: "test",
-      model: "mock",
-      timeoutMs: 5000,
-      maxRetries: 0,
-      fetchImpl: makeMockLlmFetch(() => JSON.stringify(bp)),
-    });
-
-    const generated = await generateGame(
-      { mode: "platformer", freeIdea: "Прогулка по лесу без босса" },
-      client
-    );
-    expect(generated.levels?.[0].boss).toBeUndefined();
+    const built = buildStickerPlatformer(bp, sprites, 4242);
+    expect(built.acts).toHaveLength(3);
+    const bossAct = built.acts[2]!;
+    expect(bossAct.boss).toBeDefined();
+    expect(bossAct.goal.x).toBeGreaterThan(bossAct.spawn.x + 200);
+    expect(bossAct.goal.x).toBeLessThanOrEqual(bossAct.worldWidth);
   });
 
   it("P1-4: voiceService returns 502 STT_UNAVAILABLE retryable on malformed JSON from STT", async () => {
@@ -1189,73 +975,34 @@ describe("Backend Audit P0/P1/P2 Fixes", () => {
     });
   });
 
-  it("P2-4: 'пираты на волнах' falls back to platformer instead of shooter", async () => {
-    const basePalette = SAMPLE_GAME_ENTRIES[0].definition.palette;
+  it("P2-4: 'пираты на волнах' routes to unified platformer", async () => {
     const client = new LlmClient({
       baseUrl: "http://mock-llm.local/v1",
       apiKey: "test",
       model: "mock",
       timeoutMs: 5000,
       maxRetries: 0,
-      fetchImpl: makeMockLlmFetch((_body, callIdx) => {
-        if (callIdx === 1) return "not-json";
-        return JSON.stringify({
-          mode: "platformer",
-          subgenre: "classic",
-          title: "Пираты на волнах",
-          summary: "Пират прыгает по кораблям.",
-          genre: "Платформер",
-          themeId: "underwater",
-          difficulty: "easy",
-          accentColor: "#38bdf8",
-          palette: basePalette,
-          hero: { name: "Пират", sprite: "pirate", power: "dash" },
-          levels: [
-            {
-              name: "Палуба",
-              biome: "underwater",
-              weather: "none",
-              enemySprite: "crab",
-              goalSprite: "flag",
-              itemSprite: "coin",
-              blocks: ["start", "gap", "goal"],
-            },
-          ],
-        });
+      fetchImpl: makeMockLlmFetch((body) => {
+        if (body.messages[0]?.content.includes("viewBox")) {
+          return JSON.stringify({
+            heroSvg: TEST_AUDIT_SVG,
+            enemySvg: TEST_AUDIT_SVG,
+            itemSvg: TEST_AUDIT_SVG,
+            goalSvg: TEST_AUDIT_SVG,
+          });
+        }
+        return JSON.stringify(makeStickerBpFixture({ title: "Пираты на волнах" }));
       }),
     });
 
     const game = await generateGame({ freeIdea: "пираты на волнах" }, client);
     expect(game.mode).toBe("platformer");
+    expect(game.stickerPlatformer?.acts).toHaveLength(3);
   });
 
-  it("genre switch on revise: platformer -> shooter when requested, but keeps platformer on 'Добавь стрельбу герою'", async () => {
-    const platformerSample = SAMPLE_GAME_ENTRIES.find(
-      (g) => g.definition.mode === "platformer"
-    )!.definition;
-    const shooterSample = SAMPLE_GAME_ENTRIES.find(
-      (g) => g.definition.mode === "shooter"
-    )!.definition;
-
-    const switchClient = new LlmClient({
-      baseUrl: "http://mock-llm.local/v1",
-      apiKey: "test",
-      model: "mock",
-      timeoutMs: 5000,
-      maxRetries: 0,
-      fetchImpl: makeMockLlmFetch(() => JSON.stringify(shooterSample.shooterBlueprint)),
-    });
-    const switched = await reviseGame(
-      platformerSample,
-      { instruction: "Переделай игру в космический шутер" },
-      switchClient
-    );
-    expect(switched.definition.mode).toBe("shooter");
-    expect(switched.definition.shooter).toBeDefined();
-    expect(switched.definition.level).toBeUndefined();
-    expect(switched.definition.levels).toBeUndefined();
-
-    const shootActionClient = new LlmClient({
+  it("revise stays in unified platformer mode even when adding shoot ability", async () => {
+    const sample = makeStickerFixture();
+    const shootClient = new LlmClient({
       baseUrl: "http://mock-llm.local/v1",
       apiKey: "test",
       model: "mock",
@@ -1263,46 +1010,24 @@ describe("Backend Audit P0/P1/P2 Fixes", () => {
       maxRetries: 0,
       fetchImpl: makeMockLlmFetch(() =>
         JSON.stringify({
-          blueprint: {
-            ...(platformerSample.blueprint ?? {}),
-            hero: { ...platformerSample.hero, action: "shoot" },
-          },
+          blueprint: makeStickerBpFixture({
+            ability: "shoot",
+            heroName: sample.stickerPlatformer!.heroName,
+            enemyName: sample.stickerPlatformer!.sprites.enemyLabel,
+            itemName: sample.stickerPlatformer!.sprites.itemLabel,
+            goalName: sample.stickerPlatformer!.sprites.goalLabel,
+          }),
           changeSummary: "Добавил герою стрельбу.",
         })
       ),
     });
-    const stayedPlatformer = await reviseGame(
-      platformerSample,
+    const revised = await reviseGame(
+      sample,
       { instruction: "Добавь стрельбу герою" },
-      shootActionClient
+      shootClient
     );
-    expect(stayedPlatformer.definition.mode).toBe("platformer");
-  });
-
-  it("genre switch on revise: shooter -> puzzle switches to BFS-solvable puzzle", async () => {
-    const shooterSample = SAMPLE_GAME_ENTRIES.find(
-      (g) => g.definition.mode === "shooter"
-    )!.definition;
-    const puzzleSample = SAMPLE_GAME_ENTRIES.find(
-      (g) => g.definition.mode === "puzzle"
-    )!.definition;
-
-    const client = new LlmClient({
-      baseUrl: "http://mock-llm.local/v1",
-      apiKey: "test",
-      model: "mock",
-      timeoutMs: 5000,
-      maxRetries: 0,
-      fetchImpl: makeMockLlmFetch(() => JSON.stringify(puzzleSample.puzzleBlueprint)),
-    });
-    const switched = await reviseGame(
-      shooterSample,
-      { instruction: "Поменяй жанр на головоломку с ящиками" },
-      client
-    );
-    expect(switched.definition.mode).toBe("puzzle");
-    expect(switched.definition.puzzle?.rooms.length).toBeGreaterThanOrEqual(4);
-    expect(switched.definition.shooter).toBeUndefined();
+    expect(revised.definition.mode).toBe("platformer");
+    expect(revised.definition.stickerPlatformer?.ability).toBe("shoot");
   });
 
   it("P0 remix: returns 422 INVALID_GAME_DEFINITION on corrupted definition_json without inserting a broken row", async () => {

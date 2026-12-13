@@ -239,6 +239,36 @@ export async function buildApp(
       },
     });
 
+    // CapacitorHttp on Android often sends a default Content-Type (text/plain,
+    // application/x-www-form-urlencoded, or empty application/json) on bodyless
+    // DELETE/POST requests. Handle those gracefully instead of returning 415/400.
+    app.addContentTypeParser(
+      "application/json",
+      { parseAs: "string" },
+      (_req, body, done) => {
+        if (typeof body !== "string" || body.trim() === "") {
+          done(null, undefined);
+          return;
+        }
+        try {
+          done(null, JSON.parse(body));
+        } catch (err) {
+          const parseErr = err as Error & { statusCode?: number; code?: string };
+          parseErr.statusCode = 400;
+          parseErr.code = "FST_ERR_CTP_INVALID_JSON_BODY";
+          done(parseErr);
+        }
+      }
+    );
+
+    app.addContentTypeParser(
+      ["text/plain", "application/x-www-form-urlencoded"],
+      { parseAs: "string" },
+      (_req, body, done) => {
+        done(null, typeof body === "string" && body.trim() ? body : undefined);
+      }
+    );
+
     app.setErrorHandler((err, _request, reply) => {
       if (err instanceof AppError) {
         return reply.code(err.statusCode).send(toApiErrorResponse(err));

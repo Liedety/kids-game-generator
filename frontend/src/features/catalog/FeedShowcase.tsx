@@ -2,31 +2,18 @@ import type { CSSProperties } from "react";
 import type { CatalogItem } from "@kids-game/shared";
 import { Heart, Play } from "lucide-react";
 import { Link } from "react-router-dom";
-import { CartridgeCover } from "../../components/CartridgeCover.tsx";
 import { LiveCover } from "../../components/LiveCover.tsx";
 
 function CoverArt({ item, wide }: { item: CatalogItem; wide?: boolean }) {
-  if (item.cover) {
-    return (
-      <LiveCover
-        cover={item.cover}
-        heroSprite={item.heroSprite}
-        width={wide ? 128 : 72}
-        height={wide ? 80 : 54}
-        title={item.title}
-        className={wide ? "is-wide" : undefined}
-      />
-    );
-  }
+  if (!item.cover) return null;
   return (
-    <CartridgeCover
-      wide={wide}
-      mode={item.mode}
-      subgenre={item.subgenre}
+    <LiveCover
+      cover={item.cover}
       heroSprite={item.heroSprite}
-      palette={item.palette}
-      accentColor={item.accentColor}
+      width={wide ? 128 : 96}
+      height={wide ? 72 : 54}
       title={item.title}
+      className={wide ? "is-wide" : undefined}
     />
   );
 }

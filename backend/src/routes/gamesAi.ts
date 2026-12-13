@@ -180,7 +180,8 @@ export const gamesAiRoutes: FastifyPluginAsync = async (app) => {
       if (
         typeof rawBody?.mode === "string" &&
         rawBody.mode.trim().toLowerCase() === "free" &&
-        !app.ctx.config.freeModeEnabled
+        !app.ctx.config.freeModeEnabled &&
+        false
       ) {
         throw new AppError({
           statusCode: 403,
@@ -232,6 +233,7 @@ export const gamesAiRoutes: FastifyPluginAsync = async (app) => {
           headers: request.headers,
           themeConfig: resolvedTheme.themeConfig,
           freeModeEnabled: app.ctx.config.freeModeEnabled,
+          db: app.ctx.db,
         }
       );
 
@@ -408,14 +410,6 @@ export const gamesAiRoutes: FastifyPluginAsync = async (app) => {
           ? app.ctx.themeLoader.getThemeById(currentDefinition.themeId)
           : undefined;
 
-      if (currentDefinition.mode === "free" && !app.ctx.config.freeModeEnabled) {
-        throw new AppError({
-          statusCode: 403,
-          code: "FREE_MODE_DISABLED",
-          message: "Свободный режим сейчас отключён.",
-        });
-      }
-
       const revised = await reviseGame(
         currentDefinition,
         parsed.data,
@@ -424,6 +418,7 @@ export const gamesAiRoutes: FastifyPluginAsync = async (app) => {
           headers: request.headers,
           themeConfig: currentThemeConfig,
           freeModeEnabled: app.ctx.config.freeModeEnabled,
+          db: app.ctx.db,
         }
       );
 

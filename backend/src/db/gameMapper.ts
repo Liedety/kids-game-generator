@@ -76,6 +76,30 @@ function buildGameRecordFromDefinition(
 }
 
 function extractCatalogCover(parsed: GameDefinition): CatalogCover {
+  if (parsed.stickerPlatformer) {
+    const sp = parsed.stickerPlatformer;
+    const act0 = sp.acts[0];
+    return {
+      biome: (act0?.biome as CatalogCover["biome"]) ?? "sky",
+      heroColor: parsed.hero.color,
+      palette: parsed.palette,
+      enemySprite: "slime",
+      enemyFlies: false,
+      itemSprite: "star",
+      goalSprite: "portal",
+      levelsCount: sp.acts.length,
+      stickerCover: {
+        heroSvg: sp.sprites.heroSvg,
+        enemySvg: sp.sprites.enemySvg,
+        itemSvg: sp.sprites.itemSvg,
+        goalSvg: sp.sprites.goalSvg,
+        skyTop: act0?.skyTop ?? "#7DD3FC",
+        skyBottom: act0?.skyBottom ?? "#E0F2FE",
+        groundTop: act0?.groundTop ?? "#22C55E",
+        platColor: act0?.platColor ?? "#F59E0B",
+      },
+    };
+  }
   if (parsed.mode === "shooter") {
     return {
       biome: parsed.shooter?.biome ?? "space",
@@ -169,7 +193,7 @@ export function safeMapGameRowToRecord(
   likedByMeOverride?: boolean
 ): GameRecord | null {
   const parsed = parseDefinitionSafe(row.definition_json);
-  if (!parsed) return null;
+  if (!parsed || !parsed.stickerPlatformer) return null;
   return buildGameRecordFromDefinition(row, parsed, likedByMeOverride);
 }
 
@@ -177,7 +201,7 @@ export function safeMapGameRowToCatalogItem(
   row: GameJoinRow
 ): CatalogItem | null {
   const parsed = parseDefinitionSafe(row.definition_json);
-  if (!parsed) return null;
+  if (!parsed || !parsed.stickerPlatformer) return null;
   return buildCatalogItemFromDefinition(row, parsed);
 }
 

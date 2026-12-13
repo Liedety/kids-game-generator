@@ -1,74 +1,89 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useLocation } from "react-router-dom";
 import { readSelectedHero } from "../constants/avatars.ts";
+import { lockAppPortrait, lockGameLandscape } from "../utils/screenOrientation.ts";
 import { BottomNav } from "./BottomNav.tsx";
 import { PIXEL_WIPE_OUT_MS, PixelWipe } from "./PixelWipe.tsx";
 
-const ROUTE_ORDER = (path: string): number => {
-  if (path.startsWith("/create")) return 0;
-  if (path.startsWith("/editor") || path.startsWith("/play") || path.startsWith("/games")) return 1;
-  if (path.startsWith("/profile") || path.startsWith("/auth")) return 2;
+const WIPE_FLAG = "kg_wipe_in";
+
+function tabOrder(pathname: string): number {
+  if (pathname.startsWith("/profile") || pathname.startsWith("/auth")) return 2;
+  if (pathname.startsWith("/games") || pathname.startsWith("/play")) return 1;
   return 0;
-};
+}
 
-const ROUTE_DEPTH = (path: string): number => path.split("/").filter(Boolean).length;
-
-type TransitionKind = "none" | "left" | "right" | "push" | "pop";
+type TransitionKind = "none" | "slide-right" | "slide-left";
 
 const ANIM_CLASS: Record<TransitionKind, string> = {
   none: "",
-  left: "anim-slide-left",
-  right: "anim-slide-right",
-  push: "anim-push",
-  pop: "anim-pop",
+  "slide-right": "anim-slide-right",
+  "slide-left": "anim-slide-left",
 };
 
 export function AppLayout({ children }: { children: ReactNode }) {
   const location = useLocation();
-
-  const prevRef = useRef({
-    idx: ROUTE_ORDER(location.pathname),
-    depth: ROUTE_DEPTH(location.pathname),
-  });
+  const prevPathRef = useRef(location.pathname);
   const [transition, setTransition] = useState<TransitionKind>("none");
+  const [showWipeOut, setShowWipeOut] = useState(false);
 
-  // Pixel wipe "out" when a screen was entered through a wipe (e.g. after a game is created)
-  const entry = (location.state as { entry?: string } | null)?.entry;
-  const [finishedWipeKey, setFinishedWipeKey] = useState<string | null>(null);
-  const showWipeOut = entry === "wipe" && finishedWipeKey !== location.key;
+  const isPlayFullscreen = location.pathname.startsWith("/play/");
 
   useEffect(() => {
-    const nextIdx = ROUTE_ORDER(location.pathname);
-    const nextDepth = ROUTE_DEPTH(location.pathname);
-    const prev = prevRef.current;
-
-    if (nextIdx !== prev.idx) {
-      setTransition(nextIdx > prev.idx ? "right" : "left");
-    } else if (nextDepth > prev.depth) {
-      setTransition("push");
-    } else if (nextDepth < prev.depth) {
-      setTransition("pop");
+    if (typeof document !== "undefined") {
+      document.body.classList.toggle("is-landscape-play", isPlayFullscreen);
     }
-    prevRef.current = { idx: nextIdx, depth: nextDepth };
+    if (isPlayFullscreen) {
+      void lockGameLandscape();
+    } else if (!location.pathname.startsWith("/editor/")) {
+      void lockAppPortrait();
+    }
+    return () => {
+      if (typeof document !== "undefined") {
+        document.body.classList.remove("is-landscape-play");
+      }
+    };
+  }, [isPlayFullscreen, location.pathname]);
+
+  if (prevPathRef.current !== location.pathname) {
+    const prev = prevPathRef.current;
+    prevPathRef.current = location.pathname;
+    const prevTab = tabOrder(prev);
+    const nextTab = tabOrder(location.pathname);
+    if (nextTab !== prevTab) {
+      setTransition(nextTab > prevTab ? "slide-right" : "slide-left");
+    } else {
+      setTransition("none");
+    }
+  }
+
+  useEffect(() => {
+    try {
+      if (sessionStorage.getItem(WIPE_FLAG) === "1") {
+        sessionStorage.removeItem(WIPE_FLAG);
+        setShowWipeOut(true);
+        const timer = window.setTimeout(() => setShowWipeOut(false), PIXEL_WIPE_OUT_MS);
+        return () => window.clearTimeout(timer);
+      }
+    } catch {
+      // Ignore storage errors
+    }
+    return undefined;
   }, [location.pathname]);
 
-  useEffect(() => {
-    if (entry !== "wipe") return;
-    const key = location.key;
-    const timer = window.setTimeout(() => setFinishedWipeKey(key), PIXEL_WIPE_OUT_MS);
-    return () => window.clearTimeout(timer);
-  }, [entry, location.key]);
-
   return (
-    <div className="gbc-shell">
+    <div className={`gbc-shell ${isPlayFullscreen ? "is-play-landscape" : ""}`}>
+      {!isPlayFullscreen && <div className="studio-phone-notch" aria-hidden="true" />}
       <main
         key={location.pathname}
-        className={`gbc-main ${showWipeOut ? "" : ANIM_CLASS[transition]}`}
+        className={`gbc-main ${isPlayFullscreen ? "is-play-main" : ""} ${
+          showWipeOut ? "" : ANIM_CLASS[transition]
+        }`}
       >
         {children}
       </main>
 
-      <BottomNav />
+      {!isPlayFullscreen && <BottomNav />}
 
       {showWipeOut && <PixelWipe phase="out" heroId={readSelectedHero()} />}
     </div>

@@ -5,6 +5,7 @@ import {
   type VoiceRefineTextResponse,
 } from "@kids-game/shared";
 import { AppError } from "../errors.js";
+import { MAX_AUDIO_BYTES } from "../services/voiceService.js";
 import { createIpRateLimiter, extractAiRateLimitKey } from "./gamesAi.js";
 
 export const VOICE_PARSE_IP_RATE_LIMIT_MAX = 50;
@@ -26,6 +27,7 @@ export const voiceRoutes: FastifyPluginAsync = async (app) => {
   app.post(
     "/api/voice/parse-idea",
     {
+      bodyLimit: 6 * 1024 * 1024,
       preHandler: [app.ctx.optionalAuth, enforceVoiceParseIpRateLimit],
       config: {
         rateLimit: {
@@ -36,8 +38,34 @@ export const voiceRoutes: FastifyPluginAsync = async (app) => {
       },
     },
     async (request): Promise<VoiceParseIdeaResponse> => {
-      const file = await request.file();
-      if (!file) {
+      if (request.isMultipart()) {
+        const file = await request.file();
+        if (!file) {
+          throw new AppError({
+            statusCode: 400,
+            code: "AUDIO_REQUIRED",
+            message: "Прикрепи аудиофайл в поле audio.",
+          });
+        }
+
+        const buffer = await file.toBuffer();
+        return app.ctx.voiceService.parseIdeaFromAudio(
+          {
+            buffer,
+            filename: file.filename,
+            mimetype: file.mimetype,
+          },
+          { headers: request.headers }
+        );
+      }
+
+      const body = request.body as {
+        audioBase64?: unknown;
+        filename?: unknown;
+        mimetype?: unknown;
+      } | null;
+
+      if (!body || typeof body.audioBase64 !== "string" || !body.audioBase64.trim()) {
         throw new AppError({
           statusCode: 400,
           code: "AUDIO_REQUIRED",
@@ -45,12 +73,39 @@ export const voiceRoutes: FastifyPluginAsync = async (app) => {
         });
       }
 
-      const buffer = await file.toBuffer();
+      const stripped = body.audioBase64
+        .trim()
+        .replace(/^data:[^;]+;base64,/, "");
+      const buffer = Buffer.from(stripped, "base64");
+      if (buffer.length === 0) {
+        throw new AppError({
+          statusCode: 400,
+          code: "AUDIO_REQUIRED",
+          message: "Запись пустая. Скажи идею ещё раз.",
+        });
+      }
+      if (buffer.length > MAX_AUDIO_BYTES) {
+        throw new AppError({
+          statusCode: 413,
+          code: "AUDIO_TOO_LARGE",
+          message: "Запись слишком длинная.",
+        });
+      }
+
+      const filename =
+        typeof body.filename === "string" && body.filename.trim()
+          ? body.filename.trim().slice(0, 64)
+          : "idea.m4a";
+      const mimetype =
+        typeof body.mimetype === "string" && body.mimetype.trim()
+          ? body.mimetype.trim().slice(0, 64)
+          : "audio/mp4";
+
       return app.ctx.voiceService.parseIdeaFromAudio(
         {
           buffer,
-          filename: file.filename,
-          mimetype: file.mimetype,
+          filename,
+          mimetype,
         },
         { headers: request.headers }
       );

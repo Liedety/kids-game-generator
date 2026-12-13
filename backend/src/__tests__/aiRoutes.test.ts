@@ -46,6 +46,49 @@ function makeMultipartAudioPayload(
   };
 }
 
+function makeTestBlueprint(overrides: Record<string, unknown> = {}) {
+  return {
+    title: "Супер-Акула в кроссовках",
+    summary: "Акула в кроссовках прыгает по небу и собирает звёзды.",
+    victoryLine: "Ура! Победа!",
+    heroName: "Акула в кроссовках",
+    enemyName: "Краб-дрон",
+    itemName: "Золотая звезда",
+    goalName: "Звёздный портал",
+    themeId: "space",
+    ability: "double_jump",
+    difficulty: "normal",
+    acts: [
+      { title: "Старт", introLine: "Вперёд!", archetype: "run", biome: "space", enemyCount: 2, itemCount: 5, hasBounce: true, hasMoving: false, hasCrumbling: false },
+      { title: "Башня", introLine: "Выше!", archetype: "tower", biome: "sky", enemyCount: 3, itemCount: 5, hasBounce: true, hasMoving: true, hasCrumbling: false },
+      { title: "Финал", introLine: "Босс!", archetype: "boss", biome: "castle", enemyCount: 2, itemCount: 4, hasBounce: true, hasMoving: false, hasCrumbling: false, bossName: "Мега-Краб", bossPattern: "hop" },
+    ],
+    ...overrides,
+  };
+}
+
+const TEST_STICKER_SVG =
+  '<svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="20" fill="#FF5A36" stroke="#111827" stroke-width="3"/><circle cx="26" cy="28" r="3" fill="#FFFFFF"/></svg>';
+
+function makeStickerLlmMock(bpOrFn: unknown) {
+  return vi.fn(async (_url: unknown, init?: RequestInit) => {
+    const bodyStr = String(init?.body ?? "");
+    if (bodyStr.includes("viewBox") || bodyStr.includes("visualBrief")) {
+      return makeOpenAiResponse(
+        JSON.stringify({
+          visualBrief: "Яркий мультяшный стикер",
+          heroSvg: TEST_STICKER_SVG,
+          enemySvg: TEST_STICKER_SVG,
+          itemSvg: TEST_STICKER_SVG,
+          goalSvg: TEST_STICKER_SVG,
+        })
+      );
+    }
+    const payload = typeof bpOrFn === "function" ? bpOrFn(bodyStr) : bpOrFn;
+    return makeOpenAiResponse(JSON.stringify(payload));
+  });
+}
+
 describe("AI & Voice routes integration", () => {
   const appsToClose: Array<{ close: () => Promise<void> }> = [];
 
@@ -100,10 +143,8 @@ describe("AI & Voice routes integration", () => {
   }
 
   it("handles POST /api/games/generate (auth, moderation, SQLite draft v1, and x-simulate-llm-error gating)", async () => {
-    const sample = structuredClone(SAMPLE_GAMES[0]);
-    const llmFetch = vi.fn(async () =>
-      makeOpenAiResponse(JSON.stringify(sample))
-    );
+    const bp = makeTestBlueprint({ title: "Супер-Акула в кроссовках" });
+    const llmFetch = makeStickerLlmMock(bp);
 
     const app = await createTestApp({
       allowTestHeaders: true,
@@ -160,7 +201,7 @@ describe("AI & Voice routes integration", () => {
     };
     expect(body.game.status).toBe("draft");
     expect(body.game.version).toBe(1);
-    expect(body.game.title).toBe(sample.title);
+    expect(body.game.title).toBe("Супер-Акула в кроссовках");
 
     // Verify x-simulate-llm-error is ignored when allowTestHeaders: false
     const prodApp = await createTestApp({
@@ -181,23 +222,20 @@ describe("AI & Voice routes integration", () => {
   });
 
   it("handles POST /api/games/:id/revise (author check, v1 -> v2, and preserves v1 on LLM failure)", async () => {
-    const v1 = structuredClone(SAMPLE_GAMES[0]);
-    const v2 = structuredClone(v1);
-    v2.difficulty = "hard";
-    v2.title = "Космический гипер-прыжок";
+    const bpV1 = makeTestBlueprint({ title: "Супер-Акула в кроссовках" });
+    const bpV2 = makeTestBlueprint({
+      title: "Космический гипер-прыжок",
+      difficulty: "hard",
+    });
 
-    let callNum = 0;
-    const llmFetch = vi.fn(async () => {
-      callNum += 1;
-      if (callNum === 1) {
-        return makeOpenAiResponse(JSON.stringify(v1));
-      }
-      return makeOpenAiResponse(
-        JSON.stringify({
-          definition: v2,
+    const llmFetch = makeStickerLlmMock((bodyStr: string) => {
+      if (bodyStr.includes("Текущий blueprint") || bodyStr.includes("changeSummary")) {
+        return {
+          blueprint: bpV2,
           changeSummary: "Сложность повышена до hard",
-        })
-      );
+        };
+      }
+      return bpV1;
     });
 
     const app = await createTestApp({
@@ -245,7 +283,7 @@ describe("AI & Voice routes integration", () => {
       .prepare("SELECT version, title FROM games WHERE id = ?")
       .get(gameId) as { version: number; title: string };
     expect(rowAfterFail.version).toBe(1);
-    expect(rowAfterFail.title).toBe(v1.title);
+    expect(rowAfterFail.title).toBe(bpV1.title);
 
     // Successful revise updates version to 2 and saves lastChangeSummary
     const okRevise = await app.inject({
@@ -317,6 +355,31 @@ describe("AI & Voice routes integration", () => {
     expect(okRes.statusCode).toBe(200);
     expect(okRes.json()).toEqual({
       transcript: "Хочу игру про космос, где робот Бип собирает кристаллы",
+      mode: "platformer",
+      themeId: "space",
+      customTheme: null,
+      hero: "Робот Бип",
+      goal: "Собрать кристаллы",
+      rawIdea: "Хочу игру про космос, где робот Бип собирает кристаллы",
+    });
+
+    // 200 parsed idea via JSON audioBase64 (used by Capacitor Android MediaRecorder)
+    const jsonRes = await app.inject({
+      method: "POST",
+      url: "/api/voice/parse-idea",
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
+      payload: {
+        audioBase64: Buffer.from("fake-m4a-audio-bytes").toString("base64"),
+        filename: "idea.m4a",
+        mimetype: "audio/mp4",
+      },
+    });
+    expect(jsonRes.statusCode).toBe(200);
+    expect(jsonRes.json()).toEqual({
+      transcript: "Хочу игру про космос, где робот Бип собирает кристаллы",
+      mode: "platformer",
       themeId: "space",
       customTheme: null,
       hero: "Робот Бип",
@@ -339,6 +402,112 @@ describe("AI & Voice routes integration", () => {
     expect((modRes.json() as { error: { code: string } }).error.code).toBe(
       "MODERATION_REJECTED"
     );
+  });
+
+  it("falls back to OpenRouter multimodal input_audio STT when STT_API_KEY is empty", async () => {
+    const audioFetch = vi.fn(async (_url: unknown, init?: RequestInit) => {
+      const bodyStr = String(init?.body ?? "");
+      if (bodyStr.includes("input_audio")) {
+        return makeOpenAiResponse("Тун-Тун Сахур спасает Балерину Капучино");
+      }
+      return makeOpenAiResponse(
+        JSON.stringify({
+          mode: "platformer",
+          themeId: null,
+          customTheme: "Тун-Тун Сахур спасает Балерину Капучино",
+          hero: "Тун-Тун Сахур",
+          goal: "Спасти Балерину Капучино",
+        })
+      );
+    });
+
+    const app = await buildApp({
+      config: {
+        databasePath: ":memory:",
+        stt: {
+          baseUrl: "https://api.groq.com/openai/v1",
+          apiKey: "",
+          model: "whisper-large-v3-turbo",
+          timeoutMs: 10000,
+        },
+        llm: {
+          baseUrl: "https://openrouter.ai/api/v1",
+          apiKey: "test-openrouter-key",
+          model: "deepseek/deepseek-v4.1-flash",
+          timeoutMs: 10000,
+          maxRetries: 0,
+        },
+      },
+      sttFetch: audioFetch as typeof fetch,
+      llmFetch: audioFetch as typeof fetch,
+    });
+    appsToClose.push(app);
+
+    const token = await registerUser(app, "ГолосОткрытый77");
+    const res = await app.inject({
+      method: "POST",
+      url: "/api/voice/parse-idea",
+      headers: { Authorization: `Bearer ${token}` },
+      payload: {
+        audioBase64: Buffer.from("fake-wav-bytes").toString("base64"),
+        filename: "idea.wav",
+        mimetype: "audio/wav",
+      },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({
+      transcript: "Тун-Тун Сахур спасает Балерину Капучино",
+      hero: "Тун-Тун Сахур",
+    });
+  });
+
+  it("allows DELETE /api/games/:id with text/plain or empty application/json (CapacitorHttp)", async () => {
+    const bp1 = makeTestBlueprint({ title: "Игра для удаления 1" });
+    const bp2 = makeTestBlueprint({ title: "Игра для удаления 2" });
+    let genCount = 0;
+    const llmFetch = makeStickerLlmMock(() => {
+      genCount += 1;
+      return genCount === 1 ? bp1 : bp2;
+    });
+    const app = await createTestApp({ llmFetch: llmFetch as typeof fetch });
+    const token = await registerUser(app, "Удалитель01");
+
+    const g1 = await app.inject({
+      method: "POST",
+      url: "/api/games/generate",
+      headers: { Authorization: `Bearer ${token}` },
+      payload: { themeId: "space", goal: "Собери звёзды" },
+    });
+    const g2 = await app.inject({
+      method: "POST",
+      url: "/api/games/generate",
+      headers: { Authorization: `Bearer ${token}` },
+      payload: { themeId: "forest", goal: "Собери ягоды" },
+    });
+    const id1 = (g1.json() as { game: { id: string } }).game.id;
+    const id2 = (g2.json() as { game: { id: string } }).game.id;
+
+    const delText = await app.inject({
+      method: "DELETE",
+      url: `/api/games/${id1}`,
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "content-type": "text/plain",
+      },
+      payload: "",
+    });
+    expect(delText.statusCode).toBe(200);
+
+    const delEmptyJson = await app.inject({
+      method: "DELETE",
+      url: `/api/games/${id2}`,
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "content-type": "application/json",
+      },
+      payload: "",
+    });
+    expect(delEmptyJson.statusCode).toBe(200);
   });
 
   it("uses app.ctx.now() for timestamps on POST /api/games/generate", async () => {
@@ -381,22 +550,20 @@ describe("AI & Voice routes integration", () => {
   });
 
   it("blocks unsafe LLM output on POST /api/games/:id/revise without overwriting a published game", async () => {
-    const cleanSample = structuredClone(SAMPLE_GAMES[0]);
-    const unsafeSample = structuredClone(SAMPLE_GAMES[0]);
-    unsafeSample.summary = "Пиши мне в t.me/secret_channel за призом";
+    const cleanBp = makeTestBlueprint({ title: "Чистый платформер" });
+    const unsafeBp = makeTestBlueprint({
+      title: "Небезопасный платформер",
+      summary: "Пиши мне в t.me/secret_channel за призом",
+    });
 
-    let callIndex = 0;
-    const llmFetch = vi.fn(async () => {
-      callIndex += 1;
-      if (callIndex === 1) {
-        return makeOpenAiResponse(JSON.stringify(cleanSample));
-      }
-      return makeOpenAiResponse(
-        JSON.stringify({
-          definition: unsafeSample,
+    const llmFetch = makeStickerLlmMock((bodyStr: string) => {
+      if (bodyStr.includes("Текущий blueprint") || bodyStr.includes("changeSummary")) {
+        return {
+          blueprint: unsafeBp,
           changeSummary: "Добавлена ссылка в описание",
-        })
-      );
+        };
+      }
+      return cleanBp;
     });
 
     const app = await createTestApp({ llmFetch: llmFetch as typeof fetch });
@@ -515,6 +682,7 @@ describe("AI & Voice routes integration", () => {
     expect(res.statusCode).toBe(200);
     expect(res.json()).toEqual({
       transcript: "Хочу игру про космос и звёзды",
+      mode: "platformer",
       themeId: "space",
       customTheme: null,
       hero: null,
@@ -756,68 +924,24 @@ describe("AI & Voice routes integration", () => {
     expect(allowedOther.statusCode).toBe(200);
   });
 
-  it("supports underwater platformer (gravity=225) end-to-end through generate and publish (P0-1)", async () => {
-    const underwaterBp = {
-      mode: "platformer",
-      subgenre: "classic",
+  it("supports underwater platformer end-to-end through generate and publish (P0-1)", async () => {
+    const underwaterBp = makeTestBlueprint({
       title: "Подводный исследователь",
       summary: "Краб ищет жемчужины на коралловом рифе",
-      genre: "Платформер",
       themeId: "pirates",
-      accentColor: "#38BDF8",
-      controlsHint: "Крестовина — бег, A — прыжок, B — рывок",
-      difficulty: "normal",
-      seed: 4242,
-      palette: {
-        sky: "#0E2D3D",
-        ground: "#1F5263",
-        platform: "#387D8C",
-        accent: "#FB7185",
-        hazard: "#FACC15",
-      },
-      hero: {
-        name: "Крабби",
-        sprite: "cat",
-        color: "#FB7185",
-        speed: 74,
-        jumpForce: 154,
-        gravity: 330,
-        maxJumps: 2,
-        dashEnabled: true,
-        action: "dash",
-      },
-      levels: [
-        {
-          name: "Риф",
-          biome: "underwater",
-          weather: "none",
-          itemSprite: "shell",
-          enemySprite: "crab",
-          goalSprite: "chest",
-          blocks: ["start", "gap", "stairs", "goal"],
-        },
-        {
-          name: "Впадина",
-          biome: "underwater",
-          weather: "none",
-          itemSprite: "coin",
-          enemySprite: "crab",
-          goalSprite: "portal",
-          blocks: ["start", "bridge_chasm", "tiny_islands", "goal"],
-        },
+      heroName: "Крабби",
+      enemyName: "Медуза",
+      itemName: "Жемчужина",
+      goalName: "Сундук",
+      ability: "dash",
+      acts: [
+        { title: "Риф", introLine: "Плывём!", archetype: "run", biome: "underwater", enemyCount: 2, itemCount: 5, hasBounce: true, hasMoving: false, hasCrumbling: false },
+        { title: "Кораллы", introLine: "Выше!", archetype: "tower", biome: "underwater", enemyCount: 3, itemCount: 5, hasBounce: true, hasMoving: true, hasCrumbling: false },
+        { title: "Лагуна", introLine: "Финал!", archetype: "boss", biome: "underwater", enemyCount: 2, itemCount: 4, hasBounce: true, hasMoving: false, hasCrumbling: false, bossName: "Мега-Скат", bossPattern: "hop" },
       ],
-    };
-
-    const llmFetch = vi.fn(async (_url: unknown, init?: RequestInit) => {
-      const body = JSON.parse(String(init?.body ?? "{}")) as {
-        messages?: Array<{ content: string }>;
-      };
-      const sys = body.messages?.[0]?.content ?? "";
-      if (sys.includes("Выбери наиболее подходящий жанр")) {
-        return makeOpenAiResponse('{"mode":"platformer"}');
-      }
-      return makeOpenAiResponse(JSON.stringify(underwaterBp));
     });
+
+    const llmFetch = makeStickerLlmMock(underwaterBp);
 
     const app = await createTestApp({ llmFetch: llmFetch as typeof fetch });
     const token = await registerUser(app, "Подводник77");
@@ -829,8 +953,17 @@ describe("AI & Voice routes integration", () => {
       payload: { freeIdea: "Подводный краб ищет жемчужины" },
     });
     expect(genRes.statusCode).toBe(201);
-    const created = (genRes.json() as { game: { id: string; definition: { hero: { gravity: number } } } }).game;
-    expect(created.definition.hero.gravity).toBe(225);
+    const created = (
+      genRes.json() as {
+        game: {
+          id: string;
+          definition: {
+            stickerPlatformer?: { acts: Array<{ biome: string }> };
+          };
+        };
+      }
+    ).game;
+    expect(created.definition.stickerPlatformer?.acts[0]?.biome).toBe("underwater");
 
     const pubRes = await app.inject({
       method: "POST",
@@ -842,26 +975,17 @@ describe("AI & Voice routes integration", () => {
   });
 
   it("preserves v1 intact in SQLite when revised definition fails GameDefinitionSchema (P0-1)", async () => {
-    const sample = structuredClone(SAMPLE_GAMES[0]);
+    const cleanBp = makeTestBlueprint({ title: "Надёжная версия 1" });
     let reviseCall = false;
-    const llmFetch = vi.fn(async (_url: unknown, init?: RequestInit) => {
-      const body = JSON.parse(String(init?.body ?? "{}")) as {
-        messages?: Array<{ content: string }>;
-      };
-      const sys = body.messages?.[0]?.content ?? "";
-      if (sys.includes("редактор")) {
+    const llmFetch = makeStickerLlmMock((bodyStr: string) => {
+      if (bodyStr.includes("Текущий blueprint") || bodyStr.includes("changeSummary")) {
         reviseCall = true;
-        return makeOpenAiResponse(
-          JSON.stringify({
-            definition: {
-              ...sample,
-              title: "Версия 2 до проверки",
-            },
-            changeSummary: "Обновление версии",
-          })
-        );
+        return {
+          blueprint: makeTestBlueprint({ title: "Версия 2 до проверки" }),
+          changeSummary: "Обновление версии",
+        };
       }
-      return makeOpenAiResponse(JSON.stringify(sample));
+      return cleanBp;
     });
 
     const app = await createTestApp({ llmFetch: llmFetch as typeof fetch });
@@ -876,11 +1000,13 @@ describe("AI & Voice routes integration", () => {
     expect(genRes.statusCode).toBe(201);
     const v1 = (genRes.json() as { game: { id: string; title: string; version: number } }).game;
 
-    const reviserMod = await import("../services/genres/index.js");
-    const spy = vi.spyOn(reviserMod.GENRE_REGISTRY.platformer, "validateDefinition").mockImplementationOnce((def) => ({
-      ...def,
-      hero: { ...def.hero, gravity: 120 },
-    }));
+    const validatorMod = await import("../services/stickerPlatformerValidator.js");
+    const spy = vi
+      .spyOn(validatorMod, "validateAndRepairStickerPlatformer")
+      .mockImplementationOnce((def) => ({
+        definition: { ...def, gravity: 10 },
+        report: { ok: true, repairedActs: [], actReachable: [true, true, true] },
+      }));
 
     const revRes = await app.inject({
       method: "POST",
@@ -1087,18 +1213,29 @@ describe("AI & Voice routes integration", () => {
       })
     );
 
-    const sample = structuredClone(SAMPLE_GAMES[0]);
-    sample.themeId = "custom";
-    let capturedSystemPrompt = "";
+    let capturedUserPrompt = "";
+    const bp = makeTestBlueprint({ themeId: "dinosaurs" });
     const llmFetch = vi.fn(async (_url: unknown, init?: RequestInit) => {
       const body = JSON.parse(String(init?.body ?? "{}")) as {
         messages?: Array<{ content: string }>;
       };
       const sys = body.messages?.[0]?.content ?? "";
-      if (sys.includes("ВЫБРАННАЯ ТЕМА")) {
-        capturedSystemPrompt = sys;
+      const usr = body.messages?.[1]?.content ?? "";
+      if (sys.includes("viewBox")) {
+        return makeOpenAiResponse(
+          JSON.stringify({
+            visualBrief: "Динозавр",
+            heroSvg: TEST_STICKER_SVG,
+            enemySvg: TEST_STICKER_SVG,
+            itemSvg: TEST_STICKER_SVG,
+            goalSvg: TEST_STICKER_SVG,
+          })
+        );
       }
-      return makeOpenAiResponse(JSON.stringify(sample));
+      if (usr.includes("Базовая тема:")) {
+        capturedUserPrompt = usr;
+      }
+      return makeOpenAiResponse(JSON.stringify(bp));
     });
 
     try {
@@ -1128,8 +1265,8 @@ describe("AI & Voice routes integration", () => {
       expect(res.statusCode).toBe(201);
       const game = (res.json() as { game: { themeId: string } }).game;
       expect(game.themeId).toBe("dinosaurs");
-      expect(capturedSystemPrompt).toContain("dinosaurs");
-      expect(capturedSystemPrompt).toContain("#123426");
+      expect(capturedUserPrompt).toContain("dinosaurs");
+      expect(capturedUserPrompt).toContain("Динозавры");
     } finally {
       fs.rmSync(tmpThemesDir, { recursive: true, force: true });
     }
@@ -1186,7 +1323,7 @@ describe("AI & Voice routes integration", () => {
     expect(llmFetch).not.toHaveBeenCalled();
   });
 
-  it("retries transient STT failures in voiceService and supports free mode in parseIdeaFromAudio (P1-6)", async () => {
+  it("retries transient STT failures in voiceService and routes to platformer in parseIdeaFromAudio (P1-6)", async () => {
     const mod = createModerationService();
     const themeLoader = createThemeLoader();
     const dummyLlm = new LlmClient({
@@ -1248,8 +1385,8 @@ describe("AI & Voice routes integration", () => {
       mimetype: "audio/webm",
     });
     expect(sttRetryFetch).toHaveBeenCalledTimes(3);
-    expect(capturedSysPrompt).toContain('"free"');
-    expect(parsed.mode).toBe("free");
+    expect(capturedSysPrompt).toContain('"platformer"');
+    expect(parsed.mode).toBe("platformer");
 
     // 2. Does not retry 400 or timeout
     const sttBadReq = vi.fn(async () => new Response("bad", { status: 400 }));

@@ -1,6 +1,11 @@
 import fs from "node:fs";
 import path from "node:path";
-import { hasEmoji, type GameDefinition, type ModerationViolation } from "@kids-game/shared";
+import {
+  hasEmoji,
+  sanitizeStickerSvg,
+  type GameDefinition,
+  type ModerationViolation,
+} from "@kids-game/shared";
 import { REPO_ROOT } from "../config.js";
 
 export interface BannedWordsConfig {
@@ -451,6 +456,21 @@ export function createModerationService(
         const isCustomSpriteRow =
           /(?:^|\.)(?:half|customSpriteHalf)\[\d+\]$/.test(currentPath) &&
           CUSTOM_SPRITE_HALF_ROW_REGEX.test(trimmed);
+        const isStickerSvgField =
+          /(?:^|\.)stickerPlatformer\.sprites\.(?:heroSvg|enemySvg|itemSvg|goalSvg)$/.test(
+            currentPath
+          );
+        if (isStickerSvgField) {
+          const svgCheck = sanitizeStickerSvg(trimmed);
+          if (!svgCheck.ok) {
+            violations.push({
+              type: "invalid_schema",
+              field: currentPath,
+              reason: svgCheck.reason,
+            });
+          }
+          return;
+        }
         if (
           trimmed.length === 0 ||
           HEX_COLOR_REGEX.test(trimmed) ||
@@ -519,6 +539,21 @@ export function createModerationService(
       controlsHint: definition.controlsHint,
       "hero.name": definition.hero.name,
     };
+    if (definition.stickerPlatformer) {
+      topFields["stickerPlatformer.heroName"] = definition.stickerPlatformer.heroName;
+      topFields["stickerPlatformer.victoryLine"] = definition.stickerPlatformer.victoryLine;
+      topFields["stickerPlatformer.sprites.heroLabel"] = definition.stickerPlatformer.sprites.heroLabel;
+      topFields["stickerPlatformer.sprites.enemyLabel"] = definition.stickerPlatformer.sprites.enemyLabel;
+      topFields["stickerPlatformer.sprites.itemLabel"] = definition.stickerPlatformer.sprites.itemLabel;
+      topFields["stickerPlatformer.sprites.goalLabel"] = definition.stickerPlatformer.sprites.goalLabel;
+      definition.stickerPlatformer.acts.forEach((act, i) => {
+        topFields[`stickerPlatformer.acts[${i}].title`] = act.title;
+        topFields[`stickerPlatformer.acts[${i}].introLine`] = act.introLine;
+        if (act.boss?.name) {
+          topFields[`stickerPlatformer.acts[${i}].boss.name`] = act.boss.name;
+        }
+      });
+    }
     if (definition.freeBlueprint) {
       definition.freeBlueprint.entities.forEach((ent, i) => {
         topFields[`freeBlueprint.entities[${i}].name`] = ent.name;

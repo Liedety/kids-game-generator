@@ -1,0 +1,254 @@
+{
+  "version": 2,
+  "description": "Справочник популярных детских интернет-трендов и персонажей для распознавания внешности в добром мультяшном стиле (ФТ-6 + гибридный стикер-конструктор).",
+  "characters": [
+    {
+      "id": "shark_sneakers",
+      "aliases": ["акула в кроссовках", "тралалеро", "тралалело", "тралала", "тралалело тралала", "tralalero", "tralalelo", "акула в найках", "акула в кедах", "shark sneakers"],
+      "displayName": "Акула в кроссовках",
+      "cartoonSafeBrief": "Голубая мультяшная акула с широкой доброй улыбкой, большим спинным плавником и яркими синими кроссовками с белой подошвой",
+      "suggestedAbility": "double_jump",
+      "suggestedBiome": "sky",
+      "exactPresetId": "shark_sneakers",
+      "fallbackHeroId": "shark_sneakers"
+    },
+    {
+      "id": "tung_sahur",
+      "aliases": ["тун тун тун сахур", "тун тун сахур", "тунг тунг тунг сахур", "тунг тунг", "тун тун", "сахур", "сахура", "tung tung", "tung sahur", "брейнрот", "brainrot", "палка с лицом", "деревянный барабанчик"],
+      "displayName": "Тун-Тун Сахур",
+      "cartoonSafeBrief": "Забавный мультяшный деревянный цилиндр-полено с большими глазами, доброй улыбкой, красными кроссовками и деревянной битой-палочкой в руке",
+      "suggestedAbility": "dash",
+      "suggestedBiome": "forest",
+      "exactPresetId": "tung_sahur",
+      "fallbackHeroId": "tung_sahur"
+    },
+    {
+      "id": "ballerina_cappuccina",
+      "aliases": ["балерина капучино", "балерино капучино", "балерина капучина", "балерину капучино", "ballerina cappuccina", "cappuccina", "капучино балерина", "чашка балерина"],
+      "displayName": "Балерина Капучино",
+      "cartoonSafeBrief": "Милая белая чашка капучино с кофейным сердечком на пенке, ресничками, розовой балетной пачкой и пуантами",
+      "suggestedAbility": "double_jump",
+      "suggestedBiome": "candy",
+      "exactPresetId": "ballerina_cappuccina",
+      "fallbackHeroId": "ballerina_cappuccina"
+    },
+    {
+      "id": "bombardiro_crocodilo",
+      "aliases": ["бомбардиро", "крокодило", "bombardiro", "крокодил самолет", "крокодил с пропеллером"],
+      "displayName": "Крокодил-Пилот",
+      "cartoonSafeBrief": "Весёлый зелёный мультяшный крокодил в шлеме пилота с очками, крыльями и пропеллером",
+      "suggestedAbility": "dash",
+      "suggestedBiome": "sky",
+      "exactPresetId": "bombardiro_crocodilo",
+      "fallbackHeroId": "bombardiro_crocodilo"
+    },
+    {
+      "id": "capybara",
+      "aliases": ["капибара", "capybara", "капибара с мандарином", "капибара ниндзя", "капи"],
+      "displayName": "Капибара-Ниндзя",
+      "cartoonSafeBrief": "Уютная коричневая капибара с алой повязкой ниндзя на лбу и ярким оранжевым мандарином на макушке",
+      "suggestedAbility": "dash",
+      "suggestedBiome": "forest",
+      "exactPresetId": "capybara_ninja",
+      "fallbackHeroId": "capybara_ninja"
+    },
+    {
+      "id": "minecraft_steve",
+      "aliases": ["майнкрафт", "minecraft", "стив", "крафтер", "алмазная броня", "блочный"],
+      "displayName": "Блочный Крафтер",
+      "cartoonSafeBrief": "Квадратный блочный герой в голубом алмазном шлеме, бирюзовой рубашке и синих штанах",
+      "suggestedAbility": "double_jump",
+      "suggestedBiome": "forest",
+      "exactPresetId": "block_crafter",
+      "fallbackHeroId": "block_crafter"
+    },
+    {
+      "id": "creeper",
+      "aliases": ["крипер", "creeper", "зеленый блок"],
+      "displayName": "Зелёный Блок-Слайм",
+      "cartoonSafeBrief": "Зелёный квадратный персонаж в пиксельную крапинку с забавным квадратным лицом без рук",
+      "suggestedAbility": "double_jump",
+      "suggestedBiome": "castle",
+      "exactPresetId": "creeper_block",
+      "fallbackHeroId": "creeper_block"
+    },
+    {
+      "id": "sonic",
+      "aliases": ["соник", "sonic", "синий еж", "синий ёж", "супер ежик"],
+      "displayName": "Скоростной Ёжик",
+      "cartoonSafeBrief": "Синий мультяшный ёжик с острыми колючками назад, белыми перчатками и быстрыми красными кроссовками с белой полосой",
+      "suggestedAbility": "dash",
+      "suggestedBiome": "sky",
+      "exactPresetId": "speed_hedgehog",
+      "fallbackHeroId": "speed_hedgehog"
+    },
+    {
+      "id": "mario",
+      "aliases": ["марио", "mario", "водопроводчик", "красная кепка"],
+      "displayName": "Герой в красной кепке",
+      "cartoonSafeBrief": "Весёлый мультяшный прыгун в красной кепке, синем комбинезоне с жёлтыми пуговицами и пушистыми усами",
+      "suggestedAbility": "double_jump",
+      "suggestedBiome": "forest",
+      "exactPresetId": "mario_jumper",
+      "fallbackHeroId": "mario_jumper"
+    },
+    {
+      "id": "pikachu",
+      "aliases": ["пикачу", "pikachu", "покемон", "электро мышь"],
+      "displayName": "Электро-Мышонок",
+      "cartoonSafeBrief": "Ярко-жёлтый милый зверёк с длинными ушками с чёрными кончиками, красными щёчками и хвостом-молнией",
+      "suggestedAbility": "shoot",
+      "suggestedBiome": "sky",
+      "exactPresetId": "electric_mouse",
+      "fallbackHeroId": "electric_mouse"
+    },
+    {
+      "id": "spongebob",
+      "aliases": ["спанч боб", "губка боб", "spongebob", "квадратные штаны"],
+      "displayName": "Весёлая Губка",
+      "cartoonSafeBrief": "Жёлтый прямоугольный персонаж-губка с большими голубыми глазами, белой рубашкой, красным галстуком и коричневыми шортами",
+      "suggestedAbility": "double_jump",
+      "suggestedBiome": "underwater",
+      "exactPresetId": "sponge_buddy",
+      "fallbackHeroId": "sponge_buddy"
+    },
+    {
+      "id": "spiderman",
+      "aliases": ["человек паук", "человек-паук", "спайдермен", "spiderman", "spider-man"],
+      "displayName": "Паутинный Герой",
+      "cartoonSafeBrief": "Акробат в красно-синем костюме с белыми треугольными глазами на маске и паутиной",
+      "suggestedAbility": "dash",
+      "suggestedBiome": "sky",
+      "exactPresetId": "spider_hero",
+      "fallbackHeroId": "spider_hero"
+    },
+    {
+      "id": "shrek",
+      "aliases": ["шрек", "shrek", "добрый огр"],
+      "displayName": "Зелёный Добряк",
+      "cartoonSafeBrief": "Крупный добрый зелёный огр с ушками-трубочками, белой рубашкой и коричневой жилеткой",
+      "suggestedAbility": "dash",
+      "suggestedBiome": "forest",
+      "exactPresetId": "green_ogre",
+      "fallbackHeroId": "green_ogre"
+    },
+    {
+      "id": "roblox_noob",
+      "aliases": ["роблокс", "roblox", "нуб", "роблоксер", "обби"],
+      "displayName": "Блочный Игрок",
+      "cartoonSafeBrief": "Радостный блочный персонаж с жёлтой квадратной головой, синей кофтой и зелёными штанами",
+      "suggestedAbility": "double_jump",
+      "suggestedBiome": "candy",
+      "exactPresetId": "roblox_noob",
+      "fallbackHeroId": "roblox_noob"
+    },
+    {
+      "id": "brawl_spike",
+      "aliases": ["спайк", "бравл", "brawl", "кактус спайк"],
+      "displayName": "Кактус в жилетке",
+      "cartoonSafeBrief": "Милый круглый зелёный кактус с улыбкой, фиолетовой жилеткой и жёлтым цветком на макушке",
+      "suggestedAbility": "shoot",
+      "suggestedBiome": "desert"
+    },
+    {
+      "id": "brawl_leon",
+      "aliases": ["леон", "хамелеон леон", "leon brawl"],
+      "displayName": "Ниндзя-Хамелеон",
+      "cartoonSafeBrief": "Ловкий герой в зелёной толстовке с капюшоном в виде головы хамелеона с большими круглыми глазами и леденцом",
+      "suggestedAbility": "shoot",
+      "suggestedBiome": "candy"
+    },
+    {
+      "id": "fnaf_freddy",
+      "aliases": ["фнаф", "fnaf", "фредди", "мишка фредди", "аниматроник"],
+      "displayName": "Плюшевый Мишка Фредди",
+      "cartoonSafeBrief": "Добрый мультяшный бурый медвежонок-музыкант в маленьком чёрном цилиндре, с красным бантиком",
+      "suggestedAbility": "shoot",
+      "suggestedBiome": "castle",
+      "exactPresetId": "friendly_bear",
+      "fallbackHeroId": "friendly_bear"
+    },
+    {
+      "id": "huggy_wuggy",
+      "aliases": ["хагги вагги", "хагги", "huggy", "поппи плейтайм", "синий монстрик"],
+      "displayName": "Пушистый Синий Монстрик",
+      "cartoonSafeBrief": "Добрый длиннолапый синий пушистый монстрик с жёлтыми варежками и весёлой мультяшной улыбкой",
+      "suggestedAbility": "double_jump",
+      "suggestedBiome": "candy",
+      "exactPresetId": "huggy_plush",
+      "fallbackHeroId": "huggy_plush"
+    },
+    {
+      "id": "skibidi",
+      "aliases": ["скибиди", "skibidi", "камерамен", "тв мен", "спикермен"],
+      "displayName": "Камера-Агент",
+      "cartoonSafeBrief": "Смешной мультяшный агент-робот с ретро-кинокамерой вместо головы, ярким объективом и стильным галстуком",
+      "suggestedAbility": "shoot",
+      "suggestedBiome": "space",
+      "exactPresetId": "skibidi_cam",
+      "fallbackHeroId": "skibidi_cam"
+    },
+    {
+      "id": "stitch",
+      "aliases": ["стич", "stitch", "лило и стич"],
+      "displayName": "Голубой Инопланетянин",
+      "cartoonSafeBrief": "Очаровательный голубой пушистый пришелец с огромными розовыми внутри ушами, крупным носом и весёлыми глазами",
+      "suggestedAbility": "double_jump",
+      "suggestedBiome": "underwater"
+    },
+    {
+      "id": "naruto",
+      "aliases": ["наруто", "naruto", "аниме ниндзя", "шиноби"],
+      "displayName": "Рыжий Шиноби",
+      "cartoonSafeBrief": "Юный ниндзя с торчащими жёлтыми волосами, металлической повязкой на лбу и ярко-оранжевой курткой",
+      "suggestedAbility": "dash",
+      "suggestedBiome": "forest"
+    },
+    {
+      "id": "labubu",
+      "aliases": ["лабубу", "labubu", "монстрик ушастик"],
+      "displayName": "Ушастый Зубастик Лабубу",
+      "cartoonSafeBrief": "Милый пушистый эльф-монстрик с длинными кроличьими ушками, большими блестящими глазами и озорной улыбкой",
+      "suggestedAbility": "double_jump",
+      "suggestedBiome": "forest",
+      "exactPresetId": "labubu",
+      "fallbackHeroId": "labubu"
+    },
+    {
+      "id": "kuromi",
+      "aliases": ["куроми", "kuromi", "хелло китти", "хэллоу китти", "hello kitty", "мелоди"],
+      "displayName": "Кошечка в колпаке",
+      "cartoonSafeBrief": "Белая мультяшная кошечка-зайка в стильном тёмном шутовском капюшоне с розовым бантиком и милой мордочкой",
+      "suggestedAbility": "double_jump",
+      "suggestedBiome": "candy"
+    },
+    {
+      "id": "banana_cat",
+      "aliases": ["кот банан", "банан кот", "banana cat", "банановый кот"],
+      "displayName": "Кот-Банан",
+      "cartoonSafeBrief": "Милый белый котёнок внутри раскрытой жёлтой банановой кожуры с большими выразительными глазами",
+      "suggestedAbility": "double_jump",
+      "suggestedBiome": "candy"
+    },
+    {
+      "id": "sans",
+      "aliases": ["санс", "sans", "андертейл", "undertale"],
+      "displayName": "Скелетик в синей толстовке",
+      "cartoonSafeBrief": "Дружелюбный мультяшный скелетик в ярко-синей толстовке с голубым огоньком глаза",
+      "suggestedAbility": "shoot",
+      "suggestedBiome": "castle",
+      "exactPresetId": "sans_buddy",
+      "fallbackHeroId": "sans_buddy"
+    },
+    {
+      "id": "robot",
+      "aliases": ["робот", "киборг", "андроид", "мех", "robot"],
+      "displayName": "Робот-Исследователь",
+      "cartoonSafeBrief": "Дружелюбный округлый робот с антенной-лампочкой на голове, светящимися голубыми глазами на экране",
+      "suggestedAbility": "shoot",
+      "suggestedBiome": "space",
+      "exactPresetId": "robot_buddy",
+      "fallbackHeroId": "robot_buddy"
+    }
+  ]
+}

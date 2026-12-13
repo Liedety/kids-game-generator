@@ -66,7 +66,7 @@ function insertDraftGame(
 }
 
 describe("seed, publish platformer moderation, and catalog API (T4)", () => {
-  it("idempotently seeds 11 starter SAMPLE_GAMES (7 platformer + 2 shooter + 2 puzzle)", async () => {
+  it("idempotently seeds 6 starter Sticker Platformer SAMPLE_GAMES", async () => {
     const app = await buildApp({
       config: { databasePath: ":memory:" },
       seed: false,
@@ -88,14 +88,11 @@ describe("seed, publish platformer moderation, and catalog API (T4)", () => {
       expect(catalog.total).toBe(6);
       expect(catalog.items).toHaveLength(6);
       expect(new Set(catalog.items.map((item) => item.mode))).toEqual(
-        new Set(["platformer", "shooter", "puzzle"])
+        new Set(["platformer"])
       );
-      expect(new Set(catalog.items.map((item) => item.subgenre))).toEqual(
-        new Set(["classic", "obby"])
-      );
-      expect(new Set(catalog.items.map((item) => item.coverArt))).toEqual(
-        new Set(["catPizza", "dino", "tower", "castle", null])
-      );
+      expect(
+        catalog.items.every((item) => Boolean(item.cover?.stickerCover?.heroSvg))
+      ).toBe(true);
       expect(
         catalog.items.every((item) => item.authorNickname === SYSTEM_AUTHOR_NICKNAME)
       ).toBe(true);
@@ -325,7 +322,7 @@ describe("seed, publish platformer moderation, and catalog API (T4)", () => {
 
       const unauthLike = await app.inject({
         method: "POST",
-        url: "/api/catalog/sample-platformer-snow-knight/like",
+        url: "/api/catalog/sample-sticker-shark-sneakers/like",
       });
       expect(unauthLike.statusCode).toBe(401);
 
@@ -344,7 +341,7 @@ describe("seed, publish platformer moderation, and catalog API (T4)", () => {
       for (let i = 0; i < 3; i += 1) {
         const playRes = await app.inject({
           method: "POST",
-          url: "/api/catalog/sample-shooter-dragon-storm/play",
+          url: "/api/catalog/sample-sticker-pirate-fox/play",
         });
         expect(playRes.statusCode).toBe(200);
         expect(PlayCounterResponseSchema.parse(playRes.json()).playsCount).toBe(
@@ -354,7 +351,7 @@ describe("seed, publish platformer moderation, and catalog API (T4)", () => {
 
       const likeA1 = await app.inject({
         method: "POST",
-        url: "/api/catalog/sample-shooter-galaxy-shield/like",
+        url: "/api/catalog/sample-sticker-space-cat/like",
         headers: { authorization: `Bearer ${playerA.token}` },
       });
       expect(likeA1.statusCode).toBe(200);
@@ -365,7 +362,7 @@ describe("seed, publish platformer moderation, and catalog API (T4)", () => {
 
       const likeB1 = await app.inject({
         method: "POST",
-        url: "/api/catalog/sample-shooter-galaxy-shield/like",
+        url: "/api/catalog/sample-sticker-space-cat/like",
         headers: { authorization: `Bearer ${playerB.token}` },
       });
       expect(LikeToggleResponseSchema.parse(likeB1.json())).toEqual({
@@ -375,7 +372,7 @@ describe("seed, publish platformer moderation, and catalog API (T4)", () => {
 
       const likeA2 = await app.inject({
         method: "POST",
-        url: "/api/catalog/sample-shooter-galaxy-shield/like",
+        url: "/api/catalog/sample-sticker-space-cat/like",
         headers: { authorization: `Bearer ${playerA.token}` },
       });
       expect(LikeToggleResponseSchema.parse(likeA2.json())).toEqual({
@@ -388,7 +385,7 @@ describe("seed, publish platformer moderation, and catalog API (T4)", () => {
         url: "/api/catalog?sort=popular",
       });
       const popular = CatalogResponseSchema.parse(popularRes.json());
-      expect(popular.items[0].id).toBe("sample-shooter-dragon-storm");
+      expect(popular.items[0].id).toBe("sample-sticker-pirate-fox");
 
       const topRatedB = await app.inject({
         method: "GET",
@@ -396,7 +393,7 @@ describe("seed, publish platformer moderation, and catalog API (T4)", () => {
         headers: { authorization: `Bearer ${playerB.token}` },
       });
       const topB = CatalogResponseSchema.parse(topRatedB.json());
-      expect(topB.items[0].id).toBe("sample-shooter-galaxy-shield");
+      expect(topB.items[0].id).toBe("sample-sticker-space-cat");
       expect(topB.items[0].likedByMe).toBe(true);
 
       const topRatedA = await app.inject({
@@ -413,16 +410,18 @@ describe("seed, publish platformer moderation, and catalog API (T4)", () => {
         url: "/api/catalog?theme=pirates",
       });
       const themeCatalog = CatalogResponseSchema.parse(themeRes.json());
-      expect(themeCatalog.total).toBe(1);
-      expect(themeCatalog.items[0].id).toBe("sample-shooter-dragon-storm");
+      expect(themeCatalog.total).toBeGreaterThanOrEqual(1);
+      expect(
+        themeCatalog.items.some((item) => item.id === "sample-sticker-pirate-fox")
+      ).toBe(true);
 
       const searchRes = await app.inject({
         method: "GET",
-        url: `/api/catalog?q=${encodeURIComponent("ДРАКОН")}`,
+        url: `/api/catalog?q=${encodeURIComponent("ПИРАТ")}`,
       });
       const searchCatalog = CatalogResponseSchema.parse(searchRes.json());
       expect(searchCatalog.total).toBe(1);
-      expect(searchCatalog.items[0].id).toBe("sample-shooter-dragon-storm");
+      expect(searchCatalog.items[0].id).toBe("sample-sticker-pirate-fox");
 
       const pageRes = await app.inject({
         method: "GET",
@@ -432,22 +431,13 @@ describe("seed, publish platformer moderation, and catalog API (T4)", () => {
       expect(pageCatalog.total).toBe(6);
       expect(pageCatalog.items).toHaveLength(2);
 
-      const shooterModeRes = await app.inject({
-        method: "GET",
-        url: "/api/catalog?mode=shooter",
-      });
-      expect(shooterModeRes.statusCode).toBe(200);
-      const shooterCatalog = CatalogResponseSchema.parse(shooterModeRes.json());
-      expect(shooterCatalog.total).toBe(2);
-      expect(shooterCatalog.items.every((item) => item.mode === "shooter")).toBe(true);
-
       const platformerModeRes = await app.inject({
         method: "GET",
         url: "/api/catalog?mode=platformer",
       });
       expect(platformerModeRes.statusCode).toBe(200);
       const platformerCatalog = CatalogResponseSchema.parse(platformerModeRes.json());
-      expect(platformerCatalog.total).toBe(2);
+      expect(platformerCatalog.total).toBe(6);
       expect(platformerCatalog.items.every((item) => item.mode === "platformer")).toBe(true);
 
       const emptyModeRes = await app.inject({

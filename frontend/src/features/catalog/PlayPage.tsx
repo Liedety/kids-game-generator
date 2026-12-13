@@ -14,7 +14,10 @@ import {
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { ApiClientError, apiClient } from "../../api/client.ts";
 import { TactileButton } from "../../components/TactileButton.tsx";
-import { PlatformerStage } from "../../engine/PlatformerStage.tsx";
+import {
+  StickerPlatformerStage,
+  type StickerStageMenuAction,
+} from "../../engine/stickerEngine/StickerPlatformerStage.tsx";
 import { useAuth } from "../auth/AuthContext.tsx";
 import { shareGameLink } from "./shareLink.ts";
 
@@ -180,6 +183,75 @@ export function PlayPage() {
 
   const isAuthor = user?.id === game.authorId;
 
+  if (game.definition.stickerPlatformer) {
+    const playMenuActions: StickerStageMenuAction[] = [
+      ...(game.status === "published"
+        ? [
+            {
+              id: "like",
+              label: `${game.likedByMe ? "Нравится" : "Лайк"} (${game.likesCount})`,
+              icon: <Heart size={16} fill={game.likedByMe ? "#FF5A36" : "none"} />,
+              variant: (game.likedByMe ? "coral" : "white") as "coral" | "white",
+              disabled: liking,
+              onClick: () => void handleToggleLike(),
+            },
+            ...(!isAuthor
+              ? [
+                  {
+                    id: "remix",
+                    label: "Ремикс",
+                    icon: <Copy size={16} />,
+                    variant: "white" as const,
+                    disabled: remixing,
+                    onClick: () => void handleRemix(),
+                  },
+                ]
+              : []),
+            {
+              id: "share",
+              label: shareFeedback ?? "Поделиться",
+              icon: shareFeedback ? <Check size={16} /> : <Share2 size={16} />,
+              variant: "white" as const,
+              onClick: () => void handleShare(),
+            },
+          ]
+        : []),
+      ...(isAuthor && game.status !== "published"
+        ? [
+            {
+              id: "publish",
+              label: "Выложить",
+              icon: <Globe size={16} />,
+              variant: "coral" as const,
+              disabled: publishing,
+              onClick: () => void handlePublish(),
+            },
+          ]
+        : []),
+    ];
+
+    return (
+      <div className="studio-fullscreen-play">
+        <StickerPlatformerStage
+          game={game.definition}
+          title={game.title}
+          bootKey={`${game.id}-v${game.version}`}
+          fullscreen
+          onBack={() => navigate("/games")}
+          onEdit={
+            isAuthor
+              ? () =>
+                  navigate(`/editor/${game.id}`, {
+                    state: { game, tab: "edit" },
+                  })
+              : undefined
+          }
+          menuActions={playMenuActions}
+        />
+      </div>
+    );
+  }
+
   return (
     <div className="gbc-play-page">
       {/* Compact Single-Row Top Bar */}
@@ -294,8 +366,12 @@ export function PlayPage() {
         </div>
       )}
 
-      {/* Modular 2D Pixel-Art Console */}
-      <PlatformerStage game={game.definition} bootKey={`${game.id}-v${game.version}`} />
+      <div className="studio-empty-stage">
+        <p>Эта игра в устаревшем формате. Создай новую игру голосом.</p>
+        <Link to="/create" className="studio-btn-primary">
+          Создать игру
+        </Link>
+      </div>
     </div>
   );
 }

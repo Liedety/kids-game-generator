@@ -1,3667 +1,608 @@
 import type { GameDefinition } from "../schemas/game.js";
+import type { StickerActDef, StickerBiome } from "../schemas/stickerPlatformer.js";
+import {
+  STICKER_ENEMY_SVGS,
+  STICKER_GOAL_SVGS,
+  STICKER_HERO_SVGS,
+  STICKER_ITEM_SVGS,
+} from "../utils/stickerFallbacks.js";
 
 export interface SampleGameEntry {
   id: string;
   definition: GameDefinition;
 }
 
+const BIOME_COLORS: Record<
+  StickerBiome,
+  { skyTop: string; skyBottom: string; groundTop: string; groundBody: string; platColor: string }
+> = {
+  sky: { skyTop: "#7DD3FC", skyBottom: "#E0F2FE", groundTop: "#22C55E", groundBody: "#B45309", platColor: "#F59E0B" },
+  forest: { skyTop: "#BAE6FD", skyBottom: "#ECFDF5", groundTop: "#10B981", groundBody: "#78350F", platColor: "#14B8A6" },
+  candy: { skyTop: "#FBCFE8", skyBottom: "#FFF1F2", groundTop: "#F472B6", groundBody: "#9D174D", platColor: "#FB7185" },
+  space: { skyTop: "#1E1B4B", skyBottom: "#312E81", groundTop: "#38BDF8", groundBody: "#1E293B", platColor: "#818CF8" },
+  desert: { skyTop: "#FDE68A", skyBottom: "#FFFBEB", groundTop: "#F59E0B", groundBody: "#92400E", platColor: "#D97706" },
+  snow: { skyTop: "#93C5FD", skyBottom: "#F0F9FF", groundTop: "#E0F2FE", groundBody: "#475569", platColor: "#38BDF8" },
+  castle: { skyTop: "#CBD5E1", skyBottom: "#F1F5F9", groundTop: "#64748B", groundBody: "#334155", platColor: "#94A3B8" },
+  underwater: { skyTop: "#0EA5E9", skyBottom: "#BAE6FD", groundTop: "#14B8A6", groundBody: "#0F766E", platColor: "#06B6D4" },
+};
+
+function makeRunAct(
+  index: 0 | 1 | 2,
+  title: string,
+  introLine: string,
+  biome: StickerBiome
+): StickerActDef {
+  const c = BIOME_COLORS[biome];
+  return {
+    index,
+    title,
+    introLine,
+    archetype: "run",
+    biome,
+    ...c,
+    worldWidth: 2200,
+    worldHeight: 480,
+    spawn: { x: 80, y: 360 },
+    goal: { x: 2040, y: 356 },
+    platforms: [
+      { id: "g1", x: 0, y: 420, w: 680, h: 60, kind: "solid" },
+      { id: "qb1", x: 250, y: 315, w: 46, h: 36, kind: "qblock", qReward: "coins" },
+      { id: "p1", x: 350, y: 345, w: 130, h: 22, kind: "solid" },
+      { id: "b1", x: 560, y: 404, w: 64, h: 16, kind: "bounce" },
+      { id: "p2", x: 640, y: 260, w: 140, h: 22, kind: "solid" },
+      { id: "g2", x: 760, y: 420, w: 650, h: 60, kind: "solid" },
+      { id: "bs1", x: 810, y: 406, w: 96, h: 14, kind: "boost" },
+      { id: "p3", x: 960, y: 340, w: 140, h: 22, kind: "moving", moveAxis: "x", moveRange: 80, moveSpeed: 70 },
+      { id: "p4", x: 1220, y: 280, w: 130, h: 22, kind: "solid" },
+      { id: "p5", x: 1460, y: 360, w: 120, h: 22, kind: "crumbling" },
+      { id: "g3", x: 1620, y: 420, w: 580, h: 60, kind: "solid" },
+      { id: "qb2", x: 1680, y: 310, w: 46, h: 36, kind: "qblock", qReward: "shield" },
+      { id: "p6", x: 1760, y: 335, w: 120, h: 22, kind: "solid" },
+    ],
+    hazards: [
+      { x: 1090, y: 402, w: 64, h: 18 },
+    ],
+    enemies: [
+      { id: "e1", x: 420, y: 376, w: 44, h: 44, speed: 75, range: 110, fly: false },
+      { id: "e2", x: 1040, y: 376, w: 44, h: 44, speed: 85, range: 110, fly: false },
+      { id: "e3", x: 1840, y: 376, w: 44, h: 44, speed: 90, range: 110, fly: false },
+    ],
+    items: [
+      { id: "i1", x: 390, y: 300 },
+      { id: "i2", x: 690, y: 215 },
+      { id: "i3", x: 1010, y: 295 },
+      { id: "i4", x: 1270, y: 235 },
+      { id: "i5", x: 1510, y: 315 },
+      { id: "i6", x: 1790, y: 290 },
+    ],
+    checkpoints: [{ id: "cp1", x: 880, y: 372 }],
+  };
+}
+
+function makeTowerAct(
+  index: 0 | 1 | 2,
+  title: string,
+  introLine: string,
+  biome: StickerBiome
+): StickerActDef {
+  const c = BIOME_COLORS[biome];
+  return {
+    index,
+    title,
+    introLine,
+    archetype: "tower",
+    biome,
+    ...c,
+    worldWidth: 960,
+    worldHeight: 1120,
+    spawn: { x: 120, y: 980 },
+    goal: { x: 740, y: 276 },
+    platforms: [
+      { id: "base", x: 0, y: 1060, w: 960, h: 60, kind: "solid" },
+      { id: "t1", x: 210, y: 982, w: 175, h: 22, kind: "solid" },
+      { id: "t2", x: 430, y: 904, w: 175, h: 22, kind: "solid" },
+      { id: "t3", x: 560, y: 826, w: 175, h: 22, kind: "solid" },
+      { id: "t4", x: 370, y: 748, w: 175, h: 22, kind: "moving", moveAxis: "x", moveRange: 65, moveSpeed: 65 },
+      { id: "t5", x: 180, y: 670, w: 175, h: 22, kind: "solid" },
+      { id: "tqb1", x: 245, y: 565, w: 46, h: 36, kind: "qblock", qReward: "shield" },
+      { id: "t6", x: 360, y: 592, w: 175, h: 22, kind: "solid" },
+      { id: "t7", x: 545, y: 514, w: 175, h: 22, kind: "solid" },
+      { id: "t8", x: 365, y: 436, w: 175, h: 22, kind: "solid" },
+      { id: "top", x: 530, y: 358, w: 310, h: 26, kind: "solid" },
+    ],
+    hazards: [],
+    enemies: [
+      { id: "te1", x: 495, y: 860, w: 44, h: 44, speed: 62, range: 50, fly: false },
+      { id: "te2", x: 615, y: 470, w: 44, h: 44, speed: 66, range: 50, fly: false },
+    ],
+    items: [
+      { id: "ti1", x: 295, y: 940 },
+      { id: "ti2", x: 515, y: 862 },
+      { id: "ti3", x: 645, y: 784 },
+      { id: "ti4", x: 265, y: 628 },
+      { id: "ti5", x: 450, y: 394 },
+      { id: "ti6", x: 620, y: 312 },
+    ],
+    updrafts: [{ id: "tu1", x: 755, y: 540, w: 74, h: 240, power: 1500 }],
+    checkpoints: [{ id: "tcp1", x: 240, y: 622 }],
+  };
+}
+
+function makeObbyAct(
+  index: 0 | 1 | 2,
+  title: string,
+  introLine: string,
+  biome: StickerBiome
+): StickerActDef {
+  const c = BIOME_COLORS[biome];
+  return {
+    index,
+    title,
+    introLine,
+    archetype: "obby",
+    biome,
+    ...c,
+    worldWidth: 2000,
+    worldHeight: 500,
+    spawn: { x: 80, y: 320 },
+    goal: { x: 1840, y: 276 },
+    platforms: [
+      { id: "o1", x: 20, y: 390, w: 240, h: 36, kind: "solid" },
+      { id: "o2", x: 320, y: 350, w: 130, h: 22, kind: "solid" },
+      { id: "o3", x: 510, y: 300, w: 130, h: 22, kind: "crumbling" },
+      { id: "o4", x: 710, y: 330, w: 170, h: 26, kind: "solid" },
+      { id: "ob1", x: 770, y: 314, w: 62, h: 16, kind: "bounce" },
+      { id: "o5", x: 920, y: 220, w: 140, h: 22, kind: "solid" },
+      { id: "o6", x: 1130, y: 270, w: 140, h: 22, kind: "moving", moveAxis: "y", moveRange: 55, moveSpeed: 65 },
+      { id: "o7", x: 1340, y: 320, w: 160, h: 26, kind: "solid" },
+      { id: "o8", x: 1560, y: 300, w: 120, h: 22, kind: "crumbling" },
+      { id: "o9", x: 1740, y: 340, w: 220, h: 36, kind: "solid" },
+    ],
+    hazards: [],
+    enemies: [
+      { id: "oe1", x: 960, y: 176, w: 42, h: 42, speed: 60, range: 50, fly: true },
+      { id: "oe2", x: 1400, y: 276, w: 44, h: 44, speed: 70, range: 60, fly: false },
+    ],
+    items: [
+      { id: "oi1", x: 370, y: 305 },
+      { id: "oi2", x: 560, y: 255 },
+      { id: "oi3", x: 970, y: 175 },
+      { id: "oi4", x: 1185, y: 220 },
+      { id: "oi5", x: 1605, y: 255 },
+    ],
+    keys: [{ id: "ok1", x: 990, y: 175 }],
+    checkpoints: [{ id: "ocp1", x: 740, y: 282 }],
+  };
+}
+
+function makeBossAct(
+  index: 0 | 1 | 2,
+  title: string,
+  introLine: string,
+  biome: StickerBiome,
+  bossName: string,
+  pattern: "hop" | "charge" | "shoot"
+): StickerActDef {
+  const c = BIOME_COLORS[biome];
+  return {
+    index,
+    title,
+    introLine,
+    archetype: "boss",
+    biome,
+    ...c,
+    worldWidth: 1080,
+    worldHeight: 480,
+    spawn: { x: 90, y: 360 },
+    goal: { x: 940, y: 356 },
+    platforms: [
+      { id: "arena", x: 0, y: 420, w: 1080, h: 60, kind: "solid" },
+      { id: "bl", x: 130, y: 335, w: 150, h: 22, kind: "solid" },
+      { id: "bqb1", x: 185, y: 235, w: 46, h: 36, kind: "qblock", qReward: "heart" },
+      { id: "bm", x: 450, y: 270, w: 180, h: 22, kind: "solid" },
+      { id: "br", x: 790, y: 335, w: 150, h: 22, kind: "solid" },
+      { id: "bqb2", x: 845, y: 235, w: 46, h: 36, kind: "qblock", qReward: "shield" },
+      { id: "bb1", x: 330, y: 404, w: 62, h: 16, kind: "bounce" },
+    ],
+    hazards: [],
+    enemies: [],
+    items: [
+      { id: "bi1", x: 190, y: 280 },
+      { id: "bi2", x: 525, y: 220 },
+      { id: "bi3", x: 850, y: 280 },
+    ],
+    checkpoints: [{ id: "bcp1", x: 90, y: 372 }],
+    boss: {
+      name: bossName,
+      x: 680,
+      y: 342,
+      w: 78,
+      h: 78,
+      hp: 4,
+      pattern,
+    },
+  };
+}
+
 export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
   {
-    "id": "sample-platformer-snow-knight",
-    "definition": {
-      "mode": "platformer",
-      "subgenre": "classic",
-      "title": "Рыцарь Снежного Пика",
-      "summary": "Пройди через туманный лес и ледяные склоны к башне замка.",
-      "introLine": "Рыцарь спешит на вершину Снежного Пика за короной!",
-      "victoryLine": "Корона возвращена! Замок снова в безопасности!",
-      "genre": "Классика",
-      "themeId": "detectives",
-      "accentColor": "#6EC1E4",
-      "coverArt": "castle",
-      "controlsHint": "Стрелки — бег, A — прыжок, B — рывок",
-      "difficulty": "normal",
-      "palette": {
-        "sky": "#1E2D45",
-        "ground": "#4A6B5D",
-        "platform": "#7C8FA6",
-        "accent": "#6EC1E4",
-        "hazard": "#C9483B"
+    id: "sample-sticker-shark-sneakers",
+    definition: {
+      mode: "platformer",
+      subgenre: "classic",
+      title: "Супер-Акула в кроссовках",
+      summary: "Акула в синих кроссовках прыгает по облакам, обходит крабов-дронов и побеждает Мега-Краба.",
+      introLine: "Акула шнурует кроссовки и выпрыгивает на небесный мост!",
+      victoryLine: "Ура! Акула дошла до портала и собрала все золотые звёзды!",
+      genre: "Стикер-платформер",
+      themeId: "space",
+      accentColor: "#FF5A36",
+      coverArt: "tower",
+      controlsHint: "Стик — бег, A — прыжок, B — двойной прыжок",
+      difficulty: "normal",
+      palette: {
+        sky: "#7DD3FC",
+        ground: "#22C55E",
+        platform: "#F59E0B",
+        accent: "#FF5A36",
+        hazard: "#EF4444",
       },
-      "hero": {
-        "name": "Рыцарь",
-        "sprite": "knight",
-        "color": "#E3B341",
-        "speed": 78,
-        "jumpForce": 158,
-        "gravity": 325,
-        "maxJumps": 2,
-        "dashEnabled": true,
-        "action": "dash",
-        "hat": "crown",
-        "accessory": "cape",
-        "accessoryColor": "#6EC1E4"
+      hero: {
+        name: "Акула в кроссовках",
+        sprite: "shark",
+        color: "#38BDF8",
+        speed: 80,
+        jumpForce: 160,
+        gravity: 320,
+        maxJumps: 2,
+        dashEnabled: false,
+        action: "dash",
+        hat: "none",
+        accessory: "none",
       },
-      "level": {
-        "biome": "forest",
-        "weather": "clouds",
-        "visualStyle": {
-          "backdrop": "sky_day",
-          "bgMotif": "trees",
-          "tileStyle": "grass",
-          "propStyle": "flowers",
-          "hazardStyle": "thorns"
+      stickerPlatformer: {
+        version: 2,
+        heroName: "Акула в кроссовках",
+        ability: "double_jump",
+        speed: 255,
+        jumpPower: 540,
+        gravity: 1320,
+        lives: 3,
+        victoryLine: "Супер-Акула покорила небо и победила Мега-Краба!",
+        sprites: {
+          heroSvg: STICKER_HERO_SVGS.shark_sneakers,
+          enemySvg: STICKER_ENEMY_SVGS.crab_drone,
+          itemSvg: STICKER_ITEM_SVGS.gold_star,
+          goalSvg: STICKER_GOAL_SVGS.portal,
+          heroLabel: "Акула в кроссовках",
+          enemyLabel: "Краб-дрон",
+          itemLabel: "Золотая звезда",
+          goalLabel: "Небесный портал",
+          visualBrief: "Голубая акула в синих кроссовках на белой подошве",
         },
-        "width": 1081,
-        "height": 144,
-        "spawn": {
-          "x": 18,
-          "y": 114
-        },
-        "goal": {
-          "x": 1047,
-          "y": 66,
-          "sprite": "flag"
-        },
-        "itemSprite": "coin",
-        "platforms": [
-          {
-            "x": 0,
-            "y": 124,
-            "w": 70,
-            "h": 16,
-            "kind": "solid"
-          },
-          {
-            "x": 74,
-            "y": 122,
-            "w": 18,
-            "h": 7,
-            "kind": "bounce"
-          },
-          {
-            "x": 112,
-            "y": 112,
-            "w": 32,
-            "h": 16,
-            "kind": "solid"
-          },
-          {
-            "x": 158,
-            "y": 112,
-            "w": 104,
-            "h": 16,
-            "kind": "solid"
-          },
-          {
-            "x": 160,
-            "y": 88,
-            "w": 36,
-            "h": 7,
-            "kind": "solid"
-          },
-          {
-            "x": 214,
-            "y": 78,
-            "w": 40,
-            "h": 7,
-            "kind": "solid"
-          },
-          {
-            "x": 278,
-            "y": 100,
-            "w": 40,
-            "h": 16,
-            "kind": "solid"
-          },
-          {
-            "x": 341,
-            "y": 100,
-            "w": 64,
-            "h": 16,
-            "kind": "solid"
-          },
-          {
-            "x": 429,
-            "y": 100,
-            "w": 128,
-            "h": 16,
-            "kind": "solid"
-          },
-          {
-            "x": 447,
-            "y": 78,
-            "w": 32,
-            "h": 7,
-            "kind": "solid"
-          },
-          {
-            "x": 485,
-            "y": 62,
-            "w": 46,
-            "h": 7,
-            "kind": "solid"
-          },
-          {
-            "x": 581,
-            "y": 100,
-            "w": 40,
-            "h": 16,
-            "kind": "solid"
-          },
-          {
-            "x": 623,
-            "y": 100,
-            "w": 28,
-            "h": 8,
-            "kind": "bounce",
-            "bounceForce": 215
-          },
-          {
-            "x": 655,
-            "y": 66,
-            "w": 44,
-            "h": 7,
-            "kind": "solid"
-          },
-          {
-            "x": 703,
-            "y": 88,
-            "w": 48,
-            "h": 16,
-            "kind": "solid"
-          },
-          {
-            "x": 776,
-            "y": 88,
-            "w": 40,
-            "h": 16,
-            "kind": "solid"
-          },
-          {
-            "x": 822,
-            "y": 74,
-            "w": 40,
-            "h": 7,
-            "kind": "solid"
-          },
-          {
-            "x": 870,
-            "y": 66,
-            "w": 44,
-            "h": 7,
-            "kind": "solid"
-          },
-          {
-            "x": 920,
-            "y": 76,
-            "w": 52,
-            "h": 16,
-            "kind": "solid"
-          },
-          {
-            "x": 993,
-            "y": 76,
-            "w": 76,
-            "h": 16,
-            "kind": "solid"
-          }
+        acts: [
+          makeRunAct(0, "Небесный мост", "Разбегись по радужным мосткам и перепрыгни крабов!", "sky"),
+          makeObbyAct(1, "Облачное обби", "Ловко скачи по тающим облачкам к порталу!", "underwater"),
+          makeBossAct(2, "Арена Мега-Краба", "Прыгай на Мега-Краба сверху 4 раза, чтобы открыть портал!", "sky", "Мега-Краб", "hop"),
         ],
-        "enemies": [
-          {
-            "x": 208,
-            "y": 104,
-            "sprite": "slime",
-            "behavior": "jumper",
-            "speed": 26,
-            "range": 20,
-            "stompable": true
-          },
-          {
-            "x": 515,
-            "y": 92,
-            "sprite": "slime",
-            "behavior": "jumper",
-            "speed": 26,
-            "range": 20,
-            "stompable": true
-          },
-          {
-            "x": 892,
-            "y": 58,
-            "sprite": "slime",
-            "behavior": "jumper",
-            "speed": 26,
-            "range": 12,
-            "stompable": true
-          }
-        ],
-        "coins": [
-          {
-            "x": 40,
-            "y": 114
-          },
-          {
-            "x": 54,
-            "y": 114
-          },
-          {
-            "x": 84,
-            "y": 98
-          },
-          {
-            "x": 100,
-            "y": 92
-          },
-          {
-            "x": 186,
-            "y": 102
-          },
-          {
-            "x": 226,
-            "y": 102
-          },
-          {
-            "x": 178,
-            "y": 78
-          },
-          {
-            "x": 391,
-            "y": 90
-          },
-          {
-            "x": 663,
-            "y": 56
-          },
-          {
-            "x": 677,
-            "y": 50
-          },
-          {
-            "x": 691,
-            "y": 56
-          },
-          {
-            "x": 842,
-            "y": 64
-          },
-          {
-            "x": 886,
-            "y": 56
-          },
-          {
-            "x": 900,
-            "y": 56
-          },
-          {
-            "x": 1013,
-            "y": 66
-          },
-          {
-            "x": 1027,
-            "y": 66
-          }
-        ],
-        "checkpoints": [
-          {
-            "x": 353,
-            "y": 92
-          },
-          {
-            "x": 940,
-            "y": 68
-          }
-        ],
-        "teleports": [],
-        "powerUps": [
-          {
-            "x": 234,
-            "y": 64,
-            "kind": "speed"
-          }
-        ],
-        "name": "Лесная тропа",
-        "keys": [
-          {
-            "x": 508,
-            "y": 51
-          }
-        ]
       },
-      "levels": [
-        {
-          "biome": "forest",
-          "weather": "clouds",
-          "visualStyle": {
-            "backdrop": "sky_day",
-            "bgMotif": "trees",
-            "tileStyle": "grass",
-            "propStyle": "flowers",
-            "hazardStyle": "thorns"
-          },
-          "width": 1081,
-          "height": 144,
-          "spawn": {
-            "x": 18,
-            "y": 114
-          },
-          "goal": {
-            "x": 1047,
-            "y": 66,
-            "sprite": "flag"
-          },
-          "itemSprite": "coin",
-          "platforms": [
-            {
-              "x": 0,
-              "y": 124,
-              "w": 70,
-              "h": 16,
-              "kind": "solid"
-            },
-            {
-              "x": 74,
-              "y": 122,
-              "w": 18,
-              "h": 7,
-              "kind": "bounce"
-            },
-            {
-              "x": 112,
-              "y": 112,
-              "w": 32,
-              "h": 16,
-              "kind": "solid"
-            },
-            {
-              "x": 158,
-              "y": 112,
-              "w": 104,
-              "h": 16,
-              "kind": "solid"
-            },
-            {
-              "x": 160,
-              "y": 88,
-              "w": 36,
-              "h": 7,
-              "kind": "solid"
-            },
-            {
-              "x": 214,
-              "y": 78,
-              "w": 40,
-              "h": 7,
-              "kind": "solid"
-            },
-            {
-              "x": 278,
-              "y": 100,
-              "w": 40,
-              "h": 16,
-              "kind": "solid"
-            },
-            {
-              "x": 341,
-              "y": 100,
-              "w": 64,
-              "h": 16,
-              "kind": "solid"
-            },
-            {
-              "x": 429,
-              "y": 100,
-              "w": 128,
-              "h": 16,
-              "kind": "solid"
-            },
-            {
-              "x": 447,
-              "y": 78,
-              "w": 32,
-              "h": 7,
-              "kind": "solid"
-            },
-            {
-              "x": 485,
-              "y": 62,
-              "w": 46,
-              "h": 7,
-              "kind": "solid"
-            },
-            {
-              "x": 581,
-              "y": 100,
-              "w": 40,
-              "h": 16,
-              "kind": "solid"
-            },
-            {
-              "x": 623,
-              "y": 100,
-              "w": 28,
-              "h": 8,
-              "kind": "bounce",
-              "bounceForce": 215
-            },
-            {
-              "x": 655,
-              "y": 66,
-              "w": 44,
-              "h": 7,
-              "kind": "solid"
-            },
-            {
-              "x": 703,
-              "y": 88,
-              "w": 48,
-              "h": 16,
-              "kind": "solid"
-            },
-            {
-              "x": 776,
-              "y": 88,
-              "w": 40,
-              "h": 16,
-              "kind": "solid"
-            },
-            {
-              "x": 822,
-              "y": 74,
-              "w": 40,
-              "h": 7,
-              "kind": "solid"
-            },
-            {
-              "x": 870,
-              "y": 66,
-              "w": 44,
-              "h": 7,
-              "kind": "solid"
-            },
-            {
-              "x": 920,
-              "y": 76,
-              "w": 52,
-              "h": 16,
-              "kind": "solid"
-            },
-            {
-              "x": 993,
-              "y": 76,
-              "w": 76,
-              "h": 16,
-              "kind": "solid"
-            }
-          ],
-          "enemies": [
-            {
-              "x": 208,
-              "y": 104,
-              "sprite": "slime",
-              "behavior": "jumper",
-              "speed": 26,
-              "range": 20,
-              "stompable": true
-            },
-            {
-              "x": 515,
-              "y": 92,
-              "sprite": "slime",
-              "behavior": "jumper",
-              "speed": 26,
-              "range": 20,
-              "stompable": true
-            },
-            {
-              "x": 892,
-              "y": 58,
-              "sprite": "slime",
-              "behavior": "jumper",
-              "speed": 26,
-              "range": 12,
-              "stompable": true
-            }
-          ],
-          "coins": [
-            {
-              "x": 40,
-              "y": 114
-            },
-            {
-              "x": 54,
-              "y": 114
-            },
-            {
-              "x": 84,
-              "y": 98
-            },
-            {
-              "x": 100,
-              "y": 92
-            },
-            {
-              "x": 186,
-              "y": 102
-            },
-            {
-              "x": 226,
-              "y": 102
-            },
-            {
-              "x": 178,
-              "y": 78
-            },
-            {
-              "x": 391,
-              "y": 90
-            },
-            {
-              "x": 663,
-              "y": 56
-            },
-            {
-              "x": 677,
-              "y": 50
-            },
-            {
-              "x": 691,
-              "y": 56
-            },
-            {
-              "x": 842,
-              "y": 64
-            },
-            {
-              "x": 886,
-              "y": 56
-            },
-            {
-              "x": 900,
-              "y": 56
-            },
-            {
-              "x": 1013,
-              "y": 66
-            },
-            {
-              "x": 1027,
-              "y": 66
-            }
-          ],
-          "checkpoints": [
-            {
-              "x": 353,
-              "y": 92
-            },
-            {
-              "x": 940,
-              "y": 68
-            }
-          ],
-          "teleports": [],
-          "powerUps": [
-            {
-              "x": 234,
-              "y": 64,
-              "kind": "speed"
-            }
-          ],
-          "name": "Лесная тропа",
-          "keys": [
-            {
-              "x": 508,
-              "y": 51
-            }
-          ]
-        },
-        {
-          "biome": "snow",
-          "weather": "snow",
-          "visualStyle": {
-            "backdrop": "sky_day",
-            "bgMotif": "mountains",
-            "tileStyle": "ice",
-            "propStyle": "crystals",
-            "hazardStyle": "spikes"
-          },
-          "palette": {
-            "sky": "#223A52",
-            "ground": "#7DA7C4",
-            "platform": "#A9CBE0",
-            "accent": "#6EC1E4",
-            "hazard": "#C9483B"
-          },
-          "width": 1223,
-          "height": 144,
-          "spawn": {
-            "x": 16,
-            "y": 90
-          },
-          "goal": {
-            "x": 1189,
-            "y": 102,
-            "sprite": "chest"
-          },
-          "itemSprite": "crystal",
-          "platforms": [
-            {
-              "x": 0,
-              "y": 100,
-              "w": 56,
-              "h": 16,
-              "kind": "solid"
-            },
-            {
-              "x": 70,
-              "y": 112,
-              "w": 32,
-              "h": 7,
-              "kind": "solid"
-            },
-            {
-              "x": 116,
-              "y": 124,
-              "w": 36,
-              "h": 16,
-              "kind": "solid"
-            },
-            {
-              "x": 179,
-              "y": 124,
-              "w": 54,
-              "h": 16,
-              "kind": "solid"
-            },
-            {
-              "x": 255,
-              "y": 118,
-              "w": 34,
-              "h": 7,
-              "kind": "ice"
-            },
-            {
-              "x": 313,
-              "y": 112,
-              "w": 50,
-              "h": 16,
-              "kind": "solid"
-            },
-            {
-              "x": 389,
-              "y": 112,
-              "w": 61,
-              "h": 16,
-              "kind": "ice"
-            },
-            {
-              "x": 477,
-              "y": 112,
-              "w": 36,
-              "h": 16,
-              "kind": "solid"
-            },
-            {
-              "x": 515,
-              "y": 112,
-              "w": 26,
-              "h": 8,
-              "kind": "bounce",
-              "bounceForce": 215
-            },
-            {
-              "x": 549,
-              "y": 100,
-              "w": 46,
-              "h": 16,
-              "kind": "solid"
-            },
-            {
-              "x": 617,
-              "y": 112,
-              "w": 34,
-              "h": 7,
-              "kind": "solid"
-            },
-            {
-              "x": 673,
-              "y": 124,
-              "w": 46,
-              "h": 16,
-              "kind": "solid"
-            },
-            {
-              "x": 746,
-              "y": 124,
-              "w": 38,
-              "h": 16,
-              "kind": "solid"
-            },
-            {
-              "x": 820,
-              "y": 78,
-              "w": 54,
-              "h": 16,
-              "kind": "solid"
-            },
-            {
-              "x": 890,
-              "y": 112,
-              "w": 36,
-              "h": 16,
-              "kind": "solid"
-            },
-            {
-              "x": 959,
-              "y": 86,
-              "w": 36,
-              "h": 7,
-              "kind": "solid"
-            },
-            {
-              "x": 953,
-              "y": 112,
-              "w": 47,
-              "h": 16,
-              "kind": "solid"
-            },
-            {
-              "x": 1064,
-              "y": 112,
-              "w": 51,
-              "h": 16,
-              "kind": "solid"
-            },
-            {
-              "x": 1014,
-              "y": 84,
-              "w": 36,
-              "h": 7,
-              "kind": "solid"
-            },
-            {
-              "x": 1135,
-              "y": 112,
-              "w": 76,
-              "h": 16,
-              "kind": "solid"
-            }
-          ],
-          "enemies": [
-            {
-              "x": 337,
-              "y": 104,
-              "sprite": "snowman",
-              "behavior": "jumper",
-              "speed": 26,
-              "range": 12,
-              "stompable": true
-            },
-            {
-              "x": 697,
-              "y": 116,
-              "sprite": "snowman",
-              "behavior": "jumper",
-              "speed": 26,
-              "range": 14,
-              "stompable": true
-            }
-          ],
-          "coins": [
-            {
-              "x": 48,
-              "y": 90
-            },
-            {
-              "x": 86,
-              "y": 102
-            },
-            {
-              "x": 134,
-              "y": 114
-            },
-            {
-              "x": 231,
-              "y": 106
-            },
-            {
-              "x": 263,
-              "y": 106
-            },
-            {
-              "x": 273,
-              "y": 100
-            },
-            {
-              "x": 331,
-              "y": 100
-            },
-            {
-              "x": 572,
-              "y": 90
-            },
-            {
-              "x": 593,
-              "y": 90
-            },
-            {
-              "x": 637,
-              "y": 90
-            },
-            {
-              "x": 681,
-              "y": 102
-            },
-            {
-              "x": 764,
-              "y": 114
-            },
-            {
-              "x": 834,
-              "y": 68
-            },
-            {
-              "x": 848,
-              "y": 68
-            },
-            {
-              "x": 862,
-              "y": 68
-            },
-            {
-              "x": 967,
-              "y": 76
-            },
-            {
-              "x": 977,
-              "y": 76
-            },
-            {
-              "x": 987,
-              "y": 76
-            },
-            {
-              "x": 1024,
-              "y": 74
-            },
-            {
-              "x": 1040,
-              "y": 74
-            },
-            {
-              "x": 1155,
-              "y": 102
-            },
-            {
-              "x": 1169,
-              "y": 102
-            }
-          ],
-          "checkpoints": [
-            {
-              "x": 401,
-              "y": 104
-            }
-          ],
-          "teleports": [],
-          "switches": [
-            {
-              "x": 981,
-              "y": 104,
-              "bridgeX": 1004,
-              "bridgeY": 112,
-              "bridgeW": 56,
-              "color": "#6EC1E4"
-            }
-          ],
-          "powerUps": [
-            {
-              "x": 436,
-              "y": 98,
-              "kind": "shield"
-            }
-          ],
-          "windZones": [
-            {
-              "x": 784,
-              "y": 66,
-              "w": 34,
-              "h": 72,
-              "force": 250
-            }
-          ],
-          "name": "Ледяной перевал"
-        },
-        {
-          "biome": "castle",
-          "weather": "rain",
-          "visualStyle": {
-            "backdrop": "sky_night",
-            "bgMotif": "castle",
-            "tileStyle": "stone",
-            "propStyle": "torches",
-            "hazardStyle": "spikes"
-          },
-          "palette": {
-            "sky": "#1B2233",
-            "ground": "#53586B",
-            "platform": "#747B91",
-            "accent": "#E3B341",
-            "hazard": "#C9483B"
-          },
-          "width": 1149,
-          "height": 144,
-          "spawn": {
-            "x": 18,
-            "y": 114
-          },
-          "goal": {
-            "x": 1115,
-            "y": 114,
-            "sprite": "trophy"
-          },
-          "itemSprite": "crown",
-          "platforms": [
-            {
-              "x": 0,
-              "y": 124,
-              "w": 99,
-              "h": 16,
-              "kind": "solid"
-            },
-            {
-              "x": 44,
-              "y": 98,
-              "w": 42,
-              "h": 7,
-              "kind": "solid"
-            },
-            {
-              "x": 129,
-              "y": 124,
-              "w": 40,
-              "h": 16,
-              "kind": "solid"
-            },
-            {
-              "x": 175,
-              "y": 110,
-              "w": 40,
-              "h": 7,
-              "kind": "solid"
-            },
-            {
-              "x": 223,
-              "y": 102,
-              "w": 44,
-              "h": 7,
-              "kind": "solid"
-            },
-            {
-              "x": 273,
-              "y": 112,
-              "w": 52,
-              "h": 16,
-              "kind": "solid"
-            },
-            {
-              "x": 354,
-              "y": 112,
-              "w": 65,
-              "h": 16,
-              "kind": "solid"
-            },
-            {
-              "x": 445,
-              "y": 112,
-              "w": 128,
-              "h": 16,
-              "kind": "solid"
-            },
-            {
-              "x": 463,
-              "y": 90,
-              "w": 32,
-              "h": 7,
-              "kind": "solid"
-            },
-            {
-              "x": 501,
-              "y": 74,
-              "w": 46,
-              "h": 7,
-              "kind": "solid"
-            },
-            {
-              "x": 599,
-              "y": 112,
-              "w": 44,
-              "h": 16,
-              "kind": "solid"
-            },
-            {
-              "x": 667,
-              "y": 100,
-              "w": 48,
-              "h": 16,
-              "kind": "solid"
-            },
-            {
-              "x": 649,
-              "y": 72,
-              "w": 12,
-              "h": 12,
-              "kind": "mystery",
-              "reward": "coin"
-            },
-            {
-              "x": 685,
-              "y": 72,
-              "w": 12,
-              "h": 12,
-              "kind": "mystery",
-              "reward": "coin"
-            },
-            {
-              "x": 746,
-              "y": 100,
-              "w": 40,
-              "h": 16,
-              "kind": "solid"
-            },
-            {
-              "x": 788,
-              "y": 132,
-              "w": 42,
-              "h": 12,
-              "kind": "hazard"
-            },
-            {
-              "x": 796,
-              "y": 96,
-              "w": 26,
-              "h": 7,
-              "kind": "solid"
-            },
-            {
-              "x": 832,
-              "y": 100,
-              "w": 28,
-              "h": 16,
-              "kind": "solid"
-            },
-            {
-              "x": 862,
-              "y": 132,
-              "w": 44,
-              "h": 12,
-              "kind": "hazard"
-            },
-            {
-              "x": 871,
-              "y": 90,
-              "w": 26,
-              "h": 7,
-              "kind": "moving",
-              "moveAxis": "y",
-              "moveRange": 14,
-              "moveSpeed": 20
-            },
-            {
-              "x": 908,
-              "y": 112,
-              "w": 44,
-              "h": 16,
-              "kind": "solid"
-            },
-            {
-              "x": 979,
-              "y": 124,
-              "w": 158,
-              "h": 16,
-              "kind": "solid"
-            },
-            {
-              "x": 997,
-              "y": 96,
-              "w": 38,
-              "h": 7,
-              "kind": "solid"
-            },
-            {
-              "x": 1075,
-              "y": 96,
-              "w": 38,
-              "h": 7,
-              "kind": "solid"
-            }
-          ],
-          "enemies": [
-            {
-              "x": 245,
-              "y": 84,
-              "sprite": "bat",
-              "behavior": "flyer",
-              "speed": 26,
-              "range": 12,
-              "stompable": true
-            },
-            {
-              "x": 531,
-              "y": 94,
-              "sprite": "bat",
-              "behavior": "flyer",
-              "speed": 26,
-              "range": 20,
-              "stompable": true
-            },
-            {
-              "x": 524,
-              "y": 56,
-              "sprite": "bat",
-              "behavior": "flyer",
-              "speed": 26,
-              "range": 12,
-              "stompable": true
-            }
-          ],
-          "coins": [
-            {
-              "x": 42,
-              "y": 114
-            },
-            {
-              "x": 58,
-              "y": 114
-            },
-            {
-              "x": 54,
-              "y": 88
-            },
-            {
-              "x": 74,
-              "y": 88
-            },
-            {
-              "x": 195,
-              "y": 100
-            },
-            {
-              "x": 239,
-              "y": 92
-            },
-            {
-              "x": 253,
-              "y": 92
-            },
-            {
-              "x": 639,
-              "y": 92
-            },
-            {
-              "x": 675,
-              "y": 90
-            },
-            {
-              "x": 809,
-              "y": 84
-            },
-            {
-              "x": 884,
-              "y": 78
-            },
-            {
-              "x": 1016,
-              "y": 86
-            },
-            {
-              "x": 1094,
-              "y": 86
-            }
-          ],
-          "checkpoints": [
-            {
-              "x": 293,
-              "y": 104
-            },
-            {
-              "x": 846,
-              "y": 92
-            }
-          ],
-          "teleports": [],
-          "powerUps": [
-            {
-              "x": 387,
-              "y": 98,
-              "kind": "shield"
-            },
-            {
-              "x": 1005,
-              "y": 110,
-              "kind": "shield"
-            }
-          ],
-          "boss": {
-            "x": 1053,
-            "y": 108,
-            "sprite": "golem",
-            "hp": 4,
-            "pattern": "hop",
-            "speed": 30,
-            "range": 34
-          },
-          "name": "Башня замка",
-          "keys": [
-            {
-              "x": 524,
-              "y": 63
-            }
-          ]
-        }
-      ],
-      "blueprint": {
-        "mode": "platformer",
-        "subgenre": "classic",
-        "title": "Рыцарь Снежного Пика",
-        "summary": "Пройди через туманный лес и ледяные склоны к башне замка.",
-        "introLine": "Рыцарь спешит на вершину Снежного Пика за короной!",
-        "victoryLine": "Корона возвращена! Замок снова в безопасности!",
-        "genre": "Классика",
-        "themeId": "detectives",
-        "accentColor": "#6EC1E4",
-        "coverArt": "castle",
-        "controlsHint": "Стрелки — бег, A — прыжок, B — рывок",
-        "difficulty": "normal",
-        "seed": 20261,
-        "palette": {
-          "sky": "#1E2D45",
-          "ground": "#4A6B5D",
-          "platform": "#7C8FA6",
-          "accent": "#6EC1E4",
-          "hazard": "#C9483B"
-        },
-        "hero": {
-          "name": "Рыцарь",
-          "sprite": "knight",
-          "color": "#E3B341",
-          "speed": 78,
-          "jumpForce": 158,
-          "gravity": 325,
-          "maxJumps": 2,
-          "dashEnabled": true,
-          "action": "dash",
-          "hat": "crown",
-          "accessory": "cape",
-          "accessoryColor": "#6EC1E4"
-        },
-        "levels": [
-          {
-            "name": "Лесная тропа",
-            "biome": "forest",
-            "weather": "clouds",
-            "visualStyle": {
-              "backdrop": "sky_day",
-              "bgMotif": "trees",
-              "tileStyle": "grass",
-              "propStyle": "flowers",
-              "hazardStyle": "thorns"
-            },
-            "itemSprite": "coin",
-            "enemySprite": "slime",
-            "goalSprite": "flag",
-            "powerUp": "speed",
-            "blocks": [
-              "start",
-              "split_path",
-              "key_high",
-              "bounce",
-              "stairs",
-              "goal"
-            ]
-          },
-          {
-            "name": "Ледяной перевал",
-            "biome": "snow",
-            "weather": "snow",
-            "visualStyle": {
-              "backdrop": "sky_day",
-              "bgMotif": "mountains",
-              "tileStyle": "ice",
-              "propStyle": "crystals",
-              "hazardStyle": "spikes"
-            },
-            "palette": {
-              "sky": "#223A52",
-              "ground": "#7DA7C4",
-              "platform": "#A9CBE0",
-              "accent": "#6EC1E4",
-              "hazard": "#C9483B"
-            },
-            "itemSprite": "crystal",
-            "enemySprite": "snowman",
-            "goalSprite": "chest",
-            "powerUp": "shield",
-            "blocks": [
-              "start",
-              "gap",
-              "high_drop",
-              "wind_geyser",
-              "bridge_chasm",
-              "goal"
-            ]
-          },
-          {
-            "name": "Башня замка",
-            "biome": "castle",
-            "weather": "rain",
-            "visualStyle": {
-              "backdrop": "sky_night",
-              "bgMotif": "castle",
-              "tileStyle": "stone",
-              "propStyle": "torches",
-              "hazardStyle": "spikes"
-            },
-            "palette": {
-              "sky": "#1B2233",
-              "ground": "#53586B",
-              "platform": "#747B91",
-              "accent": "#E3B341",
-              "hazard": "#C9483B"
-            },
-            "itemSprite": "crown",
-            "enemySprite": "bat",
-            "goalSprite": "trophy",
-            "powerUp": "shield",
-            "bossSprite": "golem",
-            "bossPattern": "hop",
-            "bossHp": 4,
-            "blocks": [
-              "start",
-              "stairs",
-              "key_high",
-              "mystery_boxes",
-              "hazard_moving",
-              "boss_goal"
-            ]
-          }
-        ]
-      }
-    }
+    },
   },
   {
-    "id": "sample-platformer-lava-bastion",
-    "definition": {
-      "mode": "platformer",
-      "subgenre": "obby",
-      "title": "Огненный Бастион",
-      "summary": "Преодолей пустыню, орбиту и лавовые мосты над пропастью.",
-      "introLine": "Отважный ниндзя штурмует Огненный Бастион!",
-      "victoryLine": "Победа! Бастион покорён и звёзды спасены!",
-      "genre": "Обби",
-      "themeId": "space",
-      "accentColor": "#F97316",
-      "coverArt": "catPizza",
-      "controlsHint": "Стрелки — бег, A — прыжок, B — выстрел звездой",
-      "difficulty": "normal",
-      "palette": {
-        "sky": "#2D1E2F",
-        "ground": "#8B5A3C",
-        "platform": "#B57B52",
-        "accent": "#F97316",
-        "hazard": "#EF4444"
+    id: "sample-sticker-capybara-ninja",
+    definition: {
+      mode: "platformer",
+      subgenre: "runner",
+      title: "Капибара-Ниндзя и Мандарины",
+      summary: "Быстрая капибара с повязкой ниндзя мчится по бамбуковому лесу и крышам города.",
+      introLine: "Капибара поправляет алую повязку и отправляется за мандаринами!",
+      victoryLine: "Все мандарины собраны! Капибара отдыхает у ворот храма!",
+      genre: "Стикер-платформер",
+      themeId: "magic-forest",
+      accentColor: "#00A896",
+      coverArt: "catPizza",
+      controlsHint: "Стик — бег, A — прыжок, B — быстрый рывок",
+      difficulty: "normal",
+      palette: {
+        sky: "#FDE68A",
+        ground: "#10B981",
+        platform: "#14B8A6",
+        accent: "#00A896",
+        hazard: "#EF4444",
       },
-      "hero": {
-        "name": "Ниндзя",
-        "sprite": "ninja",
-        "color": "#334155",
-        "speed": 82,
-        "jumpForce": 158,
-        "gravity": 325,
-        "maxJumps": 2,
-        "dashEnabled": true,
-        "action": "shoot",
-        "projectileKind": "star",
-        "hat": "none",
-        "accessory": "scarf",
-        "accessoryColor": "#F97316"
+      hero: {
+        name: "Капибара-Ниндзя",
+        sprite: "capybara",
+        color: "#D97706",
+        speed: 85,
+        jumpForce: 158,
+        gravity: 320,
+        maxJumps: 1,
+        dashEnabled: true,
+        action: "dash",
+        hat: "none",
+        accessory: "scarf",
       },
-      "level": {
-        "biome": "desert",
-        "weather": "none",
-        "visualStyle": {
-          "backdrop": "sky_day",
-          "bgMotif": "trees",
-          "tileStyle": "sand",
-          "propStyle": "crystals",
-          "hazardStyle": "spikes"
+      stickerPlatformer: {
+        version: 2,
+        heroName: "Капибара-Ниндзя",
+        ability: "dash",
+        speed: 265,
+        jumpPower: 535,
+        gravity: 1320,
+        lives: 3,
+        victoryLine: "Капибара-Ниндзя прошла все испытания и собрала урожай!",
+        sprites: {
+          heroSvg: STICKER_HERO_SVGS.capybara_ninja,
+          enemySvg: STICKER_ENEMY_SVGS.wasp_bot,
+          itemSvg: STICKER_ITEM_SVGS.tangerine,
+          goalSvg: STICKER_GOAL_SVGS.torii_gate,
+          heroLabel: "Капибара-Ниндзя",
+          enemyLabel: "Оса-бот",
+          itemLabel: "Мандарин",
+          goalLabel: "Ворота храма",
+          visualBrief: "Спокойная капибара с красной повязкой ниндзя и мандарином на голове",
         },
-        "width": 984,
-        "height": 144,
-        "spawn": {
-          "x": 18,
-          "y": 114
-        },
-        "goal": {
-          "x": 950,
-          "y": 90,
-          "sprite": "flag"
-        },
-        "itemSprite": "gem",
-        "platforms": [
-          {
-            "x": 0,
-            "y": 124,
-            "w": 69,
-            "h": 16,
-            "kind": "solid"
-          },
-          {
-            "x": 92,
-            "y": 124,
-            "w": 48,
-            "h": 16,
-            "kind": "solid"
-          },
-          {
-            "x": 142,
-            "y": 136,
-            "w": 60,
-            "h": 8,
-            "kind": "hazard"
-          },
-          {
-            "x": 204,
-            "y": 124,
-            "w": 50,
-            "h": 16,
-            "kind": "solid"
-          },
-          {
-            "x": 154,
-            "y": 96,
-            "w": 36,
-            "h": 7,
-            "kind": "solid"
-          },
-          {
-            "x": 279,
-            "y": 124,
-            "w": 61,
-            "h": 16,
-            "kind": "solid"
-          },
-          {
-            "x": 360,
-            "y": 124,
-            "w": 34,
-            "h": 16,
-            "kind": "solid"
-          },
-          {
-            "x": 408,
-            "y": 102,
-            "w": 34,
-            "h": 7,
-            "kind": "solid"
-          },
-          {
-            "x": 454,
-            "y": 124,
-            "w": 36,
-            "h": 16,
-            "kind": "solid"
-          },
-          {
-            "x": 502,
-            "y": 124,
-            "w": 46,
-            "h": 16,
-            "kind": "solid"
-          },
-          {
-            "x": 568,
-            "y": 124,
-            "w": 45,
-            "h": 16,
-            "kind": "solid"
-          },
-          {
-            "x": 637,
-            "y": 112,
-            "w": 48,
-            "h": 16,
-            "kind": "solid"
-          },
-          {
-            "x": 619,
-            "y": 84,
-            "w": 12,
-            "h": 12,
-            "kind": "mystery",
-            "reward": "coin"
-          },
-          {
-            "x": 655,
-            "y": 84,
-            "w": 12,
-            "h": 12,
-            "kind": "mystery",
-            "reward": "coin"
-          },
-          {
-            "x": 713,
-            "y": 86,
-            "w": 36,
-            "h": 7,
-            "kind": "solid"
-          },
-          {
-            "x": 707,
-            "y": 112,
-            "w": 44,
-            "h": 16,
-            "kind": "solid"
-          },
-          {
-            "x": 774,
-            "y": 106,
-            "w": 28,
-            "h": 7,
-            "kind": "solid"
-          },
-          {
-            "x": 822,
-            "y": 100,
-            "w": 53,
-            "h": 16,
-            "kind": "solid"
-          },
-          {
-            "x": 896,
-            "y": 100,
-            "w": 76,
-            "h": 16,
-            "kind": "solid"
-          }
+        acts: [
+          makeRunAct(0, "Бамбуковая тропа", "Используй рывок B, чтобы проскочить мимо ос-ботов!", "forest"),
+          makeTowerAct(1, "Башня мастеров", "Заберись на самую вершину башни по батутам!", "desert"),
+          makeBossAct(2, "Крыша Королевы Ос", "Уклоняйся от атак и победи босса на крыше!", "forest", "Королева Ос", "charge"),
         ],
-        "enemies": [
-          {
-            "x": 472,
-            "y": 116,
-            "sprite": "spider",
-            "behavior": "jumper",
-            "speed": 26,
-            "range": 12,
-            "stompable": true
-          },
-          {
-            "x": 846,
-            "y": 92,
-            "sprite": "spider",
-            "behavior": "jumper",
-            "speed": 26,
-            "range": 12,
-            "stompable": true
-          }
-        ],
-        "coins": [
-          {
-            "x": 46,
-            "y": 114
-          },
-          {
-            "x": 60,
-            "y": 114
-          },
-          {
-            "x": 74,
-            "y": 114
-          },
-          {
-            "x": 164,
-            "y": 86
-          },
-          {
-            "x": 180,
-            "y": 86
-          },
-          {
-            "x": 392,
-            "y": 92
-          },
-          {
-            "x": 424,
-            "y": 92
-          },
-          {
-            "x": 472,
-            "y": 114
-          },
-          {
-            "x": 609,
-            "y": 104
-          },
-          {
-            "x": 645,
-            "y": 102
-          },
-          {
-            "x": 721,
-            "y": 76
-          },
-          {
-            "x": 731,
-            "y": 76
-          },
-          {
-            "x": 741,
-            "y": 76
-          },
-          {
-            "x": 749,
-            "y": 76
-          },
-          {
-            "x": 782,
-            "y": 94
-          },
-          {
-            "x": 792,
-            "y": 88
-          },
-          {
-            "x": 840,
-            "y": 88
-          },
-          {
-            "x": 916,
-            "y": 90
-          },
-          {
-            "x": 930,
-            "y": 90
-          }
-        ],
-        "checkpoints": [
-          {
-            "x": 291,
-            "y": 116
-          },
-          {
-            "x": 518,
-            "y": 116
-          }
-        ],
-        "teleports": [],
-        "switches": [
-          {
-            "x": 120,
-            "y": 116,
-            "bridgeX": 144,
-            "bridgeY": 124,
-            "bridgeW": 56,
-            "color": "#F97316"
-          }
-        ],
-        "powerUps": [
-          {
-            "x": 326,
-            "y": 110,
-            "kind": "superJump"
-          }
-        ],
-        "name": "Песчаные руины"
       },
-      "levels": [
-        {
-          "biome": "desert",
-          "weather": "none",
-          "visualStyle": {
-            "backdrop": "sky_day",
-            "bgMotif": "trees",
-            "tileStyle": "sand",
-            "propStyle": "crystals",
-            "hazardStyle": "spikes"
-          },
-          "width": 984,
-          "height": 144,
-          "spawn": {
-            "x": 18,
-            "y": 114
-          },
-          "goal": {
-            "x": 950,
-            "y": 90,
-            "sprite": "flag"
-          },
-          "itemSprite": "gem",
-          "platforms": [
-            {
-              "x": 0,
-              "y": 124,
-              "w": 69,
-              "h": 16,
-              "kind": "solid"
-            },
-            {
-              "x": 92,
-              "y": 124,
-              "w": 48,
-              "h": 16,
-              "kind": "solid"
-            },
-            {
-              "x": 142,
-              "y": 136,
-              "w": 60,
-              "h": 8,
-              "kind": "hazard"
-            },
-            {
-              "x": 204,
-              "y": 124,
-              "w": 50,
-              "h": 16,
-              "kind": "solid"
-            },
-            {
-              "x": 154,
-              "y": 96,
-              "w": 36,
-              "h": 7,
-              "kind": "solid"
-            },
-            {
-              "x": 279,
-              "y": 124,
-              "w": 61,
-              "h": 16,
-              "kind": "solid"
-            },
-            {
-              "x": 360,
-              "y": 124,
-              "w": 34,
-              "h": 16,
-              "kind": "solid"
-            },
-            {
-              "x": 408,
-              "y": 102,
-              "w": 34,
-              "h": 7,
-              "kind": "solid"
-            },
-            {
-              "x": 454,
-              "y": 124,
-              "w": 36,
-              "h": 16,
-              "kind": "solid"
-            },
-            {
-              "x": 502,
-              "y": 124,
-              "w": 46,
-              "h": 16,
-              "kind": "solid"
-            },
-            {
-              "x": 568,
-              "y": 124,
-              "w": 45,
-              "h": 16,
-              "kind": "solid"
-            },
-            {
-              "x": 637,
-              "y": 112,
-              "w": 48,
-              "h": 16,
-              "kind": "solid"
-            },
-            {
-              "x": 619,
-              "y": 84,
-              "w": 12,
-              "h": 12,
-              "kind": "mystery",
-              "reward": "coin"
-            },
-            {
-              "x": 655,
-              "y": 84,
-              "w": 12,
-              "h": 12,
-              "kind": "mystery",
-              "reward": "coin"
-            },
-            {
-              "x": 713,
-              "y": 86,
-              "w": 36,
-              "h": 7,
-              "kind": "solid"
-            },
-            {
-              "x": 707,
-              "y": 112,
-              "w": 44,
-              "h": 16,
-              "kind": "solid"
-            },
-            {
-              "x": 774,
-              "y": 106,
-              "w": 28,
-              "h": 7,
-              "kind": "solid"
-            },
-            {
-              "x": 822,
-              "y": 100,
-              "w": 53,
-              "h": 16,
-              "kind": "solid"
-            },
-            {
-              "x": 896,
-              "y": 100,
-              "w": 76,
-              "h": 16,
-              "kind": "solid"
-            }
-          ],
-          "enemies": [
-            {
-              "x": 472,
-              "y": 116,
-              "sprite": "spider",
-              "behavior": "jumper",
-              "speed": 26,
-              "range": 12,
-              "stompable": true
-            },
-            {
-              "x": 846,
-              "y": 92,
-              "sprite": "spider",
-              "behavior": "jumper",
-              "speed": 26,
-              "range": 12,
-              "stompable": true
-            }
-          ],
-          "coins": [
-            {
-              "x": 46,
-              "y": 114
-            },
-            {
-              "x": 60,
-              "y": 114
-            },
-            {
-              "x": 74,
-              "y": 114
-            },
-            {
-              "x": 164,
-              "y": 86
-            },
-            {
-              "x": 180,
-              "y": 86
-            },
-            {
-              "x": 392,
-              "y": 92
-            },
-            {
-              "x": 424,
-              "y": 92
-            },
-            {
-              "x": 472,
-              "y": 114
-            },
-            {
-              "x": 609,
-              "y": 104
-            },
-            {
-              "x": 645,
-              "y": 102
-            },
-            {
-              "x": 721,
-              "y": 76
-            },
-            {
-              "x": 731,
-              "y": 76
-            },
-            {
-              "x": 741,
-              "y": 76
-            },
-            {
-              "x": 749,
-              "y": 76
-            },
-            {
-              "x": 782,
-              "y": 94
-            },
-            {
-              "x": 792,
-              "y": 88
-            },
-            {
-              "x": 840,
-              "y": 88
-            },
-            {
-              "x": 916,
-              "y": 90
-            },
-            {
-              "x": 930,
-              "y": 90
-            }
-          ],
-          "checkpoints": [
-            {
-              "x": 291,
-              "y": 116
-            },
-            {
-              "x": 518,
-              "y": 116
-            }
-          ],
-          "teleports": [],
-          "switches": [
-            {
-              "x": 120,
-              "y": 116,
-              "bridgeX": 144,
-              "bridgeY": 124,
-              "bridgeW": 56,
-              "color": "#F97316"
-            }
-          ],
-          "powerUps": [
-            {
-              "x": 326,
-              "y": 110,
-              "kind": "superJump"
-            }
-          ],
-          "name": "Песчаные руины"
-        },
-        {
-          "biome": "space",
-          "weather": "stars",
-          "visualStyle": {
-            "backdrop": "space",
-            "bgMotif": "stars",
-            "tileStyle": "metal",
-            "propStyle": "monitors",
-            "hazardStyle": "electric"
-          },
-          "palette": {
-            "sky": "#0E1624",
-            "ground": "#2E4057",
-            "platform": "#4B647F",
-            "accent": "#4ADE80",
-            "hazard": "#EF4444"
-          },
-          "width": 1138,
-          "height": 144,
-          "spawn": {
-            "x": 18,
-            "y": 114
-          },
-          "goal": {
-            "x": 1104,
-            "y": 114,
-            "sprite": "rocket"
-          },
-          "itemSprite": "star",
-          "platforms": [
-            {
-              "x": 0,
-              "y": 124,
-              "w": 74,
-              "h": 16,
-              "kind": "solid"
-            },
-            {
-              "x": 78,
-              "y": 122,
-              "w": 18,
-              "h": 7,
-              "kind": "bounce"
-            },
-            {
-              "x": 120,
-              "y": 100,
-              "w": 24,
-              "h": 7,
-              "kind": "conveyor",
-              "conveyorSpeed": 26
-            },
-            {
-              "x": 167,
-              "y": 112,
-              "w": 20,
-              "h": 7,
-              "kind": "conveyor",
-              "conveyorSpeed": 26
-            },
-            {
-              "x": 207,
-              "y": 124,
-              "w": 20,
-              "h": 7,
-              "kind": "conveyor",
-              "conveyorSpeed": 26
-            },
-            {
-              "x": 253,
-              "y": 112,
-              "w": 20,
-              "h": 7,
-              "kind": "conveyor",
-              "conveyorSpeed": 26
-            },
-            {
-              "x": 298,
-              "y": 112,
-              "w": 56,
-              "h": 16,
-              "kind": "solid"
-            },
-            {
-              "x": 382,
-              "y": 112,
-              "w": 54,
-              "h": 16,
-              "kind": "solid"
-            },
-            {
-              "x": 460,
-              "y": 112,
-              "w": 68,
-              "h": 16,
-              "kind": "conveyor",
-              "conveyorSpeed": 26
-            },
-            {
-              "x": 552,
-              "y": 124,
-              "w": 52,
-              "h": 16,
-              "kind": "solid"
-            },
-            {
-              "x": 632,
-              "y": 124,
-              "w": 36,
-              "h": 16,
-              "kind": "solid"
-            },
-            {
-              "x": 708,
-              "y": 90,
-              "w": 38,
-              "h": 7,
-              "kind": "solid"
-            },
-            {
-              "x": 768,
-              "y": 76,
-              "w": 46,
-              "h": 16,
-              "kind": "solid"
-            },
-            {
-              "x": 836,
-              "y": 124,
-              "w": 38,
-              "h": 16,
-              "kind": "solid"
-            },
-            {
-              "x": 901,
-              "y": 124,
-              "w": 128,
-              "h": 16,
-              "kind": "solid"
-            },
-            {
-              "x": 919,
-              "y": 102,
-              "w": 32,
-              "h": 7,
-              "kind": "solid"
-            },
-            {
-              "x": 957,
-              "y": 86,
-              "w": 46,
-              "h": 7,
-              "kind": "solid"
-            },
-            {
-              "x": 1050,
-              "y": 124,
-              "w": 76,
-              "h": 16,
-              "kind": "solid"
-            }
-          ],
-          "enemies": [
-            {
-              "x": 197,
-              "y": 96,
-              "sprite": "ufo",
-              "behavior": "flyer",
-              "speed": 28,
-              "range": 16,
-              "stompable": true
-            },
-            {
-              "x": 494,
-              "y": 94,
-              "sprite": "ufo",
-              "behavior": "flyer",
-              "speed": 26,
-              "range": 18,
-              "stompable": true
-            },
-            {
-              "x": 987,
-              "y": 106,
-              "sprite": "ufo",
-              "behavior": "flyer",
-              "speed": 26,
-              "range": 20,
-              "stompable": true
-            },
-            {
-              "x": 980,
-              "y": 68,
-              "sprite": "ufo",
-              "behavior": "flyer",
-              "speed": 26,
-              "range": 12,
-              "stompable": true
-            }
-          ],
-          "coins": [
-            {
-              "x": 40,
-              "y": 114
-            },
-            {
-              "x": 54,
-              "y": 114
-            },
-            {
-              "x": 88,
-              "y": 98
-            },
-            {
-              "x": 104,
-              "y": 92
-            },
-            {
-              "x": 132,
-              "y": 90
-            },
-            {
-              "x": 177,
-              "y": 102
-            },
-            {
-              "x": 217,
-              "y": 114
-            },
-            {
-              "x": 263,
-              "y": 102
-            },
-            {
-              "x": 340,
-              "y": 102
-            },
-            {
-              "x": 480,
-              "y": 102
-            },
-            {
-              "x": 504,
-              "y": 102
-            },
-            {
-              "x": 578,
-              "y": 114
-            },
-            {
-              "x": 686,
-              "y": 112
-            },
-            {
-              "x": 686,
-              "y": 102
-            },
-            {
-              "x": 686,
-              "y": 86
-            },
-            {
-              "x": 1070,
-              "y": 114
-            },
-            {
-              "x": 1084,
-              "y": 114
-            }
-          ],
-          "checkpoints": [
-            {
-              "x": 310,
-              "y": 104
-            }
-          ],
-          "teleports": [
-            {
-              "x": 416,
-              "y": 102,
-              "targetX": 564,
-              "targetY": 112,
-              "color": "#F97316"
-            }
-          ],
-          "powerUps": [
-            {
-              "x": 791,
-              "y": 62,
-              "kind": "magnet"
-            }
-          ],
-          "windZones": [
-            {
-              "x": 670,
-              "y": 76,
-              "w": 34,
-              "h": 60,
-              "force": 250
-            }
-          ],
-          "name": "Орбитальный мост",
-          "keys": [
-            {
-              "x": 980,
-              "y": 75
-            }
-          ]
-        },
-        {
-          "biome": "lava",
-          "weather": "embers",
-          "visualStyle": {
-            "backdrop": "cave",
-            "bgMotif": "volcano",
-            "tileStyle": "dark_rock",
-            "propStyle": "torches",
-            "hazardStyle": "lava"
-          },
-          "palette": {
-            "sky": "#231217",
-            "ground": "#4A2C2A",
-            "platform": "#6B3F3B",
-            "accent": "#F97316",
-            "hazard": "#EF4444"
-          },
-          "width": 1160,
-          "height": 144,
-          "spawn": {
-            "x": 18,
-            "y": 114
-          },
-          "goal": {
-            "x": 1126,
-            "y": 114,
-            "sprite": "crown_gate"
-          },
-          "itemSprite": "crown",
-          "platforms": [
-            {
-              "x": 0,
-              "y": 124,
-              "w": 66,
-              "h": 16,
-              "kind": "solid"
-            },
-            {
-              "x": 70,
-              "y": 122,
-              "w": 18,
-              "h": 7,
-              "kind": "bounce"
-            },
-            {
-              "x": 117,
-              "y": 112,
-              "w": 46,
-              "h": 16,
-              "kind": "solid"
-            },
-            {
-              "x": 165,
-              "y": 132,
-              "w": 88,
-              "h": 12,
-              "kind": "hazard"
-            },
-            {
-              "x": 171,
-              "y": 108,
-              "w": 28,
-              "h": 7,
-              "kind": "disappearing"
-            },
-            {
-              "x": 225,
-              "y": 104,
-              "w": 24,
-              "h": 7,
-              "kind": "solid"
-            },
-            {
-              "x": 255,
-              "y": 100,
-              "w": 46,
-              "h": 16,
-              "kind": "solid"
-            },
-            {
-              "x": 330,
-              "y": 100,
-              "w": 57,
-              "h": 16,
-              "kind": "solid"
-            },
-            {
-              "x": 412,
-              "y": 100,
-              "w": 50,
-              "h": 16,
-              "kind": "solid"
-            },
-            {
-              "x": 464,
-              "y": 136,
-              "w": 60,
-              "h": 8,
-              "kind": "hazard"
-            },
-            {
-              "x": 526,
-              "y": 100,
-              "w": 48,
-              "h": 16,
-              "kind": "solid"
-            },
-            {
-              "x": 476,
-              "y": 72,
-              "w": 36,
-              "h": 7,
-              "kind": "solid"
-            },
-            {
-              "x": 599,
-              "y": 100,
-              "w": 48,
-              "h": 16,
-              "kind": "solid"
-            },
-            {
-              "x": 669,
-              "y": 124,
-              "w": 66,
-              "h": 16,
-              "kind": "solid"
-            },
-            {
-              "x": 765,
-              "y": 124,
-              "w": 32,
-              "h": 16,
-              "kind": "solid"
-            },
-            {
-              "x": 811,
-              "y": 124,
-              "w": 96,
-              "h": 16,
-              "kind": "solid"
-            },
-            {
-              "x": 815,
-              "y": 98,
-              "w": 84,
-              "h": 7,
-              "kind": "disappearing"
-            },
-            {
-              "x": 923,
-              "y": 112,
-              "w": 40,
-              "h": 16,
-              "kind": "solid"
-            },
-            {
-              "x": 990,
-              "y": 124,
-              "w": 158,
-              "h": 16,
-              "kind": "solid"
-            },
-            {
-              "x": 1008,
-              "y": 96,
-              "w": 38,
-              "h": 7,
-              "kind": "solid"
-            },
-            {
-              "x": 1086,
-              "y": 96,
-              "w": 38,
-              "h": 7,
-              "kind": "solid"
-            }
-          ],
-          "enemies": [
-            {
-              "x": 209,
-              "y": 88,
-              "sprite": "dragon",
-              "behavior": "flyer",
-              "speed": 28,
-              "range": 16,
-              "stompable": true
-            },
-            {
-              "x": 703,
-              "y": 106,
-              "sprite": "dragon",
-              "behavior": "flyer",
-              "speed": 26,
-              "range": 18,
-              "stompable": true
-            },
-            {
-              "x": 859,
-              "y": 80,
-              "sprite": "dragon",
-              "behavior": "flyer",
-              "speed": 26,
-              "range": 22,
-              "stompable": true
-            }
-          ],
-          "coins": [
-            {
-              "x": 40,
-              "y": 114
-            },
-            {
-              "x": 54,
-              "y": 114
-            },
-            {
-              "x": 80,
-              "y": 98
-            },
-            {
-              "x": 96,
-              "y": 92
-            },
-            {
-              "x": 195,
-              "y": 94
-            },
-            {
-              "x": 237,
-              "y": 92
-            },
-            {
-              "x": 373,
-              "y": 90
-            },
-            {
-              "x": 486,
-              "y": 62
-            },
-            {
-              "x": 502,
-              "y": 62
-            },
-            {
-              "x": 623,
-              "y": 90
-            },
-            {
-              "x": 643,
-              "y": 90
-            },
-            {
-              "x": 664,
-              "y": 94
-            },
-            {
-              "x": 685,
-              "y": 108
-            },
-            {
-              "x": 835,
-              "y": 114
-            },
-            {
-              "x": 859,
-              "y": 114
-            },
-            {
-              "x": 883,
-              "y": 114
-            },
-            {
-              "x": 833,
-              "y": 88
-            },
-            {
-              "x": 857,
-              "y": 88
-            },
-            {
-              "x": 881,
-              "y": 88
-            },
-            {
-              "x": 1027,
-              "y": 86
-            },
-            {
-              "x": 1105,
-              "y": 86
-            }
-          ],
-          "checkpoints": [
-            {
-              "x": 135,
-              "y": 104
-            },
-            {
-              "x": 342,
-              "y": 92
-            }
-          ],
-          "teleports": [],
-          "switches": [
-            {
-              "x": 440,
-              "y": 92,
-              "bridgeX": 466,
-              "bridgeY": 100,
-              "bridgeW": 56,
-              "color": "#F97316"
-            }
-          ],
-          "powerUps": [
-            {
-              "x": 149,
-              "y": 98,
-              "kind": "superJump"
-            },
-            {
-              "x": 1016,
-              "y": 110,
-              "kind": "superJump"
-            }
-          ],
-          "boss": {
-            "x": 1064,
-            "y": 108,
-            "sprite": "dragon",
-            "hp": 5,
-            "pattern": "swoop",
-            "speed": 30,
-            "range": 34
-          },
-          "name": "Сердце вулкана"
-        }
-      ],
-      "blueprint": {
-        "mode": "platformer",
-        "subgenre": "obby",
-        "title": "Огненный Бастион",
-        "summary": "Преодолей пустыню, орбиту и лавовые мосты над пропастью.",
-        "introLine": "Отважный ниндзя штурмует Огненный Бастион!",
-        "victoryLine": "Победа! Бастион покорён и звёзды спасены!",
-        "genre": "Обби",
-        "themeId": "space",
-        "accentColor": "#F97316",
-        "coverArt": "catPizza",
-        "controlsHint": "Стрелки — бег, A — прыжок, B — выстрел звездой",
-        "difficulty": "normal",
-        "seed": 20262,
-        "palette": {
-          "sky": "#2D1E2F",
-          "ground": "#8B5A3C",
-          "platform": "#B57B52",
-          "accent": "#F97316",
-          "hazard": "#EF4444"
-        },
-        "hero": {
-          "name": "Ниндзя",
-          "sprite": "ninja",
-          "color": "#334155",
-          "speed": 82,
-          "jumpForce": 158,
-          "gravity": 325,
-          "maxJumps": 2,
-          "dashEnabled": true,
-          "action": "shoot",
-          "projectileKind": "star",
-          "hat": "none",
-          "accessory": "scarf",
-          "accessoryColor": "#F97316"
-        },
-        "levels": [
-          {
-            "name": "Песчаные руины",
-            "biome": "desert",
-            "weather": "none",
-            "visualStyle": {
-              "backdrop": "sky_day",
-              "bgMotif": "trees",
-              "tileStyle": "sand",
-              "propStyle": "crystals",
-              "hazardStyle": "spikes"
-            },
-            "itemSprite": "gem",
-            "enemySprite": "spider",
-            "goalSprite": "flag",
-            "powerUp": "superJump",
-            "blocks": [
-              "start",
-              "bridge_chasm",
-              "stairs",
-              "mystery_boxes",
-              "gap",
-              "goal"
-            ]
-          },
-          {
-            "name": "Орбитальный мост",
-            "biome": "space",
-            "weather": "stars",
-            "visualStyle": {
-              "backdrop": "space",
-              "bgMotif": "stars",
-              "tileStyle": "metal",
-              "propStyle": "monitors",
-              "hazardStyle": "electric"
-            },
-            "palette": {
-              "sky": "#0E1624",
-              "ground": "#2E4057",
-              "platform": "#4B647F",
-              "accent": "#4ADE80",
-              "hazard": "#EF4444"
-            },
-            "itemSprite": "star",
-            "enemySprite": "ufo",
-            "goalSprite": "rocket",
-            "powerUp": "magnet",
-            "blocks": [
-              "start",
-              "tiny_islands",
-              "teleport_shortcut",
-              "wind_geyser",
-              "key_high",
-              "goal"
-            ]
-          },
-          {
-            "name": "Сердце вулкана",
-            "biome": "lava",
-            "weather": "embers",
-            "visualStyle": {
-              "backdrop": "cave",
-              "bgMotif": "volcano",
-              "tileStyle": "dark_rock",
-              "propStyle": "torches",
-              "hazardStyle": "lava"
-            },
-            "palette": {
-              "sky": "#231217",
-              "ground": "#4A2C2A",
-              "platform": "#6B3F3B",
-              "accent": "#F97316",
-              "hazard": "#EF4444"
-            },
-            "itemSprite": "crown",
-            "enemySprite": "dragon",
-            "goalSprite": "crown_gate",
-            "powerUp": "superJump",
-            "bossSprite": "dragon",
-            "bossPattern": "swoop",
-            "bossHp": 5,
-            "blocks": [
-              "start",
-              "bridge_chasm",
-              "hazard_moving",
-              "high_drop",
-              "split_path",
-              "boss_goal"
-            ]
-          }
-        ]
-      }
-    }
+    },
   },
   {
-    "id": "sample-shooter-galaxy-shield",
-    "definition": {
-      "mode": "shooter",
-      "subgenre": "classic",
-      "title": "Галактический Щит",
-      "summary": "Отражай волны космических дронов и победи корабль-босс.",
-      "introLine": "Защити звёздную станцию от флота дронов!",
-      "victoryLine": "Станция спасена! Галактика снова спокойна!",
-      "genre": "Шутер",
-      "themeId": "space",
-      "accentColor": "#38BDF8",
-      "coverArt": "tower",
-      "controlsHint": "Влево/Вправо — манёвр, A — огонь, B — рывок",
-      "difficulty": "normal",
-      "palette": {
-        "sky": "#0B1526",
-        "ground": "#1E2D45",
-        "platform": "#3B5570",
-        "accent": "#38BDF8",
-        "hazard": "#EF4444"
+    id: "sample-sticker-block-crafter",
+    definition: {
+      mode: "platformer",
+      subgenre: "obby",
+      title: "Блок-Крафтер: Алмазная Башня",
+      summary: "Блочный герой в алмазном шлеме штурмует замковые башни и спасает сундук сокровищ.",
+      introLine: "Крафтер надевает алмазный шлем и входит в каменную крепость!",
+      victoryLine: "Сундук открыт! Алмазный шлем сияет ярче всех!",
+      genre: "Стикер-платформер",
+      themeId: "pirates",
+      accentColor: "#2563EB",
+      coverArt: "castle",
+      controlsHint: "Стик — бег, A — прыжок, B — двойной прыжок",
+      difficulty: "normal",
+      palette: {
+        sky: "#93C5FD",
+        ground: "#22C55E",
+        platform: "#64748B",
+        accent: "#2563EB",
+        hazard: "#EF4444",
       },
-      "hero": {
-        "name": "Астронавт",
-        "sprite": "astronaut",
-        "color": "#E2E8F0",
-        "speed": 90,
-        "jumpForce": 150,
-        "gravity": 320,
-        "maxJumps": 1,
-        "dashEnabled": true,
-        "action": "shoot",
-        "projectileKind": "laser",
-        "hat": "helmet",
-        "accessory": "cape",
-        "accessoryColor": "#38BDF8"
+      hero: {
+        name: "Блочный Крафтер",
+        sprite: "knight",
+        color: "#22D3EE",
+        speed: 78,
+        jumpForce: 162,
+        gravity: 320,
+        maxJumps: 2,
+        dashEnabled: false,
+        action: "dash",
+        hat: "helmet",
+        accessory: "backpack",
       },
-      "shooter": {
-        "biome": "space",
-        "weather": "stars",
-        "projectileKind": "laser",
-        "bulletSpeed": 70,
-        "waves": [
-          {
-            "pattern": "wedge",
-            "enemySprite": "ufo",
-            "count": 5,
-            "speed": 30,
-            "fireRate": 0.35,
-            "drop": "spread"
-          },
-          {
-            "pattern": "diamond",
-            "enemySprite": "meteor",
-            "count": 5,
-            "speed": 33,
-            "fireRate": 0.3
-          },
-          {
-            "pattern": "pincer",
-            "enemySprite": "alien",
-            "count": 6,
-            "speed": 37,
-            "fireRate": 0.4,
-            "drop": "freeze"
-          },
-          {
-            "pattern": "wall",
-            "enemySprite": "ufo",
-            "count": 6,
-            "speed": 36,
-            "fireRate": 0.42,
-            "drop": "heart"
-          },
-          {
-            "pattern": "dive",
-            "enemySprite": "alien",
-            "count": 6,
-            "speed": 42,
-            "fireRate": 0.48,
-            "drop": "spread"
-          }
-        ],
-        "boss": {
-          "name": "Флагман",
-          "sprite": "ufo",
-          "hp": 15,
-          "speed": 32,
-          "fireRate": 0.9,
-          "attackPattern": "spread"
-        }
-      },
-      "shooterBlueprint": {
-        "mode": "shooter",
-        "title": "Галактический Щит",
-        "summary": "Отражай волны космических дронов и победи корабль-босс.",
-        "introLine": "Защити звёздную станцию от флота дронов!",
-        "victoryLine": "Станция спасена! Галактика снова спокойна!",
-        "genre": "Шутер",
-        "themeId": "space",
-        "accentColor": "#38BDF8",
-        "coverArt": "tower",
-        "controlsHint": "Влево/Вправо — манёвр, A — огонь, B — рывок",
-        "difficulty": "normal",
-        "seed": 30301,
-        "palette": {
-          "sky": "#0B1526",
-          "ground": "#1E2D45",
-          "platform": "#3B5570",
-          "accent": "#38BDF8",
-          "hazard": "#EF4444"
+      stickerPlatformer: {
+        version: 2,
+        heroName: "Блочный Крафтер",
+        ability: "double_jump",
+        speed: 245,
+        jumpPower: 545,
+        gravity: 1300,
+        lives: 3,
+        victoryLine: "Сундук с алмазами спасён! Победа за Крафтером!",
+        sprites: {
+          heroSvg: STICKER_HERO_SVGS.block_crafter,
+          enemySvg: STICKER_ENEMY_SVGS.block_slime,
+          itemSvg: STICKER_ITEM_SVGS.diamond,
+          goalSvg: STICKER_GOAL_SVGS.chest,
+          heroLabel: "Блочный Крафтер",
+          enemyLabel: "Блок-Слайм",
+          itemLabel: "Алмаз",
+          goalLabel: "Сундук",
+          visualBrief: "Блочный квадратный рыцарь в алмазном шлеме",
         },
-        "hero": {
-          "name": "Астронавт",
-          "sprite": "astronaut",
-          "color": "#E2E8F0",
-          "speed": 90,
-          "jumpForce": 150,
-          "gravity": 320,
-          "maxJumps": 1,
-          "dashEnabled": true,
-          "action": "shoot",
-          "projectileKind": "laser",
-          "hat": "helmet",
-          "accessory": "cape",
-          "accessoryColor": "#38BDF8"
-        },
-        "biome": "space",
-        "weather": "stars",
-        "projectileKind": "laser",
-        "waves": [
-          {
-            "pattern": "wedge",
-            "enemySprite": "ufo",
-            "count": 5,
-            "speed": 30,
-            "fireRate": 0.35,
-            "drop": "spread"
-          },
-          {
-            "pattern": "diamond",
-            "enemySprite": "meteor",
-            "count": 5,
-            "speed": 32,
-            "fireRate": 0.3
-          },
-          {
-            "pattern": "pincer",
-            "enemySprite": "alien",
-            "count": 6,
-            "speed": 34,
-            "fireRate": 0.4,
-            "drop": "freeze"
-          },
-          {
-            "pattern": "wall",
-            "enemySprite": "ufo",
-            "count": 6,
-            "speed": 32,
-            "fireRate": 0.42,
-            "drop": "heart"
-          },
-          {
-            "pattern": "dive",
-            "enemySprite": "alien",
-            "count": 6,
-            "speed": 36,
-            "fireRate": 0.48,
-            "drop": "spread"
-          }
+        acts: [
+          makeTowerAct(0, "Каменная башня", "Поднимись наверх башни, собирая сверкающие алмазы!", "castle"),
+          makeObbyAct(1, "Небесные блоки", "Прыгай с блока на блок над глубокой пропастью!", "snow"),
+          makeBossAct(2, "Тронный зал Слайма", "Одолей Короля Слаймов и открой главный сундук!", "castle", "Король Слаймов", "hop"),
         ],
-        "boss": {
-          "name": "Флагман",
-          "sprite": "ufo",
-          "hp": 15,
-          "speed": 32,
-          "fireRate": 0.9,
-          "attackPattern": "spread"
-        }
-      }
-    }
+      },
+    },
   },
   {
-    "id": "sample-shooter-dragon-storm",
-    "definition": {
-      "mode": "shooter",
-      "subgenre": "classic",
-      "title": "Гроза Драконов",
-      "summary": "Сражайся в небе над вулканом с роями крылатых стражей.",
-      "introLine": "Маленький дракончик защищает огненную долину!",
-      "victoryLine": "Небо очищено! Все враги отступили!",
-      "genre": "Шутер",
-      "themeId": "pirates",
-      "accentColor": "#F59E0B",
-      "coverArt": "dino",
-      "controlsHint": "Влево/Вправо — манёвр, A — огонь, B — рывок",
-      "difficulty": "normal",
-      "palette": {
-        "sky": "#2A151B",
-        "ground": "#4B2624",
-        "platform": "#703A32",
-        "accent": "#F59E0B",
-        "hazard": "#EF4444"
+    id: "sample-sticker-space-cat",
+    definition: {
+      mode: "platformer",
+      subgenre: "classic",
+      title: "Космо-Кот: Орбита",
+      summary: "Кибер-кот в космических очках стреляет звёздными искрами и чинит ракету.",
+      introLine: "Кибер-кот запускает визор и отправляется за батарейками для ракеты!",
+      victoryLine: "Ракета заправлена! Космо-Кот летит к новым галактикам!",
+      genre: "Стикер-платформер",
+      themeId: "space",
+      accentColor: "#6366F1",
+      coverArt: "dino",
+      controlsHint: "Стик — бег, A — прыжок, B — выстрел",
+      difficulty: "normal",
+      palette: {
+        sky: "#1E1B4B",
+        ground: "#38BDF8",
+        platform: "#818CF8",
+        accent: "#6366F1",
+        hazard: "#FB7185",
       },
-      "hero": {
-        "name": "Дракоша",
-        "sprite": "dragon_kid",
-        "color": "#E0523B",
-        "speed": 88,
-        "jumpForce": 150,
-        "gravity": 320,
-        "maxJumps": 1,
-        "dashEnabled": true,
-        "action": "shoot",
-        "projectileKind": "fireball",
-        "hat": "none",
-        "accessory": "scarf",
-        "accessoryColor": "#F59E0B"
+      hero: {
+        name: "Кибер-Кот",
+        sprite: "cat",
+        color: "#A5B4FC",
+        speed: 82,
+        jumpForce: 158,
+        gravity: 315,
+        maxJumps: 1,
+        dashEnabled: false,
+        action: "shoot",
+        hat: "none",
+        accessory: "glasses",
       },
-      "shooter": {
-        "biome": "lava",
-        "weather": "embers",
-        "projectileKind": "fireball",
-        "bulletSpeed": 70,
-        "waves": [
-          {
-            "pattern": "wall",
-            "enemySprite": "bat",
-            "count": 5,
-            "speed": 32,
-            "fireRate": 0.34,
-            "drop": "spread"
-          },
-          {
-            "pattern": "sine",
-            "enemySprite": "ghost",
-            "count": 5,
-            "speed": 35,
-            "fireRate": 0.38
-          },
-          {
-            "pattern": "pincer",
-            "enemySprite": "bee",
-            "count": 6,
-            "speed": 39,
-            "fireRate": 0.4,
-            "drop": "freeze"
-          },
-          {
-            "pattern": "wedge",
-            "enemySprite": "meteor",
-            "count": 6,
-            "speed": 37,
-            "fireRate": 0.42,
-            "drop": "heart"
-          },
-          {
-            "pattern": "dive",
-            "enemySprite": "dragon",
-            "count": 5,
-            "speed": 44,
-            "fireRate": 0.46,
-            "drop": "spread"
-          }
-        ],
-        "boss": {
-          "name": "Пепельный Царь",
-          "sprite": "dragon",
-          "hp": 16,
-          "speed": 34,
-          "fireRate": 0.88,
-          "attackPattern": "aimed"
-        }
-      },
-      "shooterBlueprint": {
-        "mode": "shooter",
-        "title": "Гроза Драконов",
-        "summary": "Сражайся в небе над вулканом с роями крылатых стражей.",
-        "introLine": "Маленький дракончик защищает огненную долину!",
-        "victoryLine": "Небо очищено! Все враги отступили!",
-        "genre": "Шутер",
-        "themeId": "pirates",
-        "accentColor": "#F59E0B",
-        "coverArt": "dino",
-        "controlsHint": "Влево/Вправо — манёвр, A — огонь, B — рывок",
-        "difficulty": "normal",
-        "seed": 30302,
-        "palette": {
-          "sky": "#2A151B",
-          "ground": "#4B2624",
-          "platform": "#703A32",
-          "accent": "#F59E0B",
-          "hazard": "#EF4444"
+      stickerPlatformer: {
+        version: 2,
+        heroName: "Кибер-Кот",
+        ability: "shoot",
+        speed: 255,
+        jumpPower: 535,
+        gravity: 1280,
+        lives: 3,
+        victoryLine: "Все батарейки собраны, ракета готова к старту!",
+        sprites: {
+          heroSvg: STICKER_HERO_SVGS.cyber_cat,
+          enemySvg: STICKER_ENEMY_SVGS.ufo_saucer,
+          itemSvg: STICKER_ITEM_SVGS.battery,
+          goalSvg: STICKER_GOAL_SVGS.rocket,
+          heroLabel: "Кибер-Кот",
+          enemyLabel: "Летающая тарелка",
+          itemLabel: "Батарейка",
+          goalLabel: "Ракета",
+          visualBrief: "Фиолетовый кот в неоновом космическом визоре",
         },
-        "hero": {
-          "name": "Дракоша",
-          "sprite": "dragon_kid",
-          "color": "#E0523B",
-          "speed": 88,
-          "jumpForce": 150,
-          "gravity": 320,
-          "maxJumps": 1,
-          "dashEnabled": true,
-          "action": "shoot",
-          "projectileKind": "fireball",
-          "hat": "none",
-          "accessory": "scarf",
-          "accessoryColor": "#F59E0B"
-        },
-        "biome": "lava",
-        "weather": "embers",
-        "projectileKind": "fireball",
-        "waves": [
-          {
-            "pattern": "wall",
-            "enemySprite": "bat",
-            "count": 5,
-            "speed": 32,
-            "fireRate": 0.34,
-            "drop": "spread"
-          },
-          {
-            "pattern": "sine",
-            "enemySprite": "ghost",
-            "count": 5,
-            "speed": 34,
-            "fireRate": 0.38
-          },
-          {
-            "pattern": "pincer",
-            "enemySprite": "bee",
-            "count": 6,
-            "speed": 36,
-            "fireRate": 0.4,
-            "drop": "freeze"
-          },
-          {
-            "pattern": "wedge",
-            "enemySprite": "meteor",
-            "count": 6,
-            "speed": 33,
-            "fireRate": 0.42,
-            "drop": "heart"
-          },
-          {
-            "pattern": "dive",
-            "enemySprite": "dragon",
-            "count": 5,
-            "speed": 38,
-            "fireRate": 0.46,
-            "drop": "spread"
-          }
+        acts: [
+          makeRunAct(0, "Лунная база", "Стреляй кнопкой B по тарелкам и собирай батарейки!", "space"),
+          makeObbyAct(1, "Астероидный мост", "Перепрыгивай с метеорита на метеорит!", "space"),
+          makeBossAct(2, "Флагман НЛО", "Уворачивайся от выстрелов и победи Командира НЛО!", "space", "Командир НЛО", "shoot"),
         ],
-        "boss": {
-          "name": "Пепельный Царь",
-          "sprite": "dragon",
-          "hp": 16,
-          "speed": 34,
-          "fireRate": 0.88,
-          "attackPattern": "aimed"
-        }
-      }
-    }
+      },
+    },
   },
   {
-    "id": "sample-puzzle-secret-library",
-    "definition": {
-      "mode": "puzzle",
-      "subgenre": "classic",
-      "title": "Секретная Библиотека",
-      "summary": "Расставь древние книги на светящиеся плиты в залах замка.",
-      "introLine": "Лисёнок разбирает тайный архив древнего замка!",
-      "victoryLine": "Архив в порядке! Все книги на своих местах!",
-      "genre": "Головоломка",
-      "themeId": "detectives",
-      "accentColor": "#E5B24C",
-      "coverArt": null,
-      "controlsHint": "Крестовина — шаг, A — подсказка, B — отмена",
-      "difficulty": "normal",
-      "palette": {
-        "sky": "#3B2E26",
-        "ground": "#6B4E38",
-        "platform": "#8C684C",
-        "accent": "#E5B24C",
-        "hazard": "#C9483B"
+    id: "sample-sticker-candy-unicorn",
+    definition: {
+      mode: "platformer",
+      subgenre: "obby",
+      title: "Единорог и Страна Пончиков",
+      summary: "Сладкое приключение с розовыми платформами, пончиками и весёлым призраком.",
+      introLine: "Единорог скачет в Конфетное Королевство за золотым кубком!",
+      victoryLine: "Кубок Сладостей наш! Праздник начинается!",
+      genre: "Стикер-платформер",
+      themeId: "magic-forest",
+      accentColor: "#EC4899",
+      coverArt: "catPizza",
+      controlsHint: "Стик — бег, A — прыжок, B — двойной прыжок",
+      difficulty: "easy",
+      palette: {
+        sky: "#FBCFE8",
+        ground: "#F472B6",
+        platform: "#FB7185",
+        accent: "#EC4899",
+        hazard: "#BE123C",
       },
-      "hero": {
-        "name": "Лисёнок",
-        "sprite": "fox",
-        "color": "#E07A38",
-        "speed": 76,
-        "jumpForce": 150,
-        "gravity": 320,
-        "maxJumps": 1,
-        "dashEnabled": false,
-        "action": "dash",
-        "hat": "none",
-        "accessory": "glasses",
-        "accessoryColor": "#E5B24C"
+      hero: {
+        name: "Конфетный Единорог",
+        sprite: "unicorn",
+        color: "#F472B6",
+        speed: 78,
+        jumpForce: 162,
+        gravity: 310,
+        maxJumps: 2,
+        dashEnabled: false,
+        action: "dash",
+        hat: "none",
+        accessory: "wings",
       },
-      "puzzle": {
-        "rooms": [
-          {
-            "name": "Зал чтения",
-            "biome": "castle",
-            "weather": "none",
-            "visualStyle": {
-              "backdrop": "indoor_wall",
-              "bgMotif": "bookshelves",
-              "tileStyle": "wood_desk",
-              "propStyle": "books_chalk",
-              "hazardStyle": "tacks"
-            },
-            "crateStyle": "book",
-            "width": 10,
-            "height": 7,
-            "grid": [
-              "##########",
-              "#........#",
-              "#........#",
-              "#..#..#..#",
-              "#........#",
-              "#..T..T..#",
-              "##########"
-            ],
-            "spawn": {
-              "x": 4,
-              "y": 1
-            },
-            "crates": [
-              {
-                "x": 4,
-                "y": 3
-              },
-              {
-                "x": 5,
-                "y": 3
-              }
-            ],
-            "parMoves": 15
-          },
-          {
-            "name": "Ледяная галерея",
-            "biome": "snow",
-            "weather": "snow",
-            "crateStyle": "book",
-            "width": 10,
-            "height": 7,
-            "grid": [
-              "##########",
-              "#....T...#",
-              "#...#I#..#",
-              "#..TIII..#",
-              "#....I...#",
-              "#........#",
-              "##########"
-            ],
-            "spawn": {
-              "x": 8,
-              "y": 3
-            },
-            "crates": [
-              {
-                "x": 7,
-                "y": 3
-              },
-              {
-                "x": 6,
-                "y": 4
-              }
-            ],
-            "parMoves": 14
-          },
-          {
-            "name": "Ключевой зал",
-            "biome": "castle",
-            "weather": "none",
-            "crateStyle": "book",
-            "width": 10,
-            "height": 7,
-            "grid": [
-              "##########",
-              "#.....K..#",
-              "#.TD..#..#",
-              "#..#..#..#",
-              "#..T.....#",
-              "#........#",
-              "##########"
-            ],
-            "spawn": {
-              "x": 8,
-              "y": 2
-            },
-            "crates": [
-              {
-                "x": 4,
-                "y": 2
-              },
-              {
-                "x": 5,
-                "y": 4
-              }
-            ],
-            "parMoves": 15
-          },
-          {
-            "name": "Тайный архив",
-            "biome": "castle",
-            "weather": "none",
-            "crateStyle": "book",
-            "width": 10,
-            "height": 7,
-            "grid": [
-              "##########",
-              "#........#",
-              "#...T....#",
-              "#..#..T..#",
-              "#........#",
-              "#........#",
-              "##########"
-            ],
-            "spawn": {
-              "x": 2,
-              "y": 2
-            },
-            "crates": [
-              {
-                "x": 4,
-                "y": 3
-              },
-              {
-                "x": 5,
-                "y": 4
-              }
-            ],
-            "parMoves": 10
-          }
-        ]
-      },
-      "puzzleBlueprint": {
-        "mode": "puzzle",
-        "title": "Секретная Библиотека",
-        "summary": "Расставь древние книги на светящиеся плиты в залах замка.",
-        "introLine": "Лисёнок разбирает тайный архив древнего замка!",
-        "victoryLine": "Архив в порядке! Все книги на своих местах!",
-        "genre": "Головоломка",
-        "themeId": "detectives",
-        "accentColor": "#E5B24C",
-        "coverArt": null,
-        "controlsHint": "Крестовина — шаг, A — подсказка, B — отмена",
-        "difficulty": "normal",
-        "seed": 40401,
-        "palette": {
-          "sky": "#3B2E26",
-          "ground": "#6B4E38",
-          "platform": "#8C684C",
-          "accent": "#E5B24C",
-          "hazard": "#C9483B"
+      stickerPlatformer: {
+        version: 2,
+        heroName: "Конфетный Единорог",
+        ability: "double_jump",
+        speed: 245,
+        jumpPower: 545,
+        gravity: 1260,
+        lives: 4,
+        victoryLine: "Конфетный Единорог выиграл Золотой Кубок!",
+        sprites: {
+          heroSvg: STICKER_HERO_SVGS.candy_unicorn,
+          enemySvg: STICKER_ENEMY_SVGS.shadow_ghost,
+          itemSvg: STICKER_ITEM_SVGS.donut,
+          goalSvg: STICKER_GOAL_SVGS.trophy,
+          heroLabel: "Единорог",
+          enemyLabel: "Сладкий призрак",
+          itemLabel: "Пончик",
+          goalLabel: "Золотой кубок",
+          visualBrief: "Розовый единорог с золотым рогом и сладкой гривой",
         },
-        "hero": {
-          "name": "Лисёнок",
-          "sprite": "fox",
-          "color": "#E07A38",
-          "speed": 76,
-          "jumpForce": 150,
-          "gravity": 320,
-          "maxJumps": 1,
-          "dashEnabled": false,
-          "action": "dash",
-          "hat": "none",
-          "accessory": "glasses",
-          "accessoryColor": "#E5B24C"
-        },
-        "crateStyle": "book",
-        "rooms": [
-          {
-            "name": "Зал чтения",
-            "biome": "castle",
-            "weather": "none",
-            "visualStyle": {
-              "backdrop": "indoor_wall",
-              "bgMotif": "bookshelves",
-              "tileStyle": "wood_desk",
-              "propStyle": "books_chalk",
-              "hazardStyle": "tacks"
-            },
-            "gridSize": "10x7",
-            "crateCount": 2,
-            "mechanics": []
-          },
-          {
-            "name": "Ледяная галерея",
-            "biome": "snow",
-            "weather": "snow",
-            "gridSize": "10x7",
-            "crateCount": 2,
-            "mechanics": [
-              "ice"
-            ]
-          },
-          {
-            "name": "Ключевой зал",
-            "biome": "castle",
-            "weather": "none",
-            "gridSize": "10x7",
-            "crateCount": 2,
-            "mechanics": [
-              "key_door"
-            ]
-          },
-          {
-            "name": "Тайный архив",
-            "biome": "castle",
-            "weather": "none",
-            "gridSize": "12x8",
-            "crateCount": 3,
-            "mechanics": [
-              "cracked"
-            ]
-          }
-        ]
-      }
-    }
+        acts: [
+          makeObbyAct(0, "Зефирные облака", "Легко прыгай по сладким островам!", "candy"),
+          makeRunAct(1, "Карамельный парк", "Собирай пончики и подпрыгивай на батутах!", "candy"),
+          makeTowerAct(2, "Башня Торта", "Доберись до вершины за Золотым Кубком!", "candy"),
+        ],
+      },
+    },
   },
   {
-    "id": "sample-puzzle-crystal-lab",
-    "definition": {
-      "mode": "puzzle",
-      "subgenre": "classic",
-      "title": "Кристальная Лаборатория",
-      "summary": "Подключи энергокристаллы к плитам в отсеках станции.",
-      "introLine": "Робот запускает кристаллы в старой лаборатории!",
-      "victoryLine": "Энергия восстановлена! Станция снова светится!",
-      "genre": "Головоломка",
-      "themeId": "space",
-      "accentColor": "#38BDF8",
-      "coverArt": null,
-      "controlsHint": "Крестовина — шаг, A — подсказка, B — отмена",
-      "difficulty": "normal",
-      "palette": {
-        "sky": "#142233",
-        "ground": "#2E435A",
-        "platform": "#496682",
-        "accent": "#38BDF8",
-        "hazard": "#EF4444"
+    id: "sample-sticker-pirate-fox",
+    definition: {
+      mode: "platformer",
+      subgenre: "jumper",
+      title: "Лис-Пират: Золотой Флаг",
+      summary: "Отважный лис в треуголке ищет сундуки с монетами в жаркой пустыне и лавовых пещерах.",
+      introLine: "Капитан Лис выходит на охоту за сокровищами древнего острова!",
+      victoryLine: "Флаг поднят! Лис-Пират стал самым главным капитаном!",
+      genre: "Стикер-платформер",
+      themeId: "pirates",
+      accentColor: "#F97316",
+      coverArt: "dino",
+      controlsHint: "Стик — бег, A — прыжок, B — рывок",
+      difficulty: "normal",
+      palette: {
+        sky: "#FDE68A",
+        ground: "#F59E0B",
+        platform: "#D97706",
+        accent: "#F97316",
+        hazard: "#DC2626",
       },
-      "hero": {
-        "name": "Робот",
-        "sprite": "robot",
-        "color": "#94A3B8",
-        "speed": 76,
-        "jumpForce": 150,
-        "gravity": 320,
-        "maxJumps": 1,
-        "dashEnabled": false,
-        "action": "dash",
-        "hat": "none",
-        "accessory": "backpack",
-        "accessoryColor": "#38BDF8"
+      hero: {
+        name: "Лис-Пират",
+        sprite: "pirate",
+        color: "#F97316",
+        speed: 82,
+        jumpForce: 158,
+        gravity: 320,
+        maxJumps: 1,
+        dashEnabled: true,
+        action: "dash",
+        hat: "pirate_hat",
+        accessory: "cape",
       },
-      "puzzle": {
-        "rooms": [
-          {
-            "name": "Главный отсек",
-            "biome": "space",
-            "weather": "none",
-            "visualStyle": {
-              "backdrop": "indoor_wall",
-              "bgMotif": "lab_monitors",
-              "tileStyle": "metal",
-              "propStyle": "monitors",
-              "hazardStyle": "electric"
-            },
-            "crateStyle": "crystal",
-            "width": 10,
-            "height": 7,
-            "grid": [
-              "##########",
-              "#........#",
-              "#...T....#",
-              "#..#..T..#",
-              "#........#",
-              "#........#",
-              "##########"
-            ],
-            "spawn": {
-              "x": 2,
-              "y": 2
-            },
-            "crates": [
-              {
-                "x": 4,
-                "y": 3
-              },
-              {
-                "x": 5,
-                "y": 4
-              }
-            ],
-            "parMoves": 10
-          },
-          {
-            "name": "Криокамера",
-            "biome": "snow",
-            "weather": "snow",
-            "crateStyle": "crystal",
-            "width": 10,
-            "height": 7,
-            "grid": [
-              "##########",
-              "#........#",
-              "#...I....#",
-              "#..IIIT..#",
-              "#..#I#...#",
-              "#...T....#",
-              "##########"
-            ],
-            "spawn": {
-              "x": 1,
-              "y": 3
-            },
-            "crates": [
-              {
-                "x": 2,
-                "y": 3
-              },
-              {
-                "x": 3,
-                "y": 2
-              }
-            ],
-            "parMoves": 14
-          },
-          {
-            "name": "Шлюз доступа",
-            "biome": "space",
-            "weather": "none",
-            "crateStyle": "crystal",
-            "width": 10,
-            "height": 7,
-            "grid": [
-              "##########",
-              "#...#T...#",
-              "#...#....#",
-              "#..T#.#..#",
-              "#...D.K..#",
-              "#........#",
-              "##########"
-            ],
-            "spawn": {
-              "x": 8,
-              "y": 4
-            },
-            "crates": [
-              {
-                "x": 5,
-                "y": 3
-              },
-              {
-                "x": 3,
-                "y": 2
-              }
-            ],
-            "parMoves": 15
-          },
-          {
-            "name": "Ядро реактора",
-            "biome": "lava",
-            "weather": "embers",
-            "crateStyle": "crystal",
-            "width": 10,
-            "height": 7,
-            "grid": [
-              "##########",
-              "#........#",
-              "#...T....#",
-              "#..#..T..#",
-              "#........#",
-              "#........#",
-              "##########"
-            ],
-            "spawn": {
-              "x": 2,
-              "y": 2
-            },
-            "crates": [
-              {
-                "x": 4,
-                "y": 3
-              },
-              {
-                "x": 5,
-                "y": 4
-              }
-            ],
-            "parMoves": 10
-          }
-        ]
-      },
-      "puzzleBlueprint": {
-        "mode": "puzzle",
-        "title": "Кристальная Лаборатория",
-        "summary": "Подключи энергокристаллы к плитам в отсеках станции.",
-        "introLine": "Робот запускает кристаллы в старой лаборатории!",
-        "victoryLine": "Энергия восстановлена! Станция снова светится!",
-        "genre": "Головоломка",
-        "themeId": "space",
-        "accentColor": "#38BDF8",
-        "coverArt": null,
-        "controlsHint": "Крестовина — шаг, A — подсказка, B — отмена",
-        "difficulty": "normal",
-        "seed": 40402,
-        "palette": {
-          "sky": "#142233",
-          "ground": "#2E435A",
-          "platform": "#496682",
-          "accent": "#38BDF8",
-          "hazard": "#EF4444"
+      stickerPlatformer: {
+        version: 2,
+        heroName: "Лис-Пират",
+        ability: "dash",
+        speed: 260,
+        jumpPower: 535,
+        gravity: 1320,
+        lives: 3,
+        victoryLine: "Сокровища острова найдены, флаг капитана поднят!",
+        sprites: {
+          heroSvg: STICKER_HERO_SVGS.pirate_fox,
+          enemySvg: STICKER_ENEMY_SVGS.lava_golem,
+          itemSvg: STICKER_ITEM_SVGS.coin,
+          goalSvg: STICKER_GOAL_SVGS.flag,
+          heroLabel: "Лис-Пират",
+          enemyLabel: "Каменный голем",
+          itemLabel: "Дублон",
+          goalLabel: "Флаг победы",
+          visualBrief: "Рыжий лис в пиратской треуголке с повязкой на глаз",
         },
-        "hero": {
-          "name": "Робот",
-          "sprite": "robot",
-          "color": "#94A3B8",
-          "speed": 76,
-          "jumpForce": 150,
-          "gravity": 320,
-          "maxJumps": 1,
-          "dashEnabled": false,
-          "action": "dash",
-          "hat": "none",
-          "accessory": "backpack",
-          "accessoryColor": "#38BDF8"
-        },
-        "crateStyle": "crystal",
-        "rooms": [
-          {
-            "name": "Главный отсек",
-            "biome": "space",
-            "weather": "none",
-            "visualStyle": {
-              "backdrop": "indoor_wall",
-              "bgMotif": "lab_monitors",
-              "tileStyle": "metal",
-              "propStyle": "monitors",
-              "hazardStyle": "electric"
-            },
-            "gridSize": "10x7",
-            "crateCount": 2,
-            "mechanics": []
-          },
-          {
-            "name": "Криокамера",
-            "biome": "snow",
-            "weather": "snow",
-            "gridSize": "10x7",
-            "crateCount": 2,
-            "mechanics": [
-              "ice"
-            ]
-          },
-          {
-            "name": "Шлюз доступа",
-            "biome": "space",
-            "weather": "none",
-            "gridSize": "10x7",
-            "crateCount": 2,
-            "mechanics": [
-              "key_door"
-            ]
-          },
-          {
-            "name": "Ядро реактора",
-            "biome": "lava",
-            "weather": "embers",
-            "gridSize": "12x8",
-            "crateCount": 3,
-            "mechanics": [
-              "cracked"
-            ]
-          }
-        ]
-      }
-    }
-  }
+        acts: [
+          makeRunAct(0, "Песчаный берег", "Собери золотые дублоны и обогни големов!", "desert"),
+          makeTowerAct(1, "Скала Капитана", "Поднимись по скалам к пиратской вышке!", "desert"),
+          makeBossAct(2, "Пещера Голема", "Победи Главного Голема и водрузи свой флаг!", "castle", "Главный Голем", "charge"),
+        ],
+      },
+    },
+  },
 ];
 
 export const SAMPLE_GAMES: GameDefinition[] = SAMPLE_GAME_ENTRIES.map(

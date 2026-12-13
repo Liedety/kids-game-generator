@@ -1,27 +1,27 @@
 import type { CatalogItem } from "@kids-game/shared";
 import { Heart, Play } from "lucide-react";
 import { Link } from "react-router-dom";
-import { CartridgeCover } from "../../components/CartridgeCover.tsx";
+import { LiveCover } from "../../components/LiveCover.tsx";
 
 export interface GameCardProps {
   item: CatalogItem;
 }
 
-/** Wide horizontal Game Boy cartridge row card (Variant 3). */
+/** Studio Album row card with 16:9 vector sticker cover. */
 export function GameCard({ item }: GameCardProps) {
-  const modeLabel = (item.mode as string) === "shooter" ? "Шутер" : "Платформер";
-
   return (
     <Link to={`/play/${item.id}`} className="gbc-wide-card">
       <div className="gbc-wide-thumb">
-        <CartridgeCover
-          mode={item.mode}
-          subgenre={item.subgenre}
-          heroSprite={item.heroSprite}
-          palette={item.palette}
-          accentColor={item.accentColor}
-          title={item.title}
-        />
+        {item.cover ? (
+          <LiveCover
+            cover={item.cover}
+            heroSprite={item.heroSprite}
+            width={128}
+            height={72}
+            title={item.title}
+            className="is-wide"
+          />
+        ) : null}
       </div>
 
       <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: "4px" }}>
@@ -49,7 +49,7 @@ export function GameCard({ item }: GameCardProps) {
             minWidth: 0,
           }}
         >
-          <span className="gbc-genre-tag">{modeLabel}</span>
+          <span className="gbc-genre-tag">3 акта</span>
 
           <span
             style={{

@@ -31,6 +31,10 @@ import {
   type FreeDef,
 } from "./free.js";
 import {
+  StickerGameDefSchema,
+  type StickerGameDef,
+} from "./stickerPlatformer.js";
+import {
   BiomeTypeSchema,
   BossPatternSchema,
   EnemySpriteSchema,
@@ -60,6 +64,7 @@ export {
   type PuzzleDef,
   type FreeBlueprint,
   type FreeDef,
+  type StickerGameDef,
 };
 
 export const GameModeSchema = z.enum(["platformer", "shooter", "puzzle", "free"]);
@@ -284,15 +289,16 @@ const BaseGameDefinitionSchema = z.object({
   puzzleBlueprint: PuzzleBlueprintSchema.optional(),
   free: FreeDefSchema.optional(),
   freeBlueprint: FreeBlueprintSchema.optional(),
+  stickerPlatformer: StickerGameDefSchema.optional(),
   generationMeta: GenerationMetaSchema.optional(),
 }).superRefine((data, ctx) => {
   if (data.mode === "platformer") {
     const hasLevels = Array.isArray(data.levels) && data.levels.length > 0;
-    if (!data.level && !hasLevels) {
+    if (!data.stickerPlatformer && !data.level && !hasLevels) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ["level"],
-        message: "Платформер должен содержать level или levels",
+        message: "Платформер должен содержать stickerPlatformer, level или levels",
       });
     }
   } else if (data.mode === "shooter") {

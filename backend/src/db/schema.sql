@@ -55,3 +55,11 @@ CREATE TABLE IF NOT EXISTS game_likes (
   created_at TEXT NOT NULL,
   PRIMARY KEY (game_id, user_id)
 );
+
+CREATE TABLE IF NOT EXISTS svg_sprites_cache (
+  cache_key TEXT PRIMARY KEY,
+  role TEXT NOT NULL,
+  svg_markup TEXT NOT NULL,
+  visual_brief TEXT,
+  created_at TEXT NOT NULL
+);

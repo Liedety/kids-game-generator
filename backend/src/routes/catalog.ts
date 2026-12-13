@@ -69,7 +69,10 @@ export const catalogRoutes: FastifyPluginAsync = async (app) => {
       const query = CatalogQuerySchema.parse(request.query ?? {});
       const viewerId = request.user?.id ?? "";
 
-      const whereClauses: string[] = ["g.status = 'published'"];
+      const whereClauses: string[] = [
+        "g.status = 'published'",
+        "(json_valid(g.definition_json) = 0 OR json_extract(g.definition_json, '$.stickerPlatformer') IS NOT NULL)",
+      ];
       const filterParams: unknown[] = [];
 
       if (query.theme && query.theme.length > 0) {

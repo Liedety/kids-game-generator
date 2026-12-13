@@ -4,36 +4,22 @@ import { PixelHero } from "./PixelHero.tsx";
 
 export type HeroStageState = "idle" | "listening" | "ready" | "generating" | "error";
 
-const ARC_RECTS: ReadonlyArray<readonly [number, number, number, number]> = [
-  [1, 6, 1, 5],
-  [2, 5, 1, 1],
-  [2, 11, 1, 1],
-  [5, 4, 1, 9],
-  [6, 3, 1, 1],
-  [6, 13, 1, 1],
-  [9, 2, 1, 13],
-];
-
 function SoundArcs({ side }: { side: "left" | "right" }) {
   return (
     <svg
       className={`gbc-hero-arcs is-${side}`}
-      viewBox="0 0 11 17"
-      shapeRendering="crispEdges"
+      viewBox="0 0 18 32"
       aria-hidden="true"
     >
-      {ARC_RECTS.map(([x, y, w, h]) => (
-        <rect key={`${x}-${y}`} x={x} y={y} width={w} height={h} fill="currentColor" />
-      ))}
+      <path d="M5 10 Q1 16 5 22" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" />
+      <path d="M11 5 Q4 16 11 27" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" />
     </svg>
   );
 }
 
 /**
- * The player's profile hero standing on a pixel platform above the microphone.
- * idle: breathes, listening: hops with sound arcs, ready: cheers once,
- * generating: the platform rebuilds tile by tile under it with coins popping,
- * error: shakes "no".
+ * Cartoon sticker hero standing on a Palette C studio podium above the center microphone.
+ * Renders the exact same sticker hero selected in Profile (1:1 parity).
  */
 export function HeroStage({ heroId, state }: { heroId: HeroSpriteId; state: HeroStageState }) {
   return (
@@ -47,19 +33,14 @@ export function HeroStage({ heroId, state }: { heroId: HeroSpriteId; state: Hero
       <div className="gbc-hero-figure">
         <SoundArcs side="left" />
         <div className="gbc-hero-body">
-          <PixelHero heroId={heroId} size={84} />
+          <PixelHero heroId={heroId} size={88} className="studio-hero-sticker-img" />
         </div>
         <SoundArcs side="right" />
         <span className="gbc-hero-star is-a" />
         <span className="gbc-hero-star is-b" />
       </div>
 
-      <div className="gbc-hero-platform">
-        {[0, 1, 2, 3, 4].map((i) => (
-          <span key={i} className="gbc-hero-tile" style={{ "--i": i } as CSSProperties} />
-        ))}
-      </div>
-      <div className="gbc-hero-shadow" />
+      <div className="studio-hero-podium" />
     </div>
   );
 }

@@ -9,12 +9,13 @@ import {
   Mic,
   RefreshCw,
   Share2,
+  Sliders,
   Square,
   Trash2,
 } from "lucide-react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { ApiClientError, apiClient } from "../../api/client.ts";
-import { CartridgeCover } from "../../components/CartridgeCover.tsx";
+import { LiveCover, definitionToCatalogCover } from "../../components/LiveCover.tsx";
 import { ConfirmDeleteModal } from "../../components/ConfirmDeleteModal.tsx";
 import { TactileButton } from "../../components/TactileButton.tsx";
 import {
@@ -25,43 +26,24 @@ import {
   type PixelWipePhase,
 } from "../../components/PixelWipe.tsx";
 import { readSelectedHero } from "../../constants/avatars.ts";
-import { PlatformerStage } from "../../engine/PlatformerStage.tsx";
+import {
+  StickerPlatformerStage,
+  type StickerStageMenuAction,
+} from "../../engine/stickerEngine/StickerPlatformerStage.tsx";
 import { playRetroSfx } from "../../engine/retroAudio.ts";
 import { useVoiceRecorder } from "../../hooks/useVoiceRecorder.ts";
+import { lockAppPortrait, lockGameLandscape } from "../../utils/screenOrientation.ts";
 import { shareGameLink } from "../catalog/shareLink.ts";
 
 type EditorTab = "play" | "edit";
 
-const PLATFORMER_QUICK_EDITS = [
-  { label: "Полегче", prompt: "Сделай игру проще и дружелюбнее для ребёнка" },
-  { label: "Быстрее", prompt: "Сделай героя и игру немного быстрее" },
-  { label: "Больше монет", prompt: "Добавь больше монет и бонусов на уровень" },
-  { label: "Батуты", prompt: "Добавь пружинящие платформы батуты" },
-  { label: "Сложнее", prompt: "Добавь ещё препятствий и врагов посложнее" },
-];
-
-const SHOOTER_QUICK_EDITS = [
-  { label: "Полегче", prompt: "Сделай врагов медленнее и добавь бонус щита" },
-  { label: "Сложнее", prompt: "Ускорь врагов и добавь больше волн" },
-  { label: "Больше волн", prompt: "Добавь новые волны космических врагов" },
-  { label: "Быстрее", prompt: "Ускорь выстрелы и движение героя" },
-];
-
-const PUZZLE_QUICK_EDITS = [
-  { label: "Полегче", prompt: "Сделай комнаты проще и понятнее для ребёнка" },
-  { label: "Сложнее", prompt: "Добавь ещё головоломок и ящиков в комнаты" },
-  { label: "Лёд", prompt: "Добавь скользкий лёд и ледяной биом" },
-  { label: "Ключ и дверь", prompt: "Добавь ключ и запертые ворота в комнату" },
-  { label: "Больше комнат", prompt: "Добавь ещё одну новую комнату с загадкой" },
-];
-
-const FREE_QUICK_EDITS = [
-  { label: "Босс в конце", prompt: "Добавь финального босса на третьем этапе" },
-  { label: "Фонарь и мрак", prompt: "Сделай один этап тёмным с фонарём" },
-  { label: "Удар мечом", prompt: "Дай герою атаку мечом для ближнего боя" },
-  { label: "Ящики и плиты", prompt: "Добавь разрушаемые ящики и нажимные плиты" },
-  { label: "Ледяной пол", prompt: "Добавь скользкий лёд и ускорители на карте" },
-  { label: "Полегче", prompt: "Сделай игру проще и дружелюбнее для ребёнка" },
+const STICKER_QUICK_EDITS = [
+  { label: "Полегче", prompt: "Сделай уровни проще и дружелюбнее для ребёнка" },
+  { label: "Быстрее", prompt: "Сделай героя быстрее и добавь рывок" },
+  { label: "Двойной прыжок", prompt: "Дай герою способность двойной прыжок" },
+  { label: "Стрельба", prompt: "Дай герою способность стрелять по врагам" },
+  { label: "Босс в конце", prompt: "Сделай в 3-м акте арену с ярким боссом" },
+  { label: "Сложнее", prompt: "Сделай 3 акта сложнее и добавь препятствий" },
 ];
 
 export function EditorScreen() {
@@ -80,6 +62,24 @@ export function EditorScreen() {
   );
   const [loading, setLoading] = useState(!game);
   const [loadError, setLoadError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const expand = activeTab === "play" && Boolean(game?.definition.stickerPlatformer);
+    if (typeof document !== "undefined") {
+      document.body.classList.toggle("is-landscape-play", expand);
+    }
+    if (expand) {
+      void lockGameLandscape();
+    } else {
+      void lockAppPortrait();
+    }
+    return () => {
+      if (typeof document !== "undefined") {
+        document.body.classList.remove("is-landscape-play");
+      }
+      void lockAppPortrait();
+    };
+  }, [activeTab, game]);
 
   const [instruction, setInstruction] = useState("");
   const [voiceReady, setVoiceReady] = useState(false);
@@ -154,17 +154,20 @@ export function EditorScreen() {
         };
 
         if (prefersReducedMotion()) {
+          setRevising(false);
           showUpdatedGame();
         } else {
           playRetroSfx("levelClear", false);
           setWipePhase("in");
           window.setTimeout(() => {
+            setRevising(false);
             showUpdatedGame();
             setWipePhase("out");
             window.setTimeout(() => setWipePhase(null), PIXEL_WIPE_OUT_MS);
           }, PIXEL_WIPE_IN_MS);
         }
       } catch (err) {
+        setRevising(false);
         if (err instanceof ApiClientError) {
           setReviseError({
             message: err.message,
@@ -177,8 +180,6 @@ export function EditorScreen() {
             retryable: true,
           });
         }
-      } finally {
-        setRevising(false);
       }
     },
     [game]
@@ -303,27 +304,83 @@ export function EditorScreen() {
 
   const isListening = voice.status === "recording";
   const isVoiceBusy = voice.status === "processing" || voice.refining;
-  const quickEdits =
-    game.definition.mode === "shooter"
-      ? SHOOTER_QUICK_EDITS
-      : game.definition.mode === "puzzle"
-        ? PUZZLE_QUICK_EDITS
-        : game.definition.mode === "free"
-          ? FREE_QUICK_EDITS
-          : PLATFORMER_QUICK_EDITS;
-
-  const ridges = (
-    <div className="gbc-grip-ridges" aria-hidden="true">
-      {[0, 1, 2, 3, 4].map((idx) => (
-        <span
-          key={idx}
-          className={`gbc-grip-ridge ${isListening ? "is-active" : ""}`}
-        />
-      ))}
-    </div>
-  );
+  const quickEdits = STICKER_QUICK_EDITS;
 
   const barMultipliers = [0.55, 0.85, 1, 0.72, 1, 0.85, 0.55];
+
+  const playMenuActions: StickerStageMenuAction[] = [
+    {
+      id: "edit",
+      label: "Изменить",
+      icon: <Sliders size={16} />,
+      variant: "white",
+      onClick: () => setActiveTab("edit"),
+    },
+    ...(game.status === "published"
+      ? [
+          {
+            id: "share",
+            label: copiedShare ? "Скопировано" : "Поделиться",
+            icon: copiedShare ? <Check size={16} /> : <Share2 size={16} />,
+            variant: "white" as const,
+            onClick: () => void handleShare(),
+          },
+        ]
+      : [
+          {
+            id: "publish",
+            label: "Выложить",
+            icon: <Globe size={16} />,
+            variant: "coral" as const,
+            disabled: publishing,
+            onClick: () => void handlePublish(),
+          },
+        ]),
+    {
+      id: "delete",
+      label: "Удалить",
+      icon: <Trash2 size={16} />,
+      variant: "danger",
+      onClick: () => {
+        setDeleteError(null);
+        setDeleteOpen(true);
+      },
+    },
+  ];
+
+  if (activeTab === "play" && game.definition.stickerPlatformer) {
+    return (
+      <div className="gbc-editor-page">
+        <div className="studio-fullscreen-play">
+          <StickerPlatformerStage
+            game={game.definition}
+            title={game.title}
+            bootKey={`${game.id}-v${game.version}`}
+            fullscreen
+            onBack={() => navigate("/games?tab=mine")}
+            onEdit={() => setActiveTab("edit")}
+            menuActions={playMenuActions}
+          />
+        </div>
+
+        {wipePhase && <PixelWipe phase={wipePhase} heroId={heroId} />}
+
+        <ConfirmDeleteModal
+          open={deleteOpen}
+          title={game.title}
+          deleting={deleting}
+          error={deleteError}
+          onCancel={() => {
+            if (!deleting) {
+              setDeleteOpen(false);
+              setDeleteError(null);
+            }
+          }}
+          onConfirm={() => void handleConfirmDelete()}
+        />
+      </div>
+    );
+  }
 
   return (
     <div className="gbc-editor-page">
@@ -442,20 +499,34 @@ export function EditorScreen() {
 
       {activeTab === "play" ? (
         <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: "8px", minHeight: 0 }}>
-          <PlatformerStage compact game={game.definition} bootKey={`${game.id}-v${game.version}`} />
+          {game.definition.stickerPlatformer ? (
+            <StickerPlatformerStage
+              game={game.definition}
+              title={game.title}
+              bootKey={`${game.id}-v${game.version}`}
+              onEdit={() => setActiveTab("edit")}
+            />
+          ) : (
+            <div className="studio-empty-stage">
+              <p>Эта игра в устаревшем формате. Создай новую игру голосом.</p>
+              <Link to="/create" className="studio-btn-primary">
+                Создать игру
+              </Link>
+            </div>
+          )}
         </div>
       ) : (
         <div className="gbc-creator gbc-creator--editor">
-          {/* Compact Cartridge Preview Banner */}
+          {/* Compact Sticker Cover Preview Banner */}
           <div className="gbc-wide-card" style={{ padding: "8px" }}>
-            <div className="gbc-wide-thumb" style={{ width: "68px" }}>
-              <CartridgeCover
-                mode={game.mode}
-                subgenre={game.definition.subgenre}
+            <div className="gbc-wide-thumb" style={{ width: "84px" }}>
+              <LiveCover
+                cover={definitionToCatalogCover(game.definition)}
                 heroSprite={game.definition.hero.sprite}
-                palette={game.definition.palette}
-                accentColor={game.definition.accentColor}
+                width={128}
+                height={72}
                 title={game.title}
+                className="is-wide"
               />
             </div>
 
@@ -501,40 +572,36 @@ export function EditorScreen() {
             </div>
           </div>
 
-          {/* Tactile Voice-Edit Microphone */}
+          {/* Studio Voice-Edit Microphone (Clean Palette C, zero speaker grilles) */}
           <div className="gbc-mic-deck" style={{ gap: "10px" }}>
-            <div className="gbc-mic-ridge-row">
-              {ridges}
-              <div className="gbc-mic-wrap">
-                {isListening && (
-                  <>
-                    <span className="gbc-mic-ring" />
-                    <span className="gbc-mic-ring gbc-mic-ring--outer" />
-                  </>
+            <div className="gbc-mic-wrap">
+              {isListening && (
+                <>
+                  <span className="gbc-mic-ring" />
+                  <span className="gbc-mic-ring gbc-mic-ring--outer" />
+                </>
+              )}
+              <button
+                type="button"
+                disabled={revising || voice.status === "processing"}
+                onClick={() => {
+                  if (isListening) {
+                    voice.stopRecording();
+                  } else {
+                    setReviseError(null);
+                    setVoiceReady(false);
+                    void voice.startRecording();
+                  }
+                }}
+                aria-label={isListening ? "Остановить запись правки" : "Надиктовать правку"}
+                className={`big-mic-btn studio-mic-sm ${isListening ? "is-listening is-active" : ""}`}
+              >
+                {isListening ? (
+                  <Square size={40} fill="currentColor" />
+                ) : (
+                  <Mic size={46} strokeWidth={2.2} />
                 )}
-                <button
-                  type="button"
-                  disabled={revising || voice.status === "processing"}
-                  onClick={() => {
-                    if (isListening) {
-                      voice.stopRecording();
-                    } else {
-                      setReviseError(null);
-                      setVoiceReady(false);
-                      void voice.startRecording();
-                    }
-                  }}
-                  aria-label={isListening ? "Остановить запись правки" : "Надиктовать правку"}
-                  className={`big-mic-btn ${isListening ? "is-listening is-active" : ""}`}
-                >
-                  {isListening ? (
-                    <Square size={50} fill="currentColor" />
-                  ) : (
-                    <Mic size={62} strokeWidth={2.2} />
-                  )}
-                </button>
-              </div>
-              {ridges}
+              </button>
             </div>
 
             <div className="gbc-wave-row" style={{ height: "16px" }}>

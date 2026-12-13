@@ -1,24 +1,22 @@
 package com.kidsgame.generator;
 
 import android.Manifest;
-import android.app.Activity;
-import android.content.Intent;
-import android.os.Bundle;
-import android.speech.RecognitionListener;
-import android.speech.RecognizerIntent;
-import android.speech.SpeechRecognizer;
-import androidx.activity.result.ActivityResult;
-import com.getcapacitor.JSArray;
+import android.media.MediaRecorder;
+import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
+import android.util.Base64;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.PermissionState;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
-import com.getcapacitor.annotation.ActivityCallback;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
-import java.util.ArrayList;
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
 
 @CapacitorPlugin(
     name = "NativeSpeech",
@@ -28,10 +26,40 @@ import java.util.ArrayList;
 )
 public class NativeSpeechPlugin extends Plugin {
 
-    private SpeechRecognizer speechRecognizer;
-    private String lastPartial = "";
-    private boolean sessionFinished = true;
-    private long lastRmsEmitMs = 0L;
+    private static final long RMS_INTERVAL_MS = 70L;
+    private static final long MAX_RECORD_MS = 20_000L;
+
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private MediaRecorder mediaRecorder;
+    private File outputFile;
+    private boolean recording = false;
+    private long startTimeMs = 0L;
+
+    private final Runnable rmsRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (!recording || mediaRecorder == null) {
+                return;
+            }
+            try {
+                int maxAmp = mediaRecorder.getMaxAmplitude();
+                float norm = Math.min(1f, Math.max(0.05f, maxAmp / 12000f));
+                notifyListeners("rms", new JSObject().put("level", norm));
+            } catch (Exception ignored) {
+                // Ignore amplitude read errors
+            }
+            mainHandler.postDelayed(this, RMS_INTERVAL_MS);
+        }
+    };
+
+    private final Runnable autoStopRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (recording) {
+                finishRecordingAndEmit(null);
+            }
+        }
+    };
 
     @PluginMethod
     public void start(PluginCall call) {
@@ -39,295 +67,161 @@ public class NativeSpeechPlugin extends Plugin {
             requestPermissionForAlias("microphone", call, "micPermsCallback");
             return;
         }
-        beginRecognition(call);
+        beginAudioCapture(call);
     }
 
     @PermissionCallback
     private void micPermsCallback(PluginCall call) {
         if (getPermissionState("microphone") == PermissionState.GRANTED) {
-            beginRecognition(call);
+            beginAudioCapture(call);
         } else {
-            call.reject("Разреши доступ к микрофону, чтобы диктовать идеи голосом.");
+            call.reject("Включи доступ к микрофону, чтобы говорить голосом.");
         }
     }
 
-    private void beginRecognition(PluginCall call) {
-        String rawLang = call.getString("language", "ru-RU");
-        String language = (rawLang != null && !rawLang.trim().isEmpty()) ? rawLang.trim() : "ru-RU";
+    private synchronized void beginAudioCapture(PluginCall call) {
+        try {
+            cleanupRecorder();
 
-        if (SpeechRecognizer.isRecognitionAvailable(getContext())) {
-            Activity activity = getActivity();
-            if (activity == null) {
-                call.reject("Не удалось открыть экран для записи голоса.");
-                return;
+            File cacheDir = getContext().getCacheDir();
+            outputFile = new File(cacheDir, "voice_idea.m4a");
+            if (outputFile.exists()) {
+                outputFile.delete();
             }
 
-            activity.runOnUiThread(() -> {
-                try {
-                    cleanupRecognizerOnUiThread();
-                    lastPartial = "";
-                    sessionFinished = false;
+            MediaRecorder recorder =
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+                    ? new MediaRecorder(getContext())
+                    : new MediaRecorder();
 
-                    speechRecognizer = SpeechRecognizer.createSpeechRecognizer(getContext());
-                    speechRecognizer.setRecognitionListener(new RecognitionListener() {
-                        @Override
-                        public void onReadyForSpeech(Bundle params) {}
+            recorder.setAudioSource(MediaRecorder.AudioSource.MIC);
+            recorder.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4);
+            recorder.setAudioEncoder(MediaRecorder.AudioEncoder.AAC);
+            recorder.setAudioChannels(1);
+            recorder.setAudioSamplingRate(16000);
+            recorder.setAudioEncodingBitRate(24000);
+            recorder.setOutputFile(outputFile.getAbsolutePath());
+            recorder.prepare();
+            recorder.start();
 
-                        @Override
-                        public void onBeginningOfSpeech() {}
+            mediaRecorder = recorder;
+            recording = true;
+            startTimeMs = System.currentTimeMillis();
 
-                        @Override
-                        public void onRmsChanged(float rmsdB) {
-                            if (sessionFinished) {
-                                return;
-                            }
-                            long now = System.currentTimeMillis();
-                            if (now - lastRmsEmitMs < 60L) {
-                                return;
-                            }
-                            lastRmsEmitMs = now;
-                            float clamped = Math.max(-2f, Math.min(10f, rmsdB));
-                            float level = (clamped + 2f) / 12f;
-                            notifyListeners("rms", new JSObject().put("level", level));
-                        }
+            mainHandler.postDelayed(rmsRunnable, RMS_INTERVAL_MS);
+            mainHandler.postDelayed(autoStopRunnable, MAX_RECORD_MS);
 
-                        @Override
-                        public void onBufferReceived(byte[] buffer) {}
-
-                        @Override
-                        public void onEndOfSpeech() {}
-
-                        @Override
-                        public void onError(int error) {
-                            if (sessionFinished) {
-                                return;
-                            }
-                            sessionFinished = true;
-
-                            String trimmedPartial = lastPartial != null ? lastPartial.trim() : "";
-                            if (
-                                !trimmedPartial.isEmpty() &&
-                                (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT)
-                            ) {
-                                notifyListeners("result", new JSObject().put("text", trimmedPartial));
-                            } else {
-                                JSObject errPayload = new JSObject();
-                                errPayload.put("code", String.valueOf(error));
-                                errPayload.put("message", mapSpeechErrorMessage(error));
-                                notifyListeners("error", errPayload);
-                            }
-                            notifyListeners("end", new JSObject());
-                            cleanupRecognizerOnUiThread();
-                        }
-
-                        @Override
-                        public void onResults(Bundle results) {
-                            if (sessionFinished) {
-                                return;
-                            }
-                            sessionFinished = true;
-
-                            ArrayList<String> allMatches = extractAllTexts(results);
-                            String text = allMatches.isEmpty() ? "" : allMatches.get(0);
-                            if (text.isEmpty() && lastPartial != null) {
-                                text = lastPartial.trim();
-                                if (!text.isEmpty()) {
-                                    allMatches.add(text);
-                                }
-                            }
-
-                            if (!text.isEmpty()) {
-                                JSObject payload = new JSObject().put("text", text);
-                                JSArray alts = new JSArray();
-                                for (String item : allMatches) {
-                                    alts.put(item);
-                                }
-                                payload.put("alternatives", alts);
-                                notifyListeners("result", payload);
-                            } else {
-                                JSObject errPayload = new JSObject();
-                                errPayload.put("code", "NO_MATCH");
-                                errPayload.put("message", "Не расслышал фразу. Попробуй сказать ещё раз.");
-                                notifyListeners("error", errPayload);
-                            }
-                            notifyListeners("end", new JSObject());
-                            cleanupRecognizerOnUiThread();
-                        }
-
-                        @Override
-                        public void onPartialResults(Bundle partialResults) {
-                            if (sessionFinished) {
-                                return;
-                            }
-                            String partial = extractFirstText(partialResults);
-                            if (!partial.isEmpty()) {
-                                lastPartial = partial;
-                                notifyListeners("partial", new JSObject().put("text", partial));
-                            }
-                        }
-
-                        @Override
-                        public void onEvent(int eventType, Bundle params) {}
-                    });
-
-                    Intent intent = buildSpeechIntent(language, true);
-                    speechRecognizer.startListening(intent);
-                    call.resolve(new JSObject().put("mode", "inline"));
-                } catch (Exception ex) {
-                    sessionFinished = true;
-                    cleanupRecognizerOnUiThread();
-                    call.reject("Не удалось запустить микрофон. Попробуй снова или напиши текстом.", ex);
-                }
-            });
-            return;
+            call.resolve(new JSObject().put("mode", "audio"));
+        } catch (Exception ex) {
+            cleanupRecorder();
+            call.reject("Не получилось включить микрофон. Нажми ещё раз.", ex);
         }
-
-        Intent intent = buildSpeechIntent(language, false);
-        intent.putExtra(RecognizerIntent.EXTRA_PROMPT, "Скажи идею игры...");
-        if (intent.resolveActivity(getContext().getPackageManager()) != null) {
-            startActivityForResult(call, intent, "handleSpeechActivityResult");
-        } else {
-            call.reject("На телефоне не включён сервис распознавания речи (Google Speech). Включи его в настройках или напиши идею текстом.");
-        }
-    }
-
-    @ActivityCallback
-    private void handleSpeechActivityResult(PluginCall call, ActivityResult result) {
-        if (call == null) {
-            return;
-        }
-        String text = "";
-        JSArray alts = new JSArray();
-        if (result.getResultCode() == Activity.RESULT_OK && result.getData() != null) {
-            ArrayList<String> matches = result.getData().getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
-            if (matches != null) {
-                for (String item : matches) {
-                    if (item != null && !item.trim().isEmpty()) {
-                        String trimmed = item.trim();
-                        if (text.isEmpty()) {
-                            text = trimmed;
-                        }
-                        alts.put(trimmed);
-                    }
-                }
-            }
-        }
-
-        if (!text.isEmpty()) {
-            JSObject payload = new JSObject().put("text", text);
-            payload.put("alternatives", alts);
-            notifyListeners("result", payload);
-        }
-        notifyListeners("end", new JSObject());
-        call.resolve(new JSObject().put("mode", "intent").put("text", text));
     }
 
     @PluginMethod
     public void stop(PluginCall call) {
-        Activity activity = getActivity();
-        if (activity != null) {
-            activity.runOnUiThread(() -> {
-                if (speechRecognizer != null) {
-                    try {
-                        speechRecognizer.stopListening();
-                    } catch (Exception ignored) {
-                        // Ignore stop errors if already stopped
-                    }
-                }
+        finishRecordingAndEmit(call);
+    }
+
+    private synchronized void finishRecordingAndEmit(PluginCall call) {
+        mainHandler.removeCallbacks(rmsRunnable);
+        mainHandler.removeCallbacks(autoStopRunnable);
+
+        if (!recording || mediaRecorder == null) {
+            cleanupRecorder();
+            notifyListeners("end", new JSObject());
+            if (call != null) {
                 call.resolve();
-            });
-        } else {
+            }
+            return;
+        }
+
+        recording = false;
+        long elapsedMs = System.currentTimeMillis() - startTimeMs;
+
+        try {
+            mediaRecorder.stop();
+        } catch (Exception ignored) {
+            // Short taps can throw on stop(); handled cleanly below
+        }
+        try {
+            mediaRecorder.reset();
+        } catch (Exception ignored) {}
+        try {
+            mediaRecorder.release();
+        } catch (Exception ignored) {}
+        mediaRecorder = null;
+
+        byte[] audioBytes = readFileBytes(outputFile);
+        if (outputFile != null && outputFile.exists()) {
+            outputFile.delete();
+        }
+        outputFile = null;
+
+        if (elapsedMs < 300L || audioBytes == null || audioBytes.length < 400) {
+            JSObject errPayload = new JSObject();
+            errPayload.put("code", "EMPTY");
+            errPayload.put("message", "Нажми на микрофон и скажи идею громче.");
+            notifyListeners("error", errPayload);
+            notifyListeners("end", new JSObject());
+            if (call != null) {
+                call.resolve();
+            }
+            return;
+        }
+
+        String base64 = Base64.encodeToString(audioBytes, Base64.NO_WRAP);
+        JSObject audioPayload = new JSObject();
+        audioPayload.put("audioBase64", base64);
+        audioPayload.put("filename", "idea.m4a");
+        audioPayload.put("mimeType", "audio/mp4");
+        notifyListeners("audio", audioPayload);
+        notifyListeners("end", new JSObject());
+
+        if (call != null) {
             call.resolve();
+        }
+    }
+
+    private static byte[] readFileBytes(File file) {
+        if (file == null || !file.exists()) {
+            return null;
+        }
+        try (FileInputStream fis = new FileInputStream(file);
+             ByteArrayOutputStream bos = new ByteArrayOutputStream()) {
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = fis.read(buf)) > 0) {
+                bos.write(buf, 0, n);
+            }
+            return bos.toByteArray();
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    private synchronized void cleanupRecorder() {
+        recording = false;
+        mainHandler.removeCallbacks(rmsRunnable);
+        mainHandler.removeCallbacks(autoStopRunnable);
+        if (mediaRecorder != null) {
+            try {
+                mediaRecorder.reset();
+            } catch (Exception ignored) {}
+            try {
+                mediaRecorder.release();
+            } catch (Exception ignored) {}
+            mediaRecorder = null;
+        }
+        if (outputFile != null && outputFile.exists()) {
+            outputFile.delete();
+            outputFile = null;
         }
     }
 
     @Override
     protected void handleOnDestroy() {
-        Activity activity = getActivity();
-        if (activity != null) {
-            activity.runOnUiThread(this::cleanupRecognizerOnUiThread);
-        } else {
-            speechRecognizer = null;
-        }
+        cleanupRecorder();
         super.handleOnDestroy();
-    }
-
-    private Intent buildSpeechIntent(String language, boolean includePartial) {
-        Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
-        intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
-        intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, language);
-        intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, language);
-        intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5);
-        intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 3000L);
-        intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 2500L);
-        intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 3500L);
-        intent.putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, getContext().getPackageName());
-        if (includePartial) {
-            intent.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
-        }
-        return intent;
-    }
-
-    private static ArrayList<String> extractAllTexts(Bundle bundle) {
-        ArrayList<String> unique = new ArrayList<>();
-        if (bundle == null) {
-            return unique;
-        }
-        ArrayList<String> matches = bundle.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
-        if (matches == null) {
-            return unique;
-        }
-        for (String item : matches) {
-            if (item != null) {
-                String trimmed = item.trim();
-                if (!trimmed.isEmpty() && !unique.contains(trimmed)) {
-                    unique.add(trimmed);
-                }
-            }
-        }
-        return unique;
-    }
-
-    private void cleanupRecognizerOnUiThread() {
-        if (speechRecognizer != null) {
-            try {
-                speechRecognizer.cancel();
-            } catch (Exception ignored) {}
-            try {
-                speechRecognizer.destroy();
-            } catch (Exception ignored) {}
-            speechRecognizer = null;
-        }
-    }
-
-    private static String extractFirstText(Bundle bundle) {
-        if (bundle == null) {
-            return "";
-        }
-        ArrayList<String> matches = bundle.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
-        if (matches == null || matches.isEmpty()) {
-            return "";
-        }
-        for (String item : matches) {
-            if (item != null && !item.trim().isEmpty()) {
-                return item.trim();
-            }
-        }
-        return "";
-    }
-
-    private static String mapSpeechErrorMessage(int error) {
-        return switch (error) {
-            case SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS ->
-                "Разреши доступ к микрофону в настройках телефона или напиши идею текстом.";
-            case SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT ->
-                "Не расслышал фразу. Нажми на микрофон и скажи чуть громче.";
-            case SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT ->
-                "Нет связи с сервисом распознавания речи. Проверь интернет или напиши текстом.";
-            case SpeechRecognizer.ERROR_AUDIO ->
-                "Микрофон занят другим приложением. Попробуй ещё раз.";
-            default ->
-                "Не удалось распознать голос (код " + error + "). Попробуй снова или напиши текстом.";
-        };
     }
 }

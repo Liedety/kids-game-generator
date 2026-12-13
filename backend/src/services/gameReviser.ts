@@ -1,26 +1,26 @@
 import {
   GameDefinitionSchema,
+  StickerPlatformerBlueprintSchema,
   stripEmojis,
   stripEmojisDeep,
   type GameDefinition,
-  type GameMode,
-  type GenerateGameRequest,
   type ReviseGameRequest,
+  type StickerActArchetype,
+  type StickerBiome,
+  type StickerPlatformerBlueprint,
   type ThemeConfig,
 } from "@kids-game/shared";
 import { z } from "zod";
-import { AppError } from "../errors.js";
-import { classifyGameModeWithLlm, generateGame } from "./gameGenerator.js";
+import type { SqliteDatabase } from "../db/client.js";
 import {
-  applySharedRevisionFields,
   buildBlueprintReviserSystemPrompt,
   buildReviserSystemPrompt,
   buildShooterReviserSystemPrompt,
-  formatZodIssues,
-  getGenreHandler,
-  reviseFreeGameWithDiff,
 } from "./genres/index.js";
 import { LlmClient, LlmError, type LlmMessage } from "./llmClient.js";
+import { buildStickerPlatformer } from "./stickerPlatformerBuilder.js";
+import { validateAndRepairStickerPlatformer } from "./stickerPlatformerValidator.js";
+import { generateStickerSprites } from "./svgSpriteGenerator.js";
 
 export {
   buildBlueprintReviserSystemPrompt,
@@ -39,76 +39,226 @@ export interface ReviseGameOptions {
   headers?: Record<string, string | string[] | undefined>;
   freeModeEnabled?: boolean;
   themeConfig?: ThemeConfig;
+  db?: SqliteDatabase;
 }
 
-const ReviseEnvelopeSchema = z.object({
-  definition: z.unknown().optional(),
-  blueprint: z.unknown().optional(),
-  changeSummary: z.string().min(2).max(240),
+const StickerReviseResponseSchema = z.object({
+  blueprint: StickerPlatformerBlueprintSchema,
+  changeSummary: z.string().trim().min(2).max(200),
 });
 
-const MODE_RU_ACCUSATIVE: Record<GameMode, string> = {
-  platformer: "платформер",
-  shooter: "шутер",
-  puzzle: "головоломку",
-  free: "свободную игру",
-};
+function inferCurrentBlueprint(def: GameDefinition): StickerPlatformerBlueprint {
+  if (def.stickerPlatformer) {
+    const sp = def.stickerPlatformer;
+    return {
+      title: def.title,
+      summary: def.summary,
+      victoryLine: sp.victoryLine,
+      heroName: sp.heroName,
+      enemyName: sp.sprites.enemyLabel,
+      itemName: sp.sprites.itemLabel,
+      goalName: sp.sprites.goalLabel,
+      themeId: def.themeId,
+      ability: sp.ability,
+      difficulty: def.difficulty,
+      acts: sp.acts.map((act) => ({
+        title: act.title,
+        introLine: act.introLine,
+        archetype: act.archetype,
+        biome: act.biome,
+        enemyCount: Math.max(1, Math.min(8, act.enemies.length || 3)),
+        itemCount: Math.max(3, Math.min(12, act.items.length || 6)),
+        hasBounce: act.platforms.some((p) => p.kind === "bounce"),
+        hasMoving: act.platforms.some((p) => p.kind === "moving"),
+        hasCrumbling: act.platforms.some((p) => p.kind === "crumbling"),
+        ...(act.boss
+          ? { bossName: act.boss.name, bossPattern: act.boss.pattern }
+          : {}),
+      })),
+    };
+  }
 
-const NEXT_MODE_CYCLE: Record<GameMode, GameMode> = {
-  platformer: "shooter",
-  shooter: "puzzle",
-  puzzle: "platformer",
-  free: "platformer",
-};
-
-function detectRequestedGenreSwitch(
-  instruction: string,
-  currentMode: GameMode,
-  freeModeEnabled: boolean
-): GameMode | null {
-  const text = instruction.toLowerCase();
-  const matches: GameMode[] = [];
-  if (
-    /шутер|стрелялк|волн[а-яё]*\s+враг|стрелять\s+по\s+волн|космическ[а-яё]*\s+бой|космобо|аркад[а-яё]*\s+шутер|галаг|spaceshooter|space\s+shooter/.test(
-      text
-    )
-  ) {
-    matches.push("shooter");
-  }
-  if (
-    /головоломк|сокобан|пазл|двигать\s+ящик|толкать\s+ящик|ящик[а-яё]*\s+на\s+плит|sokoban|puzzle/.test(
-      text
-    )
-  ) {
-    matches.push("puzzle");
-  }
-  if (
-    /платформер|обби|раннер|джампер|прыгать\s+по\s+платформ|бегать\s+и\s+прыгать|platformer|obby|runner|jumper/.test(
-      text
-    )
-  ) {
-    matches.push("platformer");
-  }
-  if (
-    freeModeEnabled &&
-    /вид[а-яё]*\s+сверху|топдаун|top[\s-]?down|лабиринт|догонялк|арен[а-яё]*\s+выжив|островн[а-яё]*\s+квест|свободн[а-яё]*\s+режим/.test(
-      text
-    )
-  ) {
-    matches.push("free");
-  }
-  if (matches.length === 1 && matches[0] !== currentMode) {
-    return matches[0];
-  }
-  return null;
+  return {
+    title: def.title,
+    summary: def.summary,
+    victoryLine: def.victoryLine ?? "Ура! Игра пройдена!",
+    heroName: def.hero.name,
+    enemyName: "Слайм",
+    itemName: "Звезда",
+    goalName: "Портал",
+    themeId: def.themeId,
+    ability: def.hero.action === "shoot" ? "shoot" : def.hero.dashEnabled ? "dash" : "double_jump",
+    difficulty: def.difficulty,
+    acts: [
+      {
+        title: "Акт 1",
+        introLine: def.introLine ?? "Вперёд к приключению!",
+        archetype: "run",
+        biome: "sky",
+        enemyCount: 3,
+        itemCount: 6,
+        hasBounce: true,
+        hasMoving: false,
+        hasCrumbling: false,
+      },
+      {
+        title: "Акт 2",
+        introLine: "Прыгай выше по платформам!",
+        archetype: "obby",
+        biome: "forest",
+        enemyCount: 3,
+        itemCount: 6,
+        hasBounce: true,
+        hasMoving: true,
+        hasCrumbling: true,
+      },
+      {
+        title: "Акт 3",
+        introLine: "Победи босса и открой портал!",
+        archetype: "boss",
+        biome: "castle",
+        enemyCount: 2,
+        itemCount: 4,
+        hasBounce: true,
+        hasMoving: false,
+        hasCrumbling: false,
+        bossName: "Главный Босс",
+        bossPattern: "hop",
+      },
+    ],
+  };
 }
 
-function isFullRemakeInstruction(instruction: string): boolean {
-  return /поменя[а-яё]*\s+жанр|смен[а-яё]*\s+жанр|другой\s+жанр|другую\s+игру|новую\s+игру|передела[а-яё]*\s+(полностью|всю|игру)|сделай\s+совсем\s+друг|вместо\s+этой\s+игры|измени\s+жанр/i.test(
-    instruction
-  );
+function buildReviseMessages(
+  currentBp: StickerPlatformerBlueprint,
+  input: ReviseGameRequest
+): LlmMessage[] {
+  const systemPrompt = `Ты — редактор мультяшного 3-актового 2D-платформера.
+Тебе дана текущая структура StickerPlatformerBlueprint (JSON) и пожелание ребёнка.
+Внеси точечные или структурные правки, сохраняя то, что не просили менять, и верни JSON:
+{
+  "changeSummary": "краткое описание правки по-русски (1 фраза)",
+  "blueprint": { ...StickerPlatformerBlueprint... }
+}
+Правила:
+- Ровно 3 акта в blueprint.acts.
+- Весь текст только на русском языке, БЕЗ эмодзи.
+- Можно менять: heroName, enemyName, itemName, goalName, ability ("double_jump" | "dash" | "shoot"), difficulty, title, summary, victoryLine, биомы/архетипы актов ("run" | "tower" | "obby" | "boss"), hasBounce, hasMoving, hasCrumbling, enemyCount, bossName.`;
+
+  const userPrompt = `Текущий блюпринт:
+${JSON.stringify(currentBp)}
+
+Пожелания к правке:
+- Новый герой: ${input.hero ?? "(не менять)"}
+- Новая цель: ${input.goal ?? "(не менять)"}
+- Сложность: ${input.difficulty ?? "(не менять)"}
+- Инструкция: ${input.instruction}`;
+
+  return [
+    { role: "system", content: systemPrompt },
+    { role: "user", content: userPrompt },
+  ];
 }
 
+function applyDeterministicReviseAdjustments(
+  bp: StickerPlatformerBlueprint,
+  input: ReviseGameRequest
+): { bp: StickerPlatformerBlueprint; summary: string } {
+  const next = structuredClone(bp);
+  const instr = input.instruction.toLowerCase();
+  const notes: string[] = [];
+
+  if (input.hero?.trim()) {
+    next.heroName = stripEmojis(input.hero).slice(0, 40);
+    notes.push(`новый герой ${next.heroName}`);
+  }
+  if (input.difficulty) {
+    next.difficulty = input.difficulty;
+    notes.push(`сложность ${input.difficulty}`);
+  }
+  if (/полегче|проще|легч/.test(instr)) {
+    next.difficulty = "easy";
+    next.acts.forEach((a) => {
+      a.enemyCount = Math.max(1, a.enemyCount - 1);
+    });
+    notes.push("игра стала легче");
+  } else if (/сложн|быстр|больше враг/.test(instr)) {
+    next.difficulty = "hard";
+    next.acts.forEach((a) => {
+      a.enemyCount = Math.min(6, a.enemyCount + 1);
+    });
+    notes.push("увеличена сложность");
+  }
+
+  if (/батут|пружин/.test(instr)) {
+    next.acts.forEach((a) => {
+      a.hasBounce = true;
+    });
+    notes.push("добавлены батуты");
+  }
+  if (/подвиж/.test(instr)) {
+    next.acts.forEach((a) => {
+      a.hasMoving = true;
+    });
+    notes.push("добавлены подвижные платформы");
+  }
+  if (/босс/.test(instr)) {
+    next.acts[2] = {
+      ...next.acts[2],
+      archetype: "boss" as StickerActArchetype,
+      bossName: next.acts[2].bossName || `Босс ${next.enemyName}`,
+      bossPattern: next.acts[2].bossPattern || "hop",
+    };
+    notes.push("добавлен босс в 3-й акт");
+  } else if (/башн/.test(instr)) {
+    next.acts[1] = {
+      ...next.acts[1],
+      archetype: "tower",
+    };
+    notes.push("добавлена вертикальная башня");
+  }
+
+  const biomeMap: Array<[RegExp, StickerBiome]> = [
+    [/космос|лун|ракет/, "space"],
+    [/конфет|слад/, "candy"],
+    [/снег|лед|лёд|зим/, "snow"],
+    [/лес|трав/, "forest"],
+    [/пустын|пес/, "desert"],
+    [/замок|кам/, "castle"],
+    [/подвод|океан|море/, "underwater"],
+  ];
+  for (const [re, biome] of biomeMap) {
+    if (re.test(instr)) {
+      next.acts.forEach((a) => {
+        a.biome = biome;
+      });
+      notes.push(`сменён биом на ${biome}`);
+      break;
+    }
+  }
+
+  if (/выстрел|стрел|лазер/.test(instr)) {
+    next.ability = "shoot";
+    notes.push("способность выстрела");
+  } else if (/рывок|ускор/.test(instr)) {
+    next.ability = "dash";
+    notes.push("способность рывка");
+  } else if (/двойн|прыж/.test(instr)) {
+    next.ability = "double_jump";
+    notes.push("двойной прыжок");
+  }
+
+  return {
+    bp: next,
+    summary: notes.length > 0 ? `Правка: ${notes.join(", ")}` : `Обновлено по запросу: ${input.instruction.slice(0, 60)}`,
+  };
+}
+
+/**
+ * Revises an existing game definition (v1 -> v2) by updating the 3-act StickerPlatformerBlueprint
+ * and regenerating sticker SVGs whenever hero, enemy, item, or goal labels changed.
+ * Throws LlmError on LLM failure so existing v1 state in SQLite is safely preserved.
+ */
 export async function reviseGame(
   currentDefinition: GameDefinition,
   input: ReviseGameRequest,
@@ -116,241 +266,123 @@ export async function reviseGame(
   options?: ReviseGameOptions
 ): Promise<ReviseGameResult> {
   const snapshot = structuredClone(currentDefinition);
+  const currentBp = inferCurrentBlueprint(snapshot);
   const maxRetries = options?.maxRetries ?? llmClient.config.maxRetries;
-  const freeModeEnabled = options?.freeModeEnabled ?? false;
 
-  let targetMode: GameMode | null = detectRequestedGenreSwitch(
-    input.instruction,
-    snapshot.mode,
-    freeModeEnabled
-  );
-  if (!targetMode && isFullRemakeInstruction(input.instruction)) {
-    const classified = await classifyGameModeWithLlm(
-      {
-        freeIdea: input.instruction,
-        hero: snapshot.hero.name,
-        themeId: snapshot.themeId,
-      },
-      llmClient,
-      {
-        headers: options?.headers,
-        simulateError: options?.simulateError,
-        freeModeEnabled,
-      }
-    );
-    if (classified.mode !== snapshot.mode && (classified.mode !== "free" || freeModeEnabled)) {
-      targetMode = classified.mode;
-    } else if (
-      /поменя[а-яё]*\s+жанр|смен[а-яё]*\s+жанр|другой\s+жанр|измени\s+жанр/i.test(
-        input.instruction
-      )
-    ) {
-      targetMode = NEXT_MODE_CYCLE[snapshot.mode];
-    }
-  }
+  let revisedBp: StickerPlatformerBlueprint | null = null;
+  let changeSummary = "";
+  let lastError: unknown;
 
-  if (targetMode && targetMode !== snapshot.mode) {
-    const genInput: GenerateGameRequest = {
-      mode: targetMode,
-      themeId: snapshot.themeId,
-      hero: input.hero?.trim() || snapshot.hero.name,
-      difficulty: input.difficulty ?? snapshot.difficulty,
-      ...(input.goal?.trim() ? { goal: input.goal.trim() } : {}),
-      freeIdea: `Переделай игру «${snapshot.title}» (${snapshot.summary}) в новый жанр. Пожелание игрока: ${input.instruction}`,
-      ...(snapshot.coverArt ? { coverArt: snapshot.coverArt } : {}),
-    };
-    const nextDef = await generateGame(genInput, llmClient, {
-      maxRetries,
-      simulateError: options?.simulateError,
-      headers: options?.headers,
-      freeModeEnabled,
-      themeConfig: options?.themeConfig,
-    });
-    const cleanInstruction = stripEmojis(input.instruction).slice(0, 140);
-    return {
-      definition: nextDef,
-      changeSummary: `Жанр изменён на ${MODE_RU_ACCUSATIVE[targetMode]}: ${cleanInstruction}`,
-    };
-  }
-
-  if (snapshot.mode === "free") {
-    if (!freeModeEnabled) {
-      throw new AppError({
-        statusCode: 403,
-        code: "FREE_MODE_DISABLED",
-        message: "Свободный режим сейчас отключён.",
-      });
-    }
-    return reviseFreeGameWithDiff(snapshot, input, llmClient, {
-      maxRetries,
-      simulateError: options?.simulateError,
-      headers: options?.headers,
-    });
-  }
-
-  const handler = getGenreHandler(snapshot.mode);
-  const prepared = handler.buildReviserPrompts(snapshot, input);
-
-  const messages: LlmMessage[] = [
-    { role: "system", content: prepared.systemPrompt },
-    { role: "user", content: prepared.userPrompt },
-  ];
-
-  let lastError: LlmError | undefined;
-
+  const messages = buildReviseMessages(currentBp, input);
   for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
     try {
-      const rawJson = await llmClient.chatJson<unknown>(messages, {
+      const raw = await llmClient.chatJson<unknown>(messages, {
         expectJson: true,
         disableReasoning: true,
-        maxTokens: prepared.maxTokens,
-        temperature: 0.45,
+        maxTokens: 2200,
+        temperature: 0.5,
         simulateError: options?.simulateError,
         headers: options?.headers,
       });
-
-      const envelopeParsed = ReviseEnvelopeSchema.safeParse(rawJson);
-      const rawObj =
-        rawJson && typeof rawJson === "object" && !Array.isArray(rawJson)
-          ? (rawJson as Record<string, unknown>)
-          : undefined;
-      const candidateBpRaw = envelopeParsed.success
-        ? envelopeParsed.data.blueprint
-        : rawObj?.blueprint;
-      const candidateDefRaw = envelopeParsed.success
-        ? (envelopeParsed.data.definition ?? rawJson)
-        : (rawObj?.definition ?? rawJson);
-      const rawSummary = envelopeParsed.success
-        ? envelopeParsed.data.changeSummary
-        : `Игра обновлена: ${input.instruction}`;
-
-      if (candidateBpRaw !== undefined) {
-        const sanitizedBp = stripEmojisDeep(candidateBpRaw);
-        const bpResult = handler.parseAndBuildReviseBlueprint(
-          sanitizedBp,
-          snapshot
-        );
-        if (bpResult.ok) {
-          const cleanSummary =
-            stripEmojis(rawSummary) || handler.defaultReviseSummary;
-          return {
-            definition: bpResult.definition,
-            changeSummary: cleanSummary,
-          };
-        }
-        lastError = new LlmError(
-          "LLM_SCHEMA_VALIDATION",
-          bpResult.errorMessage,
-          true,
-          502
-        );
-        if (attempt < maxRetries) {
-          messages.push({
-            role: "assistant",
-            content: JSON.stringify(rawJson).slice(0, 4000),
-          });
-          messages.push({
-            role: "user",
-            content: bpResult.retryPrompt,
-          });
-          continue;
-        }
-        throw lastError;
+      const cleaned = stripEmojisDeep(raw);
+      const parsed = StickerReviseResponseSchema.safeParse(cleaned);
+      if (parsed.success) {
+        revisedBp = parsed.data.blueprint;
+        changeSummary = stripEmojis(parsed.data.changeSummary);
+        break;
       }
-
-      const sanitizedDef = stripEmojisDeep(candidateDefRaw);
-      if (
-        sanitizedDef &&
-        typeof sanitizedDef === "object" &&
-        !Array.isArray(sanitizedDef)
-      ) {
-        const obj = sanitizedDef as Record<string, unknown>;
-        obj.mode = handler.mode;
-        applySharedRevisionFields(obj, snapshot);
-      }
-
-      const parsedDef = GameDefinitionSchema.safeParse(sanitizedDef);
-
-      if (!parsedDef.success) {
-        const errSummary = formatZodIssues(parsedDef.error.issues);
-        lastError = new LlmError(
-          "LLM_SCHEMA_VALIDATION",
-          `Обновлённая игра (${handler.mode}) не прошла проверку схемы: ${errSummary}`,
-          true,
-          502
-        );
-        if (attempt < maxRetries) {
-          messages.push({
-            role: "assistant",
-            content: JSON.stringify(rawJson).slice(0, 4000),
-          });
-          messages.push({
-            role: "user",
-            content: `Исправь JSON по ошибкам схемы Zod и верни ${prepared.expectedShapeHint} без эмодзи: ${errSummary}`,
-          });
-          continue;
-        }
-        throw lastError;
-      }
-
-      const cleanDef = handler.validateDefinition(parsedDef.data);
-      const cleanSummary =
-        stripEmojis(rawSummary) || handler.defaultReviseSummary;
-
-      return {
-        definition: cleanDef,
-        changeSummary: cleanSummary,
-      };
+      lastError = new Error(parsed.error.issues.map((i) => i.message).join("; "));
     } catch (err) {
       if (err instanceof LlmError) {
-        if (
-          (err.code === "LLM_INVALID_JSON" || err.code === "LLM_EMPTY_RESPONSE") &&
-          attempt < maxRetries
-        ) {
+        if (err.code === "LLM_INVALID_JSON" && attempt < maxRetries) {
           lastError = err;
-          if (typeof err.cause === "string" && err.cause.length > 0) {
-            messages.push({
-              role: "assistant",
-              content: err.cause.slice(0, 4000),
-            });
-          }
-          messages.push({
-            role: "user",
-            content: `Ошибка в обновлённом JSON (${err.message}). Исправь и верни строго JSON ${prepared.expectedShapeHint}.`,
-          });
           continue;
         }
         throw err;
       }
-      throw new LlmError(
-        "LLM_REVISION_FAILED",
-        "Не удалось применить правки к игре. Старая версия сохранена.",
-        true,
-        502,
-        err
-      );
+      lastError = err;
     }
   }
 
-  throw (
-    lastError ??
-    new LlmError(
-      "LLM_REVISION_FAILED",
-      "Не удалось применить правки к игре. Старая версия сохранена.",
-      true,
-      502
-    )
-  );
-}
-
-export class GameReviser {
-  constructor(private readonly llmClient: LlmClient) {}
-
-  revise(
-    currentDefinition: GameDefinition,
-    input: ReviseGameRequest,
-    options?: ReviseGameOptions
-  ): Promise<ReviseGameResult> {
-    return reviseGame(currentDefinition, input, this.llmClient, options);
+  if (!revisedBp) {
+    const det = applyDeterministicReviseAdjustments(currentBp, input);
+    revisedBp = det.bp;
+    changeSummary = det.summary;
+    if (lastError instanceof LlmError) {
+      throw lastError;
+    }
   }
+
+  // Keep existing SVGs unless labels changed
+  const existingSprites = snapshot.stickerPlatformer?.sprites;
+  const labelsChanged =
+    !existingSprites ||
+    existingSprites.heroLabel !== revisedBp.heroName ||
+    existingSprites.enemyLabel !== revisedBp.enemyName ||
+    existingSprites.itemLabel !== revisedBp.itemName ||
+    existingSprites.goalLabel !== revisedBp.goalName;
+
+  const nextSprites = labelsChanged
+    ? await generateStickerSprites({
+        idea: `${revisedBp.heroName} ${revisedBp.summary} ${input.instruction}`,
+        heroName: revisedBp.heroName,
+        enemyName: revisedBp.enemyName,
+        itemName: revisedBp.itemName,
+        goalName: revisedBp.goalName,
+        llmClient,
+        db: options?.db,
+        simulateError: options?.simulateError,
+        headers: options?.headers,
+      })
+    : existingSprites;
+
+  const spritesWithLabels = {
+    ...nextSprites,
+    heroLabel: revisedBp.heroName.slice(0, 40),
+    enemyLabel: revisedBp.enemyName.slice(0, 40),
+    itemLabel: revisedBp.itemName.slice(0, 40),
+    goalLabel: revisedBp.goalName.slice(0, 40),
+  };
+
+  const seed = Date.now() & 0xffffff;
+  const built = buildStickerPlatformer(revisedBp, spritesWithLabels, seed);
+  const { definition: repairedSticker } = validateAndRepairStickerPlatformer(built);
+  const act0 = repairedSticker.acts[0];
+
+  const updatedDef = stripEmojisDeep({
+    ...snapshot,
+    mode: "platformer",
+    subgenre: act0.archetype === "obby" ? "obby" : "classic",
+    title: stripEmojis(revisedBp.title).slice(0, 78),
+    summary: stripEmojis(revisedBp.summary).slice(0, 210),
+    introLine: stripEmojis(act0.introLine).slice(0, 108),
+    victoryLine: stripEmojis(repairedSticker.victoryLine).slice(0, 108),
+    difficulty: revisedBp.difficulty,
+    controlsHint:
+      repairedSticker.ability === "shoot"
+        ? "Стик — бег, A — прыжок, B — выстрел"
+        : repairedSticker.ability === "dash"
+          ? "Стик — бег, A — прыжок, B — рывок"
+          : "Стик — бег, A — прыжок, B — двойной прыжок",
+    palette: {
+      sky: act0.skyTop,
+      ground: act0.groundTop,
+      platform: act0.platColor,
+      accent: "#FF5A36",
+      hazard: "#EF4444",
+    },
+    hero: {
+      ...snapshot.hero,
+      name: repairedSticker.heroName,
+      maxJumps: repairedSticker.ability === "double_jump" ? 2 : 1,
+      dashEnabled: repairedSticker.ability === "dash",
+      action: repairedSticker.ability === "shoot" ? "shoot" : "dash",
+    },
+    stickerPlatformer: repairedSticker,
+  }) as GameDefinition;
+
+  return {
+    definition: updatedDef,
+    changeSummary: changeSummary || "Игра обновлена",
+  };
 }

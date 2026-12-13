@@ -11,6 +11,7 @@ import {
 const VALID_ENEMY_SPRITES = new Set<string>(ENEMY_SPRITES);
 const VALID_ITEM_SPRITES = new Set<string>(ITEM_SPRITES);
 import { shadeHex } from "../engine/paletteShade.ts";
+import { svgMarkupToDataUrl } from "../engine/stickerEngine/svgCache.ts";
 import {
   drawPixelSprite,
   drawPixelSprite16Bit,
@@ -342,6 +343,30 @@ export interface LiveCoverProps {
 
 /** Builds a CatalogCover snapshot from a full GameDefinition for LiveCover rendering. */
 export function definitionToCatalogCover(definition: GameDefinition): CatalogCover {
+  if (definition.stickerPlatformer && definition.mode === "platformer") {
+    const sp = definition.stickerPlatformer;
+    const act0 = sp.acts[0];
+    return {
+      biome: (act0?.biome as CatalogCover["biome"]) ?? "sky",
+      heroColor: definition.hero.color,
+      palette: definition.palette,
+      enemySprite: "slime",
+      enemyFlies: false,
+      itemSprite: "star",
+      goalSprite: "portal",
+      levelsCount: sp.acts.length,
+      stickerCover: {
+        heroSvg: sp.sprites.heroSvg,
+        enemySvg: sp.sprites.enemySvg,
+        itemSvg: sp.sprites.itemSvg,
+        goalSvg: sp.sprites.goalSvg,
+        skyTop: act0?.skyTop ?? "#7DD3FC",
+        skyBottom: act0?.skyBottom ?? "#E0F2FE",
+        groundTop: act0?.groundTop ?? "#22C55E",
+        platColor: act0?.platColor ?? "#F59E0B",
+      },
+    };
+  }
   if (definition.mode === "shooter") {
     return {
       biome: definition.shooter?.biome ?? "space",
@@ -404,8 +429,10 @@ export function definitionToCatalogCover(definition: GameDefinition): CatalogCov
   };
 }
 
-/** Animated pixel cover drawn from the game's first level (world, enemy, collectibles, goal, hero). */
+/** Animated cover drawn from the game's first level (vector sticker scene or legacy pixel cover). */
 export function LiveCover({ cover, heroSprite, width, height, title, className }: LiveCoverProps) {
+  const sc = cover.stickerCover;
+
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const memoCover = useMemo<CatalogCover>(
     () => ({
@@ -441,15 +468,16 @@ export function LiveCover({ cover, heroSprite, width, height, title, className }
   );
 
   useEffect(() => {
+    if (sc) return undefined;
     const canvas = canvasRef.current;
     const ctx = canvas?.getContext("2d");
-    if (!canvas || !ctx) return;
+    if (!canvas || !ctx) return undefined;
 
     const seed = (title.length * 977) % 3000;
     const draw = (t: number) => paintScene(ctx, memoCover, heroSprite, width, height, t + seed);
     draw(0);
 
-    if (reducedMotion() || typeof IntersectionObserver === "undefined") return;
+    if (reducedMotion() || typeof IntersectionObserver === "undefined") return undefined;
 
     let unsubscribe: (() => void) | null = null;
     let lastDraw = 0;
@@ -476,7 +504,49 @@ export function LiveCover({ cover, heroSprite, width, height, title, className }
       observer.disconnect();
       if (unsubscribe) unsubscribe();
     };
-  }, [memoCover, heroSprite, width, height, title]);
+  }, [sc, memoCover, heroSprite, width, height, title]);
+
+  if (sc) {
+    return (
+      <div
+        className={className ? `studio-sticker-cover ${className}` : "studio-sticker-cover"}
+        style={{
+          background: `linear-gradient(180deg, ${sc.skyTop} 0%, ${sc.skyBottom} 100%)`,
+        }}
+        role="img"
+        aria-label={title}
+      >
+        <span className="studio-cover-cloud is-left" />
+        <span className="studio-cover-cloud is-right" />
+        <span className="studio-cover-plat" style={{ background: sc.platColor }} />
+        <span className="studio-cover-ground" style={{ background: sc.groundTop }} />
+        <img
+          src={svgMarkupToDataUrl(sc.heroSvg)}
+          alt=""
+          className="studio-cover-sprite is-hero"
+          draggable={false}
+        />
+        <img
+          src={svgMarkupToDataUrl(sc.itemSvg)}
+          alt=""
+          className="studio-cover-sprite is-item"
+          draggable={false}
+        />
+        <img
+          src={svgMarkupToDataUrl(sc.enemySvg)}
+          alt=""
+          className="studio-cover-sprite is-enemy"
+          draggable={false}
+        />
+        <img
+          src={svgMarkupToDataUrl(sc.goalSvg)}
+          alt=""
+          className="studio-cover-sprite is-goal"
+          draggable={false}
+        />
+      </div>
+    );
+  }
 
   return (
     <canvas

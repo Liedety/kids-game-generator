@@ -20,16 +20,16 @@ interface ThemeContextValue {
 
 const ThemeContext = createContext<ThemeContextValue | null>(null);
 
-/** Reads stored color theme safely across browser and test environments. */
+/** Reads stored color theme safely; defaults to light Palette C studio theme. */
 function readStoredTheme(): ColorTheme {
   try {
     if (typeof window === "undefined" || typeof window.localStorage === "undefined") {
-      return "dark";
+      return "light";
     }
     const stored = window.localStorage.getItem(STORAGE_KEY);
-    return stored === "light" ? "light" : "dark";
+    return stored === "dark" ? "dark" : "light";
   } catch {
-    return "dark";
+    return "light";
   }
 }
 
@@ -39,7 +39,7 @@ function applyDocumentTheme(theme: ColorTheme): void {
   document.documentElement.dataset.theme = theme;
   const meta = document.querySelector('meta[name="theme-color"]');
   if (meta) {
-    meta.setAttribute("content", theme === "light" ? "#008088" : "#12262A");
+    meta.setAttribute("content", theme === "dark" ? "#111520" : "#FAF9F6");
   }
 }
 
@@ -61,7 +61,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const toggleTheme = useCallback(() => {
-    setThemeState((prev) => (prev === "dark" ? "light" : "dark"));
+    setThemeState((prev) => (prev === "light" ? "dark" : "light"));
   }, []);
 
   const value = useMemo(

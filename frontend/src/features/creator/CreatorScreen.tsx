@@ -35,12 +35,12 @@ import { useAuth } from "../auth/AuthContext.tsx";
 const PENDING_IDEA_KEY = "kg_pending_creator_idea";
 
 const FALLBACK_RANDOM_IDEAS: readonly string[] = [
-  "Космический кот прыгает по астероидам и собирает звёздные кристаллы",
-  "Капибара в волшебном лесу ищет золотые ягоды и перепрыгивает слизней",
-  "Рыцарь на батутах поднимается в высокий замок и побеждает дракона",
-  "Динозаврик-бегун мчится через огненное обби и собирает древние монеты",
-  "Единорог в конфетном городе открывает секретные блоки с бонусами",
-  "Панда-ниндзя скачет по облакам и ищет ключ от портала",
+  "Акула в кроссовках прыгает по небу и собирает звёзды",
+  "Капибара-ниндзя мчится с мандарином по лесной башне",
+  "Добрый мишка Фредди из ФНАФ ищет золотую пиццу",
+  "Зелёный крипер проходит обби и побеждает босса",
+  "Хагги Вагги прыгает на батутах в конфетном городе",
+  "Кот-кибер стреляет искрами и спасает космическую базу",
 ];
 
 type ParsedCreatorMeta = Pick<
@@ -159,13 +159,20 @@ export function CreatorScreen() {
           });
 
         if (prefersReducedMotion()) {
+          setGenerating(false);
           goToEditor();
         } else {
+          try {
+            sessionStorage.setItem("kg_wipe_in", "1");
+          } catch {
+            // Ignore storage errors
+          }
           playRetroSfx("levelClear", false);
           setWipingOut(true);
           window.setTimeout(goToEditor, PIXEL_WIPE_IN_MS);
         }
       } catch (err) {
+        setGenerating(false);
         if (err instanceof ApiClientError) {
           setError({
             message: err.message,
@@ -178,8 +185,6 @@ export function CreatorScreen() {
             retryable: true,
           });
         }
-      } finally {
-        setGenerating(false);
       }
     },
     [navigate, parsedMeta, user]
@@ -284,17 +289,6 @@ export function CreatorScreen() {
     window.setTimeout(() => setDiceRolling(false), 520);
   };
 
-  const ridges = (
-    <div className="gbc-grip-ridges" aria-hidden="true">
-      {[0, 1, 2, 3, 4].map((idx) => (
-        <span
-          key={idx}
-          className={`gbc-grip-ridge ${isListening ? "is-active" : ""}`}
-        />
-      ))}
-    </div>
-  );
-
   const barMultipliers = [0.55, 0.85, 1, 0.72, 1, 0.85, 0.55];
 
   return (
@@ -304,34 +298,30 @@ export function CreatorScreen() {
 
       {/* Centered Big Round Microphone */}
       <div className="gbc-mic-deck">
-        <div className="gbc-mic-ridge-row">
-          {ridges}
-          <div className="gbc-mic-wrap">
-            {isListening && (
-              <>
-                <span className="gbc-mic-ring" />
-                <span className="gbc-mic-ring gbc-mic-ring--outer" />
-              </>
+        <div className="gbc-mic-wrap">
+          {isListening && (
+            <>
+              <span className="gbc-mic-ring" />
+              <span className="gbc-mic-ring gbc-mic-ring--outer" />
+            </>
+          )}
+          <button
+            type="button"
+            onClick={handleMicToggle}
+            disabled={generating || wipingOut || voice.status === "processing"}
+            aria-label={
+              isListening
+                ? "Остановить запись"
+                : "Нажать и рассказать идею"
+            }
+            className={`big-mic-btn ${isListening ? "is-listening is-active" : ""}`}
+          >
+            {isListening ? (
+              <Square size={46} fill="currentColor" />
+            ) : (
+              <Mic size={56} strokeWidth={2.2} />
             )}
-            <button
-              type="button"
-              onClick={handleMicToggle}
-              disabled={generating || wipingOut || voice.status === "processing"}
-              aria-label={
-                isListening
-                  ? "Остановить запись"
-                  : "Нажать и рассказать идею"
-              }
-              className={`big-mic-btn ${isListening ? "is-listening is-active" : ""}`}
-            >
-              {isListening ? (
-                <Square size={50} fill="currentColor" />
-              ) : (
-                <Mic size={62} strokeWidth={2.2} />
-              )}
-            </button>
-          </div>
-          {ridges}
+          </button>
         </div>
 
         <div className="gbc-wave-row">
@@ -361,10 +351,27 @@ export function CreatorScreen() {
         </div>
       </div>
 
-      {/* Input Row: Dice (Random Idea) + Idea Input + Send Arrow */}
+      {/* Fixed-height subtle status slot to avoid layout shift */}
+      <div className="studio-status-slot" aria-live="polite">
+        {hasError && errorMessage ? (
+          <div className="studio-status-error" role="alert">
+            <AlertCircle size={14} color="var(--gbc-danger)" style={{ flexShrink: 0 }} />
+            <span>
+              {errorMessage}
+              {error?.violations && error.violations.length > 0 ? ` — ${error.violations[0]}` : ""}
+            </span>
+          </div>
+        ) : generating ? (
+          <span className="studio-status-hint">Собираю 3 уровня и стикеры...</span>
+        ) : isVoiceBusy ? (
+          <span className="studio-status-hint">Слушаю идею...</span>
+        ) : null}
+      </div>
+
+      {/* Input Row: Dice (Left) + Idea Input (Center) + Send Arrow (Right) */}
       <form
         onSubmit={handleSubmit}
-        style={{ display: "flex", alignItems: "center", gap: "8px" }}
+        className="studio-input-row"
       >
         <button
           type="button"
@@ -380,7 +387,7 @@ export function CreatorScreen() {
         <input
           type="text"
           className={`clay-input ${hasError ? "is-error" : ""} ${errorFlash ? "is-shaking" : ""}`}
-          placeholder="Напиши идею..."
+          placeholder="Напиши или надиктуй идею..."
           maxLength={320}
           disabled={generating}
           value={idea}
@@ -397,7 +404,7 @@ export function CreatorScreen() {
           }}
           aria-label="Идея игры"
           aria-invalid={hasError}
-          style={{ flex: 1, minHeight: "46px" }}
+          style={{ flex: 1, minHeight: "48px" }}
         />
 
         <button
@@ -405,7 +412,7 @@ export function CreatorScreen() {
           disabled={generating || wipingOut}
           aria-label="Создать игру"
           className={`clay-btn clay-btn--butter gbc-send-btn ${voiceReady && !generating ? "is-ready" : ""}`}
-          style={{ width: "46px", height: "46px", padding: 0, flexShrink: 0 }}
+          style={{ width: "48px", height: "48px", padding: 0, flexShrink: 0 }}
         >
           {generating ? (
             <RefreshCw size={18} className="gbc-spin" />
@@ -414,32 +421,6 @@ export function CreatorScreen() {
           )}
         </button>
       </form>
-
-      {hasError && errorMessage && (
-        <div
-          className="clay-alert clay-alert--error"
-          role="alert"
-          style={{
-            display: "flex",
-            alignItems: "flex-start",
-            gap: "8px",
-            padding: "8px 10px",
-            fontSize: "12px",
-          }}
-        >
-          <AlertCircle
-            size={15}
-            color="var(--gbc-danger)"
-            style={{ flexShrink: 0, marginTop: "1px" }}
-          />
-          <div style={{ display: "flex", flexDirection: "column", gap: "2px", minWidth: 0 }}>
-            <span>{errorMessage}</span>
-            {error?.violations && error.violations.length > 0 && (
-              <span style={{ fontSize: "11px", opacity: 0.9 }}>{error.violations[0]}</span>
-            )}
-          </div>
-        </div>
-      )}
 
       {wipingOut && <PixelWipe phase="in" heroId={heroId} />}
     </div>

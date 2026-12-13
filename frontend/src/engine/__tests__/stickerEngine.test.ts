@@ -1,0 +1,342 @@
+import { describe, expect, it } from "vitest";
+import { SAMPLE_GAMES, type StickerGameDef } from "@kids-game/shared";
+import {
+  createStickerWorld,
+  stepStickerWorld,
+  type StickerInputState,
+} from "../stickerEngine/physics.ts";
+import { ensureSvgXmlns, svgMarkupToDataUrl } from "../stickerEngine/svgCache.ts";
+
+const IDLE: StickerInputState = {
+  moveX: 0,
+  jumpHeld: false,
+  jumpPressed: false,
+  abilityPressed: false,
+};
+
+const VALID_SVG =
+  '<svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="20" fill="#FF5A36"/><rect x="20" y="20" width="6" height="6" fill="#111827"/></svg>';
+
+function makeFixtureGame(overrides: Partial<StickerGameDef> = {}): StickerGameDef {
+  const base = structuredClone(SAMPLE_GAMES[0]!.stickerPlatformer!);
+  return {
+    ...base,
+    ...overrides,
+  };
+}
+
+describe("Sticker Platformer Engine (svgCache + physics)", () => {
+  it("injects xmlns into sanitized SVGs and creates valid data URLs", () => {
+    const withXmlns = ensureSvgXmlns(VALID_SVG);
+    expect(withXmlns).toContain('xmlns="http://www.w3.org/2000/svg"');
+    const url = svgMarkupToDataUrl(VALID_SVG);
+    expect(url.startsWith("data:image/svg+xml;charset=utf-8,")).toBe(true);
+  });
+
+  it("initializes all 6 SAMPLE_GAMES cleanly and runs simulation frames", () => {
+    for (const sample of SAMPLE_GAMES) {
+      expect(sample.stickerPlatformer).toBeDefined();
+      const world = createStickerWorld(sample.stickerPlatformer!);
+      for (let i = 0; i < 20; i += 1) {
+        stepStickerWorld(world, { ...IDLE, moveX: 1 }, 0.016);
+      }
+      expect(world.status).toBe("playing");
+      expect(world.player.x).toBeGreaterThan(sample.stickerPlatformer!.acts[0]!.spawn.x);
+    }
+  });
+
+  it("supports coyote time, jump buffer, and variable jump height", () => {
+    const def = makeFixtureGame({
+      acts: [
+        {
+          ...SAMPLE_GAMES[0]!.stickerPlatformer!.acts[0]!,
+          platforms: [{ id: "g", x: 0, y: 400, w: 800, h: 60, kind: "solid" }],
+          enemies: [],
+          hazards: [],
+          spawn: { x: 100, y: 356 },
+        },
+        SAMPLE_GAMES[0]!.stickerPlatformer!.acts[1]!,
+        SAMPLE_GAMES[0]!.stickerPlatformer!.acts[2]!,
+      ],
+    });
+
+    const w = createStickerWorld(def);
+    // Drop onto platform
+    for (let i = 0; i < 5; i += 1) stepStickerWorld(w, IDLE, 0.016);
+    expect(w.player.onGround).toBe(true);
+
+    // Jump buffer triggered slightly before landing OR normal jump
+    stepStickerWorld(w, { ...IDLE, jumpPressed: true, jumpHeld: true }, 0.016);
+    expect(w.player.vy).toBeLessThan(-400);
+    expect(w.sfxEvents).toContain("jump");
+
+    // Releasing jump cuts upward velocity faster
+    const vyBeforeCut = w.player.vy;
+    stepStickerWorld(w, { ...IDLE, jumpHeld: false }, 0.03);
+    expect(w.player.vy).toBeGreaterThan(vyBeforeCut);
+  });
+
+  it("supports all 3 abilities: double_jump, dash, and shoot", () => {
+    // 1. double_jump (land cleanly first, jump once, then air-jump)
+    const wDj = createStickerWorld(makeFixtureGame({ ability: "double_jump" }));
+    for (let i = 0; i < 15; i += 1) stepStickerWorld(wDj, IDLE, 0.02);
+    expect(wDj.player.onGround).toBe(true);
+    stepStickerWorld(wDj, { ...IDLE, jumpPressed: true, jumpHeld: true }, 0.02);
+    expect(wDj.sfxEvents).toContain("jump");
+    for (let i = 0; i < 6; i += 1) stepStickerWorld(wDj, { ...IDLE, jumpHeld: true }, 0.02);
+    stepStickerWorld(wDj, { ...IDLE, jumpPressed: true, jumpHeld: true }, 0.02);
+    expect(wDj.sfxEvents).toContain("doubleJump");
+
+    // 2. dash
+    const wDash = createStickerWorld(makeFixtureGame({ ability: "dash" }));
+    for (let i = 0; i < 6; i += 1) stepStickerWorld(wDash, IDLE, 0.016);
+    stepStickerWorld(wDash, { ...IDLE, abilityPressed: true }, 0.016);
+    expect(wDash.sfxEvents).toContain("dash");
+    expect(wDash.player.dashTime).toBeGreaterThan(0);
+
+    // 3. shoot
+    const wShoot = createStickerWorld(makeFixtureGame({ ability: "shoot" }));
+    for (let i = 0; i < 6; i += 1) stepStickerWorld(wShoot, IDLE, 0.016);
+    stepStickerWorld(wShoot, { ...IDLE, abilityPressed: true }, 0.016);
+    expect(wShoot.sfxEvents).toContain("shoot");
+    expect(wShoot.projectiles.length).toBe(1);
+  });
+
+  it("handles bounce pads, moving platforms carrying player, and crumbling platforms fall + respawn", () => {
+    const baseAct = SAMPLE_GAMES[0]!.stickerPlatformer!.acts[0]!;
+    const def = makeFixtureGame({
+      acts: [
+        {
+          ...baseAct,
+          enemies: [],
+          hazards: [],
+          platforms: [
+            { id: "bounce1", x: 60, y: 400, w: 120, h: 24, kind: "bounce" },
+            { id: "mov1", x: 300, y: 400, w: 160, h: 24, kind: "moving", moveAxis: "x", moveRange: 80, moveSpeed: 90 },
+            { id: "crumb1", x: 600, y: 400, w: 120, h: 24, kind: "crumbling" },
+          ],
+          spawn: { x: 90, y: 350 },
+        },
+        SAMPLE_GAMES[0]!.stickerPlatformer!.acts[1]!,
+        SAMPLE_GAMES[0]!.stickerPlatformer!.acts[2]!,
+      ],
+    });
+
+    // Bounce pad
+    const w = createStickerWorld(def);
+    let bounced = false;
+    let vyOnBounce = 0;
+    for (let i = 0; i < 15; i += 1) {
+      stepStickerWorld(w, IDLE, 0.02);
+      if (w.sfxEvents.includes("bounce")) {
+        bounced = true;
+        vyOnBounce = w.player.vy;
+        break;
+      }
+    }
+    expect(bounced).toBe(true);
+    expect(vyOnBounce).toBeLessThan(-600);
+
+    // Moving platform carries player
+    w.player.x = 340;
+    w.player.y = 356;
+    w.player.vy = 0;
+    for (let i = 0; i < 4; i += 1) stepStickerWorld(w, IDLE, 0.02);
+    const xAfterLand = w.player.x;
+    for (let i = 0; i < 15; i += 1) stepStickerWorld(w, IDLE, 0.02);
+    expect(Math.abs(w.player.x - xAfterLand)).toBeGreaterThan(2);
+
+    // Crumbling platform falls then respawns
+    w.player.x = 630;
+    w.player.y = 356;
+    w.player.vy = 0;
+    for (let i = 0; i < 4; i += 1) stepStickerWorld(w, IDLE, 0.02);
+    const crumb = w.platforms.find((p) => p.id === "crumb1")!;
+    expect(crumb.crumbleState).toBe("shaking");
+    for (let i = 0; i < 30; i += 1) stepStickerWorld(w, IDLE, 0.025);
+    expect(crumb.crumbleState).toBe("fallen");
+    for (let i = 0; i < 120; i += 1) stepStickerWorld(w, IDLE, 0.025);
+    expect(crumb.crumbleState).toBe("idle");
+  });
+
+  it("defeats enemies via stomp, unlocks goal after boss defeat, advances 3 acts to victory, and triggers gameover on 0 lives", () => {
+    const acts = SAMPLE_GAMES[0]!.stickerPlatformer!.acts;
+    const def = makeFixtureGame({
+      ability: "shoot",
+      lives: 2,
+      acts: [
+        {
+          ...acts[0]!,
+          platforms: [{ id: "g", x: 0, y: 400, w: 1200, h: 60, kind: "solid" }],
+          enemies: [{ id: "e1", x: 200, y: 356, w: 44, h: 44, speed: 30, range: 10, fly: false }],
+          items: [{ id: "i1", x: 140, y: 370 }],
+          hazards: [{ x: 320, y: 382, w: 60, h: 18 }],
+          spawn: { x: 80, y: 356 },
+          goal: { x: 850, y: 346 },
+          boss: { name: "Босс", x: 700, y: 322, w: 78, h: 78, hp: 3, pattern: "charge" },
+        },
+        {
+          ...acts[1]!,
+          platforms: [{ id: "g2", x: 0, y: 400, w: 900, h: 60, kind: "solid" }],
+          enemies: [],
+          hazards: [],
+          keys: undefined,
+          updrafts: undefined,
+          boss: undefined,
+          spawn: { x: 80, y: 356 },
+          goal: { x: 300, y: 346 },
+        },
+        {
+          ...acts[2]!,
+          platforms: [{ id: "g3", x: 0, y: 400, w: 900, h: 60, kind: "solid" }],
+          enemies: [],
+          hazards: [],
+          keys: undefined,
+          updrafts: undefined,
+          boss: undefined,
+          spawn: { x: 80, y: 356 },
+          goal: { x: 300, y: 346 },
+        },
+      ],
+    });
+
+    const w = createStickerWorld(def);
+    // Stomp enemy (enemy at y=356; prevBottom=360 <= 356+22, nextBottom=366 >= 358)
+    w.player.x = 204;
+    w.player.y = 316;
+    w.player.vy = 260;
+    stepStickerWorld(w, IDLE, 0.02);
+    expect(w.enemies[0]!.alive).toBe(false);
+    expect(w.sfxEvents).toContain("stomp");
+    // Let hitstop expire cleanly
+    for (let f = 0; f < 4; f += 1) stepStickerWorld(w, IDLE, 0.02);
+
+    // Touch goal while boss alive -> stays in playing
+    w.player.x = 850;
+    w.player.y = 350;
+    w.player.vy = 0;
+    stepStickerWorld(w, IDLE, 0.02);
+    expect(w.status).toBe("playing");
+
+    // Shoot boss 3 times to defeat it
+    w.lives = 5;
+    for (let shot = 0; shot < 3; shot += 1) {
+      w.hitstop = 0;
+      w.player.x = w.boss!.x - 95;
+      w.player.y = 356;
+      w.player.vy = 0;
+      w.player.vx = 0;
+      w.player.facing = 1;
+      w.player.abilityCooldown = 0;
+      stepStickerWorld(w, { ...IDLE, abilityPressed: true }, 0.02);
+      for (let f = 0; f < 16; f += 1) {
+        stepStickerWorld(w, IDLE, 0.02);
+      }
+    }
+    expect(w.boss!.alive).toBe(false);
+
+    // Goal now triggers act_clear -> act 2 -> act 3 -> victory
+    w.player.x = 850;
+    w.player.y = 350;
+    stepStickerWorld(w, IDLE, 0.02);
+    expect(w.status).toBe("act_clear");
+    for (let f = 0; f < 60; f += 1) stepStickerWorld(w, IDLE, 0.03);
+    expect(w.actIndex).toBe(1);
+
+    w.player.x = 300;
+    w.player.y = 350;
+    stepStickerWorld(w, IDLE, 0.02);
+    for (let f = 0; f < 60; f += 1) stepStickerWorld(w, IDLE, 0.03);
+    expect(w.actIndex).toBe(2);
+
+    w.player.x = 300;
+    w.player.y = 350;
+    stepStickerWorld(w, IDLE, 0.02);
+    expect(w.status).toBe("victory");
+    expect(w.sfxEvents).toContain("win");
+
+    // Game over when losing all lives
+    const wLoss = createStickerWorld(def);
+    wLoss.lives = 1;
+    wLoss.player.x = 330;
+    wLoss.player.y = 352;
+    stepStickerWorld(wLoss, IDLE, 0.02);
+    expect(wLoss.lives).toBe(0);
+    expect(wLoss.status).toBe("gameover");
+  });
+
+  it("supports ?-blocks, boost pads, updrafts, key-locked goals, and shield protection", () => {
+    const baseAct = SAMPLE_GAMES[0]!.stickerPlatformer!.acts[0]!;
+    const toyDef = makeFixtureGame({
+      acts: [
+        {
+          ...baseAct,
+          enemies: [{ id: "e1", x: 520, y: 376, w: 44, h: 44, speed: 60, range: 20, fly: false }],
+          hazards: [],
+          platforms: [
+            { id: "g", x: 0, y: 420, w: 900, h: 60, kind: "solid" },
+            { id: "qb_shield", x: 95, y: 318, w: 46, h: 36, kind: "qblock", qReward: "shield" },
+            { id: "bs", x: 210, y: 406, w: 96, h: 14, kind: "boost" },
+          ],
+          updrafts: [{ id: "up1", x: 350, y: 180, w: 80, h: 240, power: 1600 }],
+          keys: [{ id: "k1", x: 450, y: 396 }],
+          spawn: { x: 100, y: 376 },
+          goal: { x: 760, y: 356 },
+        },
+        baseAct,
+        baseAct,
+      ],
+    });
+
+    const w = createStickerWorld(toyDef);
+    // Bonk ?-block from below to gain shield
+    w.player.x = 100;
+    w.player.y = 355;
+    w.player.vy = -240;
+    stepStickerWorld(w, IDLE, 0.02);
+    expect(w.player.hasShield).toBe(true);
+    expect(w.platforms.find((p) => p.id === "qb_shield")!.qUsed).toBe(true);
+
+    // Shield absorbs hit from enemy instead of losing a heart
+    const startLives = w.lives;
+    w.player.x = 522;
+    w.player.y = 376;
+    w.player.vy = 0;
+    stepStickerWorld(w, IDLE, 0.02);
+    expect(w.player.hasShield).toBe(false);
+    expect(w.lives).toBe(startLives);
+
+    // Boost pad increases speed
+    w.player.x = 240;
+    w.player.y = 362;
+    w.player.vy = 40;
+    w.player.facing = 1;
+    stepStickerWorld(w, IDLE, 0.02);
+    expect(w.player.speedBoostTime).toBeGreaterThan(0);
+
+    // Updraft lifts player
+    w.player.x = 375;
+    w.player.y = 340;
+    w.player.vy = 20;
+    stepStickerWorld(w, IDLE, 0.02);
+    expect(w.player.vy).toBeLessThan(0);
+
+    // Goal is locked until key is collected
+    w.player.x = 760;
+    w.player.y = 356;
+    stepStickerWorld(w, IDLE, 0.02);
+    expect(w.status).toBe("playing");
+
+    // Collect key -> goal unlocks and finishes act
+    w.player.x = 445;
+    w.player.y = 376;
+    stepStickerWorld(w, IDLE, 0.02);
+    expect(w.keys[0]!.collected).toBe(true);
+    expect(w.sfxEvents).toContain("key");
+
+    w.player.x = 760;
+    w.player.y = 356;
+    stepStickerWorld(w, IDLE, 0.02);
+    expect(w.status).toBe("act_clear");
+  });
+});

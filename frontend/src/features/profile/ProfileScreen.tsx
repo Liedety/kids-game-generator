@@ -173,8 +173,8 @@ export function ProfileScreen() {
       {!user ? (
         <div className="gbc-profile-center">
           <div className="gbc-hero-pedestal">
-            <PixelHero heroId={activeAvatar} size={76} />
-            <div className="gbc-profile-platform" />
+            <PixelHero heroId={activeAvatar} size={84} />
+            <div className="studio-hero-podium" />
           </div>
           <h1 style={{ margin: "6px 0 0", fontSize: "20px", fontWeight: 900 }}>
             Профиль игрока
@@ -205,8 +205,8 @@ export function ProfileScreen() {
               </button>
 
               <div className="gbc-hero-pedestal">
-                <PixelHero heroId={activeAvatar} size={76} />
-                <div className="gbc-profile-platform" />
+                <PixelHero heroId={activeAvatar} size={84} />
+                <div className="studio-hero-podium" />
               </div>
 
               <button
