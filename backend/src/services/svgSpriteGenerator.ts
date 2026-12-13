@@ -1,4 +1,5 @@
 import {
+  buildBossStickerRecipe,
   buildProceduralStickerSvg,
   composeStickerFromRecipe,
   inferStickerRecipeFromText,
@@ -17,7 +18,7 @@ import {
   type TrendCharacterEntry,
 } from "./trendsLoader.js";
 
-export type StickerSpriteRole = "hero" | "enemy" | "item" | "goal";
+export type StickerSpriteRole = "hero" | "enemy" | "item" | "goal" | "boss";
 
 export interface GenerateStickerSpritesInput {
   idea: string;
@@ -25,6 +26,7 @@ export interface GenerateStickerSpritesInput {
   enemyName?: string;
   itemName?: string;
   goalName?: string;
+  bossName?: string;
   seed?: number;
   llmClient?: LlmClient;
   db?: SqliteDatabase;
@@ -40,10 +42,12 @@ interface LlmSpriteBatchPayload {
   enemyRecipe?: unknown;
   itemRecipe?: unknown;
   goalRecipe?: unknown;
+  bossRecipe?: unknown;
   heroSvg?: string;
   enemySvg?: string;
   itemSvg?: string;
   goalSvg?: string;
+  bossSvg?: string;
 }
 
 function hashSeed(input: string): number {
@@ -62,7 +66,7 @@ function makeCacheKey(role: StickerSpriteRole, label: string): string {
     .replace(/[^a-zа-я0-9]+/g, "_")
     .replace(/^_+|_+$/g, "")
     .slice(0, 60);
-  return `${role}:${norm || "default"}`;
+  return `v2:${role}:${norm || "default"}`;
 }
 
 function readCachedSvg(
@@ -116,6 +120,7 @@ function buildHybridRecipePrompt(params: {
   enemyLabel: string;
   itemLabel: string;
   goalLabel: string;
+  bossLabel: string;
   heroTrend: TrendCharacterEntry | null;
   enemyTrend: TrendCharacterEntry | null;
   goalTrend: TrendCharacterEntry | null;
@@ -129,12 +134,12 @@ function buildHybridRecipePrompt(params: {
 
   const systemPrompt = `Ты — художник конструктора мультяшных стикер-персонажей для доброй детской игры (6–13 лет).
 Вместо сырого SVG (viewBox="0 0 64 64") верни компактный JSON-рецепт для сборки стикеров из готовых деталей конструктора:
-Допустимые значения полей каждого рецепта (heroRecipe, enemyRecipe, itemRecipe, goalRecipe):
-- body: "log" | "cup" | "cube" | "round" | "cat" | "shark" | "ghost" | "slime" | "robot" | "dino" | "star" | "crystal" | "donut" | "rocket" | "cloud"
+Допустимые значения полей каждого рецепта (heroRecipe, enemyRecipe, itemRecipe, goalRecipe, bossRecipe):
+- body: "log" | "cup" | "cube" | "round" | "cat" | "shark" | "ghost" | "slime" | "robot" | "dino" | "star" | "crystal" | "donut" | "rocket" | "cloud" | "car" | "dog" | "fox" | "penguin" | "astronaut" | "wizard" | "knight_body" | "jellyfish" | "bee" | "ufo" | "chest" | "pizza"
 - eyes: "big" | "happy" | "cool_visor" | "angry" | "lashes" | "pixel"
-- hat: "none" | "crown" | "cap" | "ninja_band" | "helmet" | "foam_heart" | "bunny_ears" | "pirate_hat" | "antenna"
-- outfit: "none" | "tutu" | "cape" | "tie" | "armor" | "sneakers"
-- prop: "none" | "bat" | "sword" | "wand" | "blaster" | "shield" | "flag"
+- hat: "none" | "crown" | "cap" | "ninja_band" | "helmet" | "foam_heart" | "bunny_ears" | "pirate_hat" | "antenna" | "wizard_hat" | "horns" | "halo" | "headphones"
+- outfit: "none" | "tutu" | "cape" | "tie" | "armor" | "sneakers" | "wings" | "jetpack" | "scarf"
+- prop: "none" | "bat" | "sword" | "wand" | "blaster" | "shield" | "flag" | "trident" | "staff" | "hammer"
 - primaryColor, secondaryColor, accentColor: HEX цвета вида "#RRGGBB"
 
 Верни строго чистый JSON без markdown-обёрток:
@@ -143,7 +148,8 @@ function buildHybridRecipePrompt(params: {
   "heroRecipe": { "body": "...", "eyes": "...", "hat": "...", "outfit": "...", "prop": "...", "primaryColor": "#...", "secondaryColor": "#...", "accentColor": "#..." },
   "enemyRecipe": { ... },
   "itemRecipe": { ... },
-  "goalRecipe": { ... }
+  "goalRecipe": { ... },
+  "bossRecipe": { ... }
 }`;
 
   const userPrompt = `Идея ребёнка: ${params.idea}
@@ -151,7 +157,8 @@ function buildHybridRecipePrompt(params: {
 - Герой (heroRecipe): ${params.heroLabel}
 - Враг (enemyRecipe): ${params.enemyLabel}
 - Предмет для сбора (itemRecipe): ${params.itemLabel}
-- Цель/кого спасаем (goalRecipe): ${params.goalLabel}${trendNote}`;
+- Цель/кого спасаем (goalRecipe): ${params.goalLabel}
+- Босс (bossRecipe): ${params.bossLabel}${trendNote}`;
 
   return [
     { role: "system", content: systemPrompt },
@@ -163,12 +170,17 @@ function resolveFallbackSvg(
   role: StickerSpriteRole,
   label: string,
   trend: TrendCharacterEntry | null,
-  seed: number
+  seed: number,
+  extraEnemyLabel = ""
 ): string {
-  if (trend?.exactPresetId && STICKER_HERO_SVGS[trend.exactPresetId]) {
+  if (role !== "boss" && trend?.exactPresetId && STICKER_HERO_SVGS[trend.exactPresetId]) {
     return STICKER_HERO_SVGS[trend.exactPresetId];
   }
-  if (role === "item" && !/пончик|алмаз|звезд|монет|батаре/i.test(label)) {
+  if (role === "boss") {
+    const bossRecipe = buildBossStickerRecipe(extraEnemyLabel, label, label, seed);
+    return composeStickerFromRecipe(bossRecipe, seed);
+  }
+  if (role === "item" && !/пончик|алмаз|звезд|монет|батаре|пицц|сундук/i.test(label)) {
     return buildProceduralStickerSvg("item", seed);
   }
   const recipe = inferStickerRecipeFromText(`${label} ${trend?.cartoonSafeBrief ?? ""}`, role, seed);
@@ -177,9 +189,10 @@ function resolveFallbackSvg(
 
 /**
  * Hybrid cartoon sticker SVG generator:
- * 1) Matches curated hand-crafted trend presets independently for hero, enemy, and goal (using exactPresetId — never substituting unrelated bears).
- * 2) For custom/rare characters, asks LLM for a modular Sticker-Lego JSON recipe and renders clean thick-outlined SVG + SQLite caching.
- * 3) Falls back deterministically via keyword recipe inference on LLM error or unsafe SVG.
+ * 1) Matches curated hand-crafted trend presets independently for hero, enemy, and goal.
+ * 2) Uses v2 SQLite cache and single-turn prebuilt recipes when supplied by blueprint generation.
+ * 3) Asks LLM for modular Sticker-Lego JSON recipes and renders clean thick-outlined SVG (including bossSvg).
+ * 4) Falls back deterministically via 27-shape keyword recipe inference on LLM error or unsafe SVG.
  */
 export async function generateStickerSprites(
   input: GenerateStickerSpritesInput
@@ -207,7 +220,8 @@ export async function generateStickerSprites(
   const enemyLabel = (input.enemyName?.trim() || enemyTrend?.displayName || "Хитрый Слайм").slice(0, 40);
   const itemLabel = (input.itemName?.trim() || "Золотая Звезда").slice(0, 40);
   const goalLabel = (input.goalName?.trim() || goalTrend?.displayName || "Портал Победы").slice(0, 40);
-  const seed = input.seed ?? hashSeed(`${input.idea}:${heroLabel}:${enemyLabel}:${goalLabel}`);
+  const bossLabel = (input.bossName?.trim() || `Босс ${enemyLabel}`).slice(0, 40);
+  const seed = input.seed ?? hashSeed(`${input.idea}:${heroLabel}:${enemyLabel}:${goalLabel}:${bossLabel}`);
 
   const forceSet = new Set<StickerSpriteRole>(input.forceRedrawRoles ?? []);
   const pickExactPreset = (
@@ -256,12 +270,19 @@ export async function generateStickerSprites(
     pickExactPreset("goal", goalTrend) ??
     (forceSet.has("goal") ? null : readCachedSvg(input.db, "goal", goalLabel)) ??
     tryComposePrebuilt("goal", input.prebuiltRecipes?.goalRecipe, 3);
+  const cachedBoss =
+    (forceSet.has("boss") ? null : readCachedSvg(input.db, "boss", bossLabel)) ??
+    tryComposePrebuilt("boss", input.prebuiltRecipes?.bossRecipe, 4);
 
   const neededRoles: StickerSpriteRole[] = [];
   if (!cachedHero) neededRoles.push("hero");
   if (!cachedEnemy) neededRoles.push("enemy");
   if (!cachedItem) neededRoles.push("item");
   if (!cachedGoal) neededRoles.push("goal");
+  // Never trigger an extra LLM round-trip solely for boss when all 4 core roles are cached/preset
+  if (!cachedBoss && (neededRoles.length > 0 || forceSet.has("boss"))) {
+    neededRoles.push("boss");
+  }
 
   let llmPayload: LlmSpriteBatchPayload | null = null;
   if (neededRoles.length > 0 && input.llmClient && !input.simulateError) {
@@ -272,6 +293,7 @@ export async function generateStickerSprites(
         enemyLabel,
         itemLabel,
         goalLabel,
+        bossLabel,
         heroTrend,
         enemyTrend,
         goalTrend,
@@ -280,7 +302,7 @@ export async function generateStickerSprites(
       llmPayload = await input.llmClient.chatJson<LlmSpriteBatchPayload>(messages, {
         expectJson: true,
         disableReasoning: true,
-        maxTokens: 1600,
+        maxTokens: 1750,
         temperature: 0.45,
         simulateError: input.simulateError,
         headers: input.headers,
@@ -339,22 +361,28 @@ export async function generateStickerSprites(
       }
     }
 
-    // 3. Deterministic Sticker-Lego inference fallback (include full idea when forced redraw)
+    // 3. Deterministic Sticker-Lego inference fallback
     const fallbackText = forceSet.has(role)
       ? `${input.idea} ${label}`
       : `${label} ${trend?.cartoonSafeBrief ?? ""}`;
-    return resolveFallbackSvg(
+    const fallbackSvg = resolveFallbackSvg(
       role,
       fallbackText,
       forceSet.has(role) ? null : trend,
-      seed + offset
+      seed + offset,
+      enemyLabel
     );
+    if (role === "boss" && !forceSet.has("boss")) {
+      writeCachedSvg(input.db, role, label, fallbackSvg);
+    }
+    return fallbackSvg;
   };
 
   const heroSvg = pickSvg("hero", heroLabel, heroTrend, cachedHero, llmPayload?.heroRecipe, llmPayload?.heroSvg, 0);
   const enemySvg = pickSvg("enemy", enemyLabel, enemyTrend, cachedEnemy, llmPayload?.enemyRecipe, llmPayload?.enemySvg, 1);
   const itemSvg = pickSvg("item", itemLabel, null, cachedItem, llmPayload?.itemRecipe, llmPayload?.itemSvg, 2);
   const goalSvg = pickSvg("goal", goalLabel, goalTrend, cachedGoal, llmPayload?.goalRecipe, llmPayload?.goalSvg, 3);
+  const bossSvg = pickSvg("boss", bossLabel, null, cachedBoss, llmPayload?.bossRecipe, llmPayload?.bossSvg, 4);
 
   const visualBrief =
     cachedHero?.visualBrief ??
@@ -367,6 +395,7 @@ export async function generateStickerSprites(
     enemySvg,
     itemSvg,
     goalSvg,
+    bossSvg,
     heroLabel,
     enemyLabel,
     itemLabel,

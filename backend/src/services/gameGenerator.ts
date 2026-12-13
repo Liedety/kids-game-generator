@@ -30,6 +30,7 @@ import {
 } from "./genres/index.js";
 import { routeGameMode } from "./genreRouter.js";
 import { LlmClient, LlmError, type LlmMessage } from "./llmClient.js";
+import { coerceRawBlueprint } from "./blueprintCoercer.js";
 import {
   buildStickerPlatformer,
   STICKER_BIOME_PALETTES,
@@ -301,10 +302,11 @@ function buildStickerBlueprintPrompts(
   "ambient": "adventure" | "space" | "volcano" | "night" | "ocean" | "candy" | "cyber" | "boss",
   "heroScale": 1.0,
   "recipes": {
-    "heroRecipe": { "body": "log|cup|cube|round|cat|shark|ghost|slime|robot|dino|star|crystal|donut|rocket|cloud", "eyes": "big|happy|cool_visor|angry|lashes|pixel", "hat": "none|crown|cap|ninja_band|helmet|foam_heart|bunny_ears|pirate_hat|antenna", "outfit": "none|tutu|cape|tie|armor|sneakers", "prop": "none|bat|sword|wand|blaster|shield|flag", "primaryColor": "#HEX", "secondaryColor": "#HEX", "accentColor": "#HEX" },
+    "heroRecipe": { "body": "log|cup|cube|round|cat|shark|ghost|slime|robot|dino|star|crystal|donut|rocket|cloud|car|dog|fox|penguin|astronaut|wizard|knight_body|jellyfish|bee|ufo|chest|pizza", "eyes": "big|happy|cool_visor|angry|lashes|pixel", "hat": "none|crown|cap|ninja_band|helmet|foam_heart|bunny_ears|pirate_hat|antenna|wizard_hat|horns|halo|headphones", "outfit": "none|tutu|cape|tie|armor|sneakers|wings|jetpack|scarf", "prop": "none|bat|sword|wand|blaster|shield|flag|trident|staff|hammer", "primaryColor": "#HEX", "secondaryColor": "#HEX", "accentColor": "#HEX" },
     "enemyRecipe": { ... },
     "itemRecipe": { ... },
-    "goalRecipe": { ... }
+    "goalRecipe": { ... },
+    "bossRecipe": { ... }
   },
   "acts": [
     {
@@ -571,14 +573,16 @@ export async function generateGame(
     blueprint: StickerPlatformerBlueprint;
     status: "llm" | "archetype_fallback";
     retries: number;
+    coerced: boolean;
   }> => {
     let lastErr: unknown;
+    const attemptMessages: LlmMessage[] = [...prompts];
     for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
       if (attempt > 0 && Date.now() >= deadlineAt) {
         break;
       }
       try {
-        const raw = await llmClient.chatJson<unknown>(prompts, {
+        const raw = await llmClient.chatJson<unknown>(attemptMessages, {
           expectJson: true,
           disableReasoning: true,
           maxTokens: 2400,
@@ -587,11 +591,23 @@ export async function generateGame(
           headers: options?.headers,
         });
         const cleaned = stripEmojisDeep(raw);
-        const parsed = StickerPlatformerBlueprintSchema.safeParse(cleaned);
+        const { value: coercedVal, coerced } = coerceRawBlueprint(cleaned, {
+          heroName: input.hero?.trim(),
+          themeId: options?.themeConfig?.id ?? input.themeId,
+          difficulty: input.difficulty,
+        });
+        const parsed = StickerPlatformerBlueprintSchema.safeParse(coercedVal);
         if (parsed.success) {
-          return { blueprint: parsed.data, status: "llm", retries: attempt };
+          return { blueprint: parsed.data, status: "llm", retries: attempt, coerced };
         }
-        lastErr = new Error(parsed.error.issues.map((i) => i.message).join("; "));
+        const errMsg = parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ");
+        lastErr = new Error(errMsg);
+        if (attempt < maxRetries && Date.now() < deadlineAt) {
+          attemptMessages.push({
+            role: "user",
+            content: `Исправь ошибки JSON-схемы и верни только корректный JSON: ${errMsg.slice(0, 320)}`,
+          });
+        }
       } catch (err) {
         if (simulated && err instanceof LlmError) {
           throw err;
@@ -612,6 +628,7 @@ export async function generateGame(
       blueprint: buildOfflineStickerBlueprint(input, seed, options?.themeConfig),
       status: "archetype_fallback",
       retries: maxRetries,
+      coerced: false,
     };
   };
 
@@ -619,6 +636,7 @@ export async function generateGame(
 
   const bpResult = await generateBlueprint();
   const bp = bpResult.blueprint;
+  const bossName = bp.acts.find((a) => a.bossName)?.bossName;
 
   const sprites = await generateStickerSprites({
     idea: ideaText || bp.summary || "весёлый платформер",
@@ -626,6 +644,7 @@ export async function generateGame(
     enemyName: bp.enemyName,
     itemName: bp.itemName,
     goalName: bp.goalName,
+    bossName,
     seed,
     llmClient: Date.now() < deadlineAt ? llmClient : undefined,
     db: options?.db,
@@ -634,9 +653,12 @@ export async function generateGame(
     prebuiltRecipes: bp.recipes,
   });
 
+  const valStartMs = Date.now();
   let built = buildStickerPlatformer(bp, sprites, seed);
   let { definition: repairedSticker, report } = validateAndRepairStickerPlatformer(built);
+  let physicsNormalized = false;
   if (!report.ok) {
+    physicsNormalized = true;
     // Guarantee passability by normalizing extreme physics if custom jump/gravity caused unreachable towers
     const safeBp: StickerPlatformerBlueprint = {
       ...bp,
@@ -647,6 +669,7 @@ export async function generateGame(
     built = buildStickerPlatformer(safeBp, sprites, seed);
     ({ definition: repairedSticker, report } = validateAndRepairStickerPlatformer(built));
   }
+  const validationMs = Math.max(0, Date.now() - valStartMs);
 
   const firstAct = repairedSticker.acts[0]!;
   const actPal = STICKER_BIOME_PALETTES[firstAct.biome] ?? STICKER_BIOME_PALETTES.sky;
@@ -702,8 +725,12 @@ export async function generateGame(
             ? "archetype_fallback"
             : report.repairedActs.length > 0
               ? "repaired"
-              : "llm",
+              : bpResult.coerced || physicsNormalized
+                ? "autofixed"
+                : "llm",
         retries: bpResult.retries,
+        autofixApplied: bpResult.coerced || physicsNormalized,
+        validationMs,
       },
     })
   );

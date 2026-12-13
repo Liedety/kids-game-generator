@@ -457,7 +457,7 @@ export function createModerationService(
           /(?:^|\.)(?:half|customSpriteHalf)\[\d+\]$/.test(currentPath) &&
           CUSTOM_SPRITE_HALF_ROW_REGEX.test(trimmed);
         const isStickerSvgField =
-          /(?:^|\.)stickerPlatformer\.sprites\.(?:heroSvg|enemySvg|itemSvg|goalSvg)$/.test(
+          /(?:^|\.)stickerPlatformer\.sprites\.(?:heroSvg|enemySvg|itemSvg|goalSvg|bossSvg)$/.test(
             currentPath
           );
         if (isStickerSvgField) {

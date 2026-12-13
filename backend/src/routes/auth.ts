@@ -18,10 +18,22 @@ export const LOGIN_PIN_NICK_MAX_FAILURES = 5;
 export const LOGIN_PIN_NICK_WINDOW_MS = 10 * 60 * 1000;
 
 export const authRoutes: FastifyPluginAsync = async (app) => {
-  const failedPinAttemptsByNick = new Map<
-    string,
-    { count: number; resetAt: number }
-  >();
+  const getPinAttemptStmt = app.ctx.db.prepare<[string], { count: number; reset_at: number }>(
+    "SELECT count, reset_at FROM pin_login_attempts WHERE nick_key = ?"
+  );
+  const upsertPinAttemptStmt = app.ctx.db.prepare<[string, number, number]>(
+    `INSERT INTO pin_login_attempts (nick_key, count, reset_at)
+     VALUES (?, ?, ?)
+     ON CONFLICT(nick_key) DO UPDATE SET
+       count = excluded.count,
+       reset_at = excluded.reset_at`
+  );
+  const deletePinAttemptStmt = app.ctx.db.prepare<[string]>(
+    "DELETE FROM pin_login_attempts WHERE nick_key = ?"
+  );
+  const prunePinAttemptsStmt = app.ctx.db.prepare<[number]>(
+    "DELETE FROM pin_login_attempts WHERE reset_at <= ?"
+  );
   app.post(
     "/api/auth/register-nickname",
     {
@@ -89,18 +101,12 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
       }
 
       const nowMs = app.ctx.now().getTime();
-      if (failedPinAttemptsByNick.size > 1000) {
-        for (const [key, entry] of failedPinAttemptsByNick) {
-          if (nowMs >= entry.resetAt) {
-            failedPinAttemptsByNick.delete(key);
-          }
-        }
-      }
+      prunePinAttemptsStmt.run(nowMs);
 
       const nickKey = parsed.data.nickname.trim().toLowerCase();
-      const existingFailures = failedPinAttemptsByNick.get(nickKey);
-      if (existingFailures && nowMs >= existingFailures.resetAt) {
-        failedPinAttemptsByNick.delete(nickKey);
+      const existingFailures = getPinAttemptStmt.get(nickKey);
+      if (existingFailures && nowMs >= existingFailures.reset_at) {
+        deletePinAttemptStmt.run(nickKey);
       } else if (
         existingFailures &&
         existingFailures.count >= LOGIN_PIN_NICK_MAX_FAILURES
@@ -119,7 +125,7 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
           parsed.data.nickname,
           parsed.data.pin
         );
-        failedPinAttemptsByNick.delete(nickKey);
+        deletePinAttemptStmt.run(nickKey);
         return session;
       } catch (err) {
         if (
@@ -128,14 +134,11 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
             err.code === "USER_NOT_FOUND" ||
             err.code === "PIN_NOT_SET")
         ) {
-          const current = failedPinAttemptsByNick.get(nickKey);
-          if (!current || nowMs >= current.resetAt) {
-            failedPinAttemptsByNick.set(nickKey, {
-              count: 1,
-              resetAt: nowMs + LOGIN_PIN_NICK_WINDOW_MS,
-            });
+          const current = getPinAttemptStmt.get(nickKey);
+          if (!current || nowMs >= current.reset_at) {
+            upsertPinAttemptStmt.run(nickKey, 1, nowMs + LOGIN_PIN_NICK_WINDOW_MS);
           } else {
-            current.count += 1;
+            upsertPinAttemptStmt.run(nickKey, current.count + 1, current.reset_at);
           }
         }
         throw err;

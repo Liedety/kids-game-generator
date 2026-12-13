@@ -21,6 +21,7 @@ import {
   buildShooterReviserSystemPrompt,
 } from "./genres/index.js";
 import { LlmClient, LlmError, type LlmMessage } from "./llmClient.js";
+import { coerceRawBlueprint } from "./blueprintCoercer.js";
 import { buildStickerPlatformer } from "./stickerPlatformerBuilder.js";
 import { validateAndRepairStickerPlatformer } from "./stickerPlatformerValidator.js";
 import { generateStickerSprites, type StickerSpriteRole } from "./svgSpriteGenerator.js";
@@ -519,9 +520,10 @@ export async function reviseGame(
   let lastError: unknown;
 
   const messages = buildReviseMessages(currentBp, input);
+  const attemptMessages: LlmMessage[] = [...messages];
   for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
     try {
-      const raw = await llmClient.chatJson<unknown>(messages, {
+      const raw = await llmClient.chatJson<unknown>(attemptMessages, {
         expectJson: true,
         disableReasoning: true,
         maxTokens: 2200,
@@ -530,13 +532,34 @@ export async function reviseGame(
         headers: options?.headers,
       });
       const cleaned = stripEmojisDeep(raw);
-      const parsed = StickerReviseResponseSchema.safeParse(cleaned);
+      const cleanedObj =
+        cleaned && typeof cleaned === "object" && !Array.isArray(cleaned)
+          ? ({ ...(cleaned as Record<string, unknown>) })
+          : cleaned;
+      if (cleanedObj && typeof cleanedObj === "object" && "blueprint" in cleanedObj) {
+        cleanedObj.blueprint = coerceRawBlueprint(
+          (cleanedObj as Record<string, unknown>).blueprint,
+          {
+            heroName: currentBp.heroName,
+            themeId: currentBp.themeId,
+            difficulty: currentBp.difficulty,
+          }
+        ).value;
+      }
+      const parsed = StickerReviseResponseSchema.safeParse(cleanedObj);
       if (parsed.success) {
         revisedBp = parsed.data.blueprint;
         changeSummary = stripEmojis(parsed.data.changeSummary);
         break;
       }
-      lastError = new Error(parsed.error.issues.map((i) => i.message).join("; "));
+      const errMsg = parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ");
+      lastError = new Error(errMsg);
+      if (attempt < maxRetries) {
+        attemptMessages.push({
+          role: "user",
+          content: `Исправь ошибки JSON-схемы и верни только корректный JSON: ${errMsg.slice(0, 320)}`,
+        });
+      }
     } catch (err) {
       if (err instanceof LlmError) {
         if (err.code === "LLM_INVALID_JSON" && attempt < maxRetries) {
@@ -575,7 +598,8 @@ export async function reviseGame(
 
   const forceRedrawRoles: StickerSpriteRole[] = [];
   if (wantsRedraw) {
-    if (hasWordPrefix(instrNorm, ["враг", "монстр", "босс"])) forceRedrawRoles.push("enemy");
+    if (hasWordPrefix(instrNorm, ["враг", "монстр"])) forceRedrawRoles.push("enemy");
+    if (hasWordPrefix(instrNorm, ["босс"])) forceRedrawRoles.push("boss");
     if (hasWordPrefix(instrNorm, ["монет", "звезд", "предмет"])) forceRedrawRoles.push("item");
     if (hasWordPrefix(instrNorm, ["финиш", "портал", "цел"])) forceRedrawRoles.push("goal");
     if (forceRedrawRoles.length === 0 || hasWordPrefix(instrNorm, ["геро", "персонаж", "костюм", "перерис", "перекрас"])) {
@@ -583,6 +607,7 @@ export async function reviseGame(
     }
   }
 
+  const nextBossName = revisedBp.acts.find((a) => a.bossName)?.bossName;
   const labelsChanged =
     wantsRedraw ||
     !existingSprites ||
@@ -598,10 +623,12 @@ export async function reviseGame(
         enemyName: revisedBp.enemyName,
         itemName: revisedBp.itemName,
         goalName: revisedBp.goalName,
+        bossName: nextBossName,
         llmClient,
         db: options?.db,
         simulateError: options?.simulateError,
         headers: options?.headers,
+        prebuiltRecipes: revisedBp.recipes,
         ...(forceRedrawRoles.length > 0 ? { forceRedrawRoles } : {}),
       })
     : existingSprites;

@@ -451,4 +451,45 @@ describe("health, SQLite, CORS, and auth (ФТ-1)", () => {
       await app.close();
     }
   });
+
+  it("persists PIN brute-force lockout across app restarts in SQLite", async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "kids-pin-persist-"));
+    const dbPath = path.join(tmpDir, "pin-lockout.sqlite");
+
+    try {
+      const app1 = await buildApp({ config: { databasePath: dbPath } });
+      await app1.inject({
+        method: "POST",
+        url: "/api/auth/register-nickname",
+        payload: { nickname: "СтойкийНик", pin: "1357" },
+      });
+      for (let i = 0; i < 5; i += 1) {
+        const wrong = await app1.inject({
+          method: "POST",
+          url: "/api/auth/login-pin",
+          headers: { "x-forwarded-for": `198.51.100.${i + 10}` },
+          payload: { nickname: "СтойкийНик", pin: "9999" },
+        });
+        expect(wrong.statusCode).toBe(401);
+      }
+      await app1.close();
+
+      // New app instance reading same SQLite file must still enforce lockout
+      const app2 = await buildApp({ config: { databasePath: dbPath } });
+      try {
+        const blocked = await app2.inject({
+          method: "POST",
+          url: "/api/auth/login-pin",
+          headers: { "x-forwarded-for": "198.51.100.99" },
+          payload: { nickname: "СтойкийНик", pin: "1357" },
+        });
+        expect(blocked.statusCode).toBe(429);
+        expect(ApiErrorResponseSchema.parse(blocked.json()).error.code).toBe("RATE_LIMITED");
+      } finally {
+        await app2.close();
+      }
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 });

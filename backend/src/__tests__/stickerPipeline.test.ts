@@ -5,7 +5,10 @@ import { loadTrendCharacters, findMatchingTrend, findAllMatchingTrends } from ".
 import { generateStickerSprites } from "../services/svgSpriteGenerator.js";
 import { buildStickerPlatformer } from "../services/stickerPlatformerBuilder.js";
 import { validateAndRepairStickerPlatformer } from "../services/stickerPlatformerValidator.js";
-import { buildOfflineStickerBlueprint } from "../services/gameGenerator.js";
+import { buildOfflineStickerBlueprint, generateGame } from "../services/gameGenerator.js";
+import { coerceRawBlueprint } from "../services/blueprintCoercer.js";
+import { resolveThemeFromGenerateInput } from "../routes/gamesAi.js";
+import { createThemeLoader } from "../services/themeLoader.js";
 import { reviseGame } from "../services/gameReviser.js";
 import { createModerationService } from "../services/moderationService.js";
 import { LlmClient } from "../services/llmClient.js";
@@ -721,5 +724,115 @@ describe("Sticker Platformer Pipeline & Trends", () => {
     expect(biomeSet.size).toBeGreaterThanOrEqual(7);
     expect(twistSet.size).toBeGreaterThanOrEqual(6);
     expect(layoutSignatures.size).toBeGreaterThanOrEqual(20);
+  });
+
+  it("Block 1 & 2: coerces minor LLM blueprint errors, self-heals on retry, auto-matches themes for custom, and generates distinct bossSvg", async () => {
+    // 1. coerceRawBlueprint repairs minor format issues & rejects empty objects
+    expect(coerceRawBlueprint({}).coerced).toBe(false);
+    const coercedRes = coerceRawBlueprint({
+      title: "Супер Игра",
+      summary: "Длинное описание",
+      victoryLine: "Победа!",
+      heroName: "Космо-Лис",
+      enemyName: "Робо-Краб",
+      itemName: "Звезда",
+      goalName: "Ракета",
+      difficulty: "medium",
+      speed: 999,
+      acts: [
+        {
+          title: "Акт 1",
+          introLine: "Поехали!",
+          storyBubble: "Очень длинная реплика для проверки обрезки или пропуска ".repeat(3),
+          archetype: "run",
+          biome: "space",
+          skyTop: "bad-hex",
+          platColor: "abc",
+          enemyCount: 99,
+          itemCount: 1,
+        },
+        {
+          title: "Акт 2",
+          introLine: "Дальше!",
+          archetype: "tower",
+          biome: "sky",
+        },
+      ],
+    });
+    expect(coercedRes.coerced).toBe(true);
+    const parsedCoerced = StickerPlatformerBlueprintSchema.parse(coercedRes.value);
+    expect(parsedCoerced.difficulty).toBe("normal");
+    expect(parsedCoerced.speed).toBe(360);
+    expect(parsedCoerced.acts).toHaveLength(3);
+    expect(parsedCoerced.acts[0]!.skyTop).toBeUndefined();
+    expect(parsedCoerced.acts[0]!.platColor).toBe("#AABBCC");
+    expect(parsedCoerced.acts[0]!.enemyCount).toBe(8);
+    expect(parsedCoerced.acts[0]!.itemCount).toBe(3);
+
+    // 2. Self-healing retry feeds Zod validation feedback back into LlmClient
+    const seenMessages: Array<Array<{ role: string; content: string }>> = [];
+    let callIdx = 0;
+    const retryFetch = (async (_url: unknown, init?: RequestInit) => {
+      callIdx += 1;
+      const body = JSON.parse(String(init?.body ?? "{}")) as {
+        messages: Array<{ role: string; content: string }>;
+      };
+      seenMessages.push(body.messages);
+      if (callIdx === 1) {
+        return new Response(
+          JSON.stringify({ choices: [{ message: { content: "{}" } }] }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      const validBp = buildOfflineStickerBlueprint({ freeIdea: "лисёнок в космосе" }, 42);
+      return new Response(
+        JSON.stringify({ choices: [{ message: { content: JSON.stringify(validBp) } }] }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    }) as typeof fetch;
+
+    const retryClient = new LlmClient({
+      baseUrl: "http://localhost:11434/v1",
+      maxRetries: 1,
+      fetchImpl: retryFetch,
+    });
+    const genDef = await generateGame({ freeIdea: "лисёнок в космосе" }, retryClient);
+    expect(genDef.generationMeta?.status).toBe("llm");
+    expect(seenMessages[1]!.some((m) => m.content.includes("Исправь ошибки JSON-схемы"))).toBe(true);
+
+    // 3. resolveThemeFromGenerateInput matches themes even when themeId is "custom"
+    const themes = createThemeLoader().getThemes();
+    const matchedSpace = resolveThemeFromGenerateInput(
+      { themeId: "custom", freeIdea: "Космос и звёздные кристаллы" },
+      themes
+    );
+    expect(matchedSpace.themeId).toBe("space");
+    expect(matchedSpace.themeConfig?.id).toBe("space");
+
+    // 4. bossSvg is generated & distinct from enemySvg, cached under v2:, and causes 0 extra LLM calls when cached
+    const db = createDbClient(":memory:");
+    try {
+      const sprites = await generateStickerSprites({
+        db,
+        idea: "рыцарь побеждает дракона",
+        heroName: "Рыцарь Лео",
+        enemyName: "Слизень",
+        itemName: "Монета",
+        goalName: "Сундук",
+        bossName: "Мега-Дракон",
+        seed: 77,
+      });
+      expect(sprites.bossSvg).toBeDefined();
+      expect(sanitizeStickerSvg(sprites.bossSvg!).ok).toBe(true);
+      expect(sprites.bossSvg).not.toBe(sprites.enemySvg);
+
+      const cacheKeys = db
+        .prepare<[], { cache_key: string }>("SELECT cache_key FROM svg_sprites_cache")
+        .all()
+        .map((r) => r.cache_key);
+      expect(cacheKeys.some((k) => k.startsWith("v2:boss:"))).toBe(true);
+    } finally {
+      db.close();
+    }
   });
 });

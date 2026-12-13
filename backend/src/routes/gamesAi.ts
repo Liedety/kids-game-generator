@@ -103,9 +103,6 @@ export function resolveThemeFromGenerateInput(
       themeConfig: themes.find((theme) => theme.id === input.themeId),
     };
   }
-  if (input.themeId) {
-    return { themeId: input.themeId };
-  }
 
   const text = [input.customTheme, input.freeIdea, input.goal]
     .filter(Boolean)
@@ -115,7 +112,7 @@ export function resolveThemeFromGenerateInput(
     .trim();
 
   if (!text) {
-    return {};
+    return input.themeId ? { themeId: input.themeId } : {};
   }
 
   for (const theme of themes) {
@@ -142,7 +139,7 @@ export function resolveThemeFromGenerateInput(
     }
   }
 
-  return {};
+  return input.themeId ? { themeId: input.themeId } : {};
 }
 
 export const gamesAiRoutes: FastifyPluginAsync = async (app) => {
@@ -170,23 +167,6 @@ export const gamesAiRoutes: FastifyPluginAsync = async (app) => {
           statusCode: 401,
           code: "UNAUTHORIZED",
           message: "Войди по никнейму, чтобы создать игру.",
-        });
-      }
-
-      const rawBody =
-        request.body && typeof request.body === "object" && !Array.isArray(request.body)
-          ? (request.body as Record<string, unknown>)
-          : undefined;
-      if (
-        typeof rawBody?.mode === "string" &&
-        rawBody.mode.trim().toLowerCase() === "free" &&
-        !app.ctx.config.freeModeEnabled &&
-        false
-      ) {
-        throw new AppError({
-          statusCode: 403,
-          code: "FREE_MODE_DISABLED",
-          message: "Свободный режим сейчас отключён.",
         });
       }
 
@@ -226,6 +206,7 @@ export const gamesAiRoutes: FastifyPluginAsync = async (app) => {
         ? { ...parsed.data, themeId: resolvedTheme.themeId }
         : parsed.data;
 
+      const genStartedAt = Date.now();
       const definition: GameDefinition = await generateGame(
         effectiveInput,
         app.ctx.llmClient,
@@ -236,6 +217,7 @@ export const gamesAiRoutes: FastifyPluginAsync = async (app) => {
           db: app.ctx.db,
         }
       );
+      const genElapsedMs = Date.now() - genStartedAt;
 
       if (definition.themeId === "custom" && resolvedTheme.themeConfig) {
         definition.themeId = resolvedTheme.themeConfig.id;
@@ -308,6 +290,21 @@ export const gamesAiRoutes: FastifyPluginAsync = async (app) => {
         updatedAt: now,
         publishedAt: null,
       };
+
+      request.log.info(
+        {
+          event: "game_generated",
+          gameId: id,
+          status: validDefinition.generationMeta?.status,
+          retries: validDefinition.generationMeta?.retries,
+          autofixApplied: validDefinition.generationMeta?.autofixApplied,
+          validationMs: validDefinition.generationMeta?.validationMs,
+          elapsedMs: genElapsedMs,
+          themeId: validDefinition.themeId,
+          twist: validDefinition.stickerPlatformer?.twist,
+        },
+        "Game generated"
+      );
 
       return reply.code(201).send({ game });
     }
@@ -526,6 +523,17 @@ export const gamesAiRoutes: FastifyPluginAsync = async (app) => {
           "SELECT 1 AS liked FROM game_likes WHERE game_id = ? AND user_id = ?"
         )
         .get(row.id, request.user.id) as { liked: number } | undefined;
+
+      request.log.info(
+        {
+          event: "game_revised",
+          gameId: row.id,
+          version: nextVersion,
+          themeId: validRevisedDefinition.themeId,
+          twist: validRevisedDefinition.stickerPlatformer?.twist,
+        },
+        "Game revised"
+      );
 
       return { game: mapGameRowToRecord(updatedRow, Boolean(likedRow)) };
     }

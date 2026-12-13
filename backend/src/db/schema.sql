@@ -63,3 +63,9 @@ CREATE TABLE IF NOT EXISTS svg_sprites_cache (
   visual_brief TEXT,
   created_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS pin_login_attempts (
+  nick_key TEXT PRIMARY KEY,
+  count INTEGER NOT NULL,
+  reset_at INTEGER NOT NULL
+);

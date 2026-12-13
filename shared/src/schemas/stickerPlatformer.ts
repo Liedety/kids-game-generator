@@ -78,6 +78,7 @@ export const StickerSpritesSchema = z.object({
   enemySvg: StickerSvgMarkupSchema,
   itemSvg: StickerSvgMarkupSchema,
   goalSvg: StickerSvgMarkupSchema,
+  bossSvg: StickerSvgMarkupSchema.optional(),
   heroLabel: z.string().trim().min(1).max(40),
   enemyLabel: z.string().trim().min(1).max(40),
   itemLabel: z.string().trim().min(1).max(40),
@@ -268,6 +269,7 @@ export const StickerBlueprintRecipesSchema = z.object({
   enemyRecipe: z.unknown().optional(),
   itemRecipe: z.unknown().optional(),
   goalRecipe: z.unknown().optional(),
+  bossRecipe: z.unknown().optional(),
 });
 export type StickerBlueprintRecipes = z.infer<typeof StickerBlueprintRecipesSchema>;
 

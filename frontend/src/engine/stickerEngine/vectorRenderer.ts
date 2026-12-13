@@ -620,7 +620,7 @@ export function renderStickerWorld(
 
     drawStickerOrFallback(
       ctx,
-      game.sprites.enemySvg,
+      game.sprites.bossSvg ?? game.sprites.enemySvg,
       bCx,
       bCy,
       b.w + 8,

@@ -1,11 +1,18 @@
 import { describe, expect, it } from "vitest";
 import {
+  buildBossStickerRecipe,
   buildProceduralStickerSvg,
+  composeStickerFromRecipe,
+  inferStickerRecipeFromText,
   sanitizeStickerSvg,
+  STICKER_BODY_SHAPES,
   STICKER_ENEMY_SVGS,
   STICKER_GOAL_SVGS,
+  STICKER_HAT_STYLES,
   STICKER_HERO_SVGS,
   STICKER_ITEM_SVGS,
+  STICKER_OUTFIT_STYLES,
+  STICKER_PROP_STYLES,
 } from "../index.js";
 
 describe("sanitizeStickerSvg & stickerFallbacks", () => {
@@ -57,5 +64,40 @@ describe("sanitizeStickerSvg & stickerFallbacks", () => {
     for (const bad of dangerousCases) {
       expect(sanitizeStickerSvg(bad).ok).toBe(false);
     }
+  });
+
+  it("composes valid sanitized SVGs for all 27 body shapes, accessories, boss recipe, and Russian keyword inference", () => {
+    expect(STICKER_BODY_SHAPES.length).toBeGreaterThanOrEqual(27);
+
+    for (const body of STICKER_BODY_SHAPES) {
+      const svg = composeStickerFromRecipe({ body, eyes: "big", hat: "crown", outfit: "wings", prop: "hammer" }, 7);
+      const checked = sanitizeStickerSvg(svg);
+      expect(checked.ok, `body=${body}`).toBe(true);
+    }
+    for (const hat of STICKER_HAT_STYLES) {
+      expect(sanitizeStickerSvg(composeStickerFromRecipe({ body: "round", hat }, 3)).ok, `hat=${hat}`).toBe(true);
+    }
+    for (const outfit of STICKER_OUTFIT_STYLES) {
+      expect(sanitizeStickerSvg(composeStickerFromRecipe({ body: "cat", outfit }, 4)).ok, `outfit=${outfit}`).toBe(true);
+    }
+    for (const prop of STICKER_PROP_STYLES) {
+      expect(sanitizeStickerSvg(composeStickerFromRecipe({ body: "fox", prop }, 5)).ok, `prop=${prop}`).toBe(true);
+    }
+
+    expect(inferStickerRecipeFromText("красная машинка", "hero").body).toBe("car");
+    expect(inferStickerRecipeFromText("весёлый щенок", "hero").body).toBe("dog");
+    expect(inferStickerRecipeFromText("рыжий лисёнок", "hero").body).toBe("fox");
+    expect(inferStickerRecipeFromText("пингвин на льду", "hero").body).toBe("penguin");
+    expect(inferStickerRecipeFromText("космонавт в ракете", "hero").body).toBe("astronaut");
+    expect(inferStickerRecipeFromText("волшебник с посохом", "hero").body).toBe("wizard");
+    expect(inferStickerRecipeFromText("подводная медуза", "hero").body).toBe("jellyfish");
+    expect(inferStickerRecipeFromText("пчела на полянке", "hero").body).toBe("bee");
+    expect(inferStickerRecipeFromText("сундук сокровищ", "goal").body).toBe("chest");
+    expect(inferStickerRecipeFromText("сырная пицца", "item").body).toBe("pizza");
+
+    const bossRecipe = buildBossStickerRecipe("Слизень", "Мега-Дракон", "битва в замке", 9);
+    expect(bossRecipe.eyes).toBe("angry");
+    expect(bossRecipe.hat).not.toBe("none");
+    expect(sanitizeStickerSvg(composeStickerFromRecipe(bossRecipe, 9)).ok).toBe(true);
   });
 });

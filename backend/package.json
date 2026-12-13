@@ -9,7 +9,8 @@
     "build": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\" && tsc -p tsconfig.json",
     "start": "node dist/index.js",
     "test": "vitest run --passWithNoTests",
-    "eval:free": "tsx src/eval/runFreeEval.ts"
+    "eval:free": "tsx src/eval/runFreeEval.ts",
+    "eval:generator": "tsx src/eval/runGeneratorEval.ts"
   },
   "dependencies": {
     "@fastify/cors": "^10.0.2",
