@@ -59,6 +59,10 @@ async function main() {
   let bouncePadEnemies = 0;
   let floatingCheckpoints = 0;
   let trendHijacksOnNonMeme = 0;
+  let itemConflicts = 0;
+  let enemyTrapConflicts = 0;
+  let switchBounceConflicts = 0;
+  let bossClutter = 0;
   let totalMs = 0;
 
   const uniqueBiomes = new Set<string>();
@@ -136,6 +140,79 @@ async function main() {
         );
         if (!host) floatingCheckpoints += 1;
       }
+
+      if (act.archetype === "boss") {
+        if (
+          (act.switches?.length ?? 0) > 0 ||
+          (act.chests?.length ?? 0) > 0 ||
+          (act.traps?.length ?? 0) > 0 ||
+          act.items.length > 0 ||
+          act.platforms.some((p) => p.kind === "breakable" || p.kind === "bridge")
+        ) {
+          bossClutter += 1;
+        }
+      }
+
+      for (const sw of act.switches ?? []) {
+        const hitsPad = act.platforms.some(
+          (p) =>
+            (p.kind === "bounce" || p.kind === "boost") &&
+            sw.x >= p.x - 20 &&
+            sw.x <= p.x + p.w + 20 &&
+            Math.abs(p.y + p.h - sw.y) <= 22
+        );
+        if (hitsPad) switchBounceConflicts += 1;
+      }
+
+      for (const en of act.enemies) {
+        if (en.fly) continue;
+        const eLeft = en.x - en.range;
+        const eRight = en.x + en.w + en.range;
+        const eFoot = en.y + en.h;
+        const hitsTrap = (act.traps ?? []).some((tr) => {
+          if (tr.kind === "pendulum") {
+            const len = tr.length ?? 92;
+            const reach = Math.sin(tr.swingAngle ?? 0.75) * len + 22;
+            return (
+              eRight > tr.x - reach - 12 &&
+              eLeft < tr.x + reach + 12 &&
+              eFoot >= tr.y &&
+              eFoot <= tr.y + len + 98
+            );
+          }
+          return (
+            eRight > tr.x - 20 &&
+            eLeft < tr.x + (tr.w ?? 52) + 20 &&
+            Math.abs(tr.y - eFoot) <= 30
+          );
+        });
+        if (hitsTrap) enemyTrapConflicts += 1;
+      }
+
+      for (const it of act.items) {
+        const hasSupport = act.platforms.some(
+          (p) =>
+            (p.kind === "solid" || p.kind === "crumbling") &&
+            it.x >= p.x - 8 &&
+            it.x <= p.x + p.w + 8 &&
+            p.y - it.y >= 12 &&
+            p.y - it.y <= 88
+        );
+        const hitsUpdraft = (act.updrafts ?? []).some(
+          (up) =>
+            it.x >= up.x - 24 &&
+            it.x <= up.x + up.w + 24 &&
+            it.y >= up.y - 24 &&
+            it.y <= up.y + up.h + 24
+        );
+        const hitsGoal = Math.hypot(it.x - (act.goal.x + 12), it.y - (act.goal.y + 22)) < 76;
+        const hitsCp = act.checkpoints.some(
+          (cp) => Math.abs(it.x - (cp.x + 8)) < 60 && it.y >= cp.y - 80 && it.y <= cp.y + 16
+        );
+        if (!hasSupport || hitsUpdraft || hitsGoal || hitsCp) {
+          itemConflicts += 1;
+        }
+      }
     }
   }
 
@@ -146,6 +223,10 @@ async function main() {
     bouncePadEnemies,
     floatingCheckpoints,
     trendHijacksOnNonMeme,
+    itemConflicts,
+    enemyTrapConflicts,
+    switchBounceConflicts,
+    bossClutter,
     uniqueBiomes: uniqueBiomes.size,
     uniqueTwists: uniqueTwists.size,
     uniqueHeroSvgs: uniqueHeroSvgs.size,
@@ -165,7 +246,11 @@ async function main() {
     oobEnemies > 0 ||
     bouncePadEnemies > 0 ||
     floatingCheckpoints > 0 ||
-    trendHijacksOnNonMeme > 0
+    trendHijacksOnNonMeme > 0 ||
+    itemConflicts > 0 ||
+    enemyTrapConflicts > 0 ||
+    switchBounceConflicts > 0 ||
+    bossClutter > 0
   ) {
     process.exitCode = 1;
   }

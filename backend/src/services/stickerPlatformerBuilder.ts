@@ -128,6 +128,22 @@ function clamp(v: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, v));
 }
 
+function getPendulumZone(tr: StickerTrap): {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+} {
+  const len = tr.length ?? 92;
+  const reach = Math.sin(tr.swingAngle ?? 0.75) * len + 22;
+  return {
+    left: tr.x - reach,
+    right: tr.x + reach,
+    top: tr.y - 10,
+    bottom: tr.y + len + 28,
+  };
+}
+
 function placeEnemiesCleanly(params: {
   actIndex: number;
   platforms: StickerPlatform[];
@@ -145,6 +161,8 @@ function placeEnemiesCleanly(params: {
   switches?: StickerSwitch[];
   chests?: StickerChest[];
   traps?: StickerTrap[];
+  hazards?: StickerHazard[];
+  updrafts?: StickerUpdraft[];
   rng: () => number;
 }): StickerEnemy[] {
   const {
@@ -164,6 +182,8 @@ function placeEnemiesCleanly(params: {
     switches,
     chests,
     traps,
+    hazards,
+    updrafts,
     rng,
   } = params;
   if (enemyCount <= 0) {
@@ -199,15 +219,44 @@ function placeEnemiesCleanly(params: {
         ) ||
         (chests ?? []).some(
           (ch) => ch.x >= p.x - 12 && ch.x <= p.x + p.w + 12 && Math.abs(ch.y - p.y) <= 24
-        ) ||
-        (traps ?? []).some(
-          (tr) =>
-            tr.kind !== "pendulum" &&
-            tr.x >= p.x - 20 &&
-            tr.x <= p.x + p.w + 20 &&
-            Math.abs(tr.y - p.y) <= 28
         );
       if (hasInteractive) return false;
+
+      const hasTrap = (traps ?? []).some((tr) => {
+        if (tr.kind === "pendulum") {
+          const zone = getPendulumZone(tr);
+          return (
+            p.x < zone.right + 16 &&
+            p.x + p.w > zone.left - 16 &&
+            p.y >= tr.y &&
+            p.y <= zone.bottom + 70
+          );
+        }
+        return (
+          p.x < tr.x + (tr.w ?? 52) + 24 &&
+          p.x + p.w > tr.x - 24 &&
+          Math.abs(tr.y - p.y) <= 30
+        );
+      });
+      if (hasTrap) return false;
+
+      const hasHazard = (hazards ?? []).some(
+        (hz) =>
+          hz.x + hz.w > p.x - 12 &&
+          hz.x < p.x + p.w + 12 &&
+          Math.abs(hz.y + hz.h - p.y) <= 24
+      );
+      if (hasHazard) return false;
+
+      const hasOverlay = platforms.some(
+        (o) =>
+          (o.kind === "bounce" || o.kind === "boost" || o.kind === "breakable") &&
+          o.x + o.w > p.x - 8 &&
+          o.x < p.x + p.w + 8 &&
+          Math.abs(o.y + o.h - p.y) <= 20
+      );
+      if (hasOverlay) return false;
+
       const blockedAbove = platforms.some(
         (other) =>
           other.id !== p.id &&
@@ -274,6 +323,34 @@ function placeEnemiesCleanly(params: {
       continue;
     }
 
+    const overlapsUpdraft = (updrafts ?? []).some(
+      (up) =>
+        fx + w + 12 > up.x &&
+        fx - 12 < up.x + up.w &&
+        fy + h + 12 > up.y &&
+        fy - 12 < up.y + up.h
+    );
+    if (overlapsUpdraft) continue;
+
+    const overlapsTrap = (traps ?? []).some((tr) => {
+      if (tr.kind === "pendulum") {
+        const zone = getPendulumZone(tr);
+        return (
+          fx + w + 12 > zone.left &&
+          fx - 12 < zone.right &&
+          fy + h + 12 > zone.top &&
+          fy - 12 < zone.bottom
+        );
+      }
+      return (
+        fx + w + 16 > tr.x &&
+        fx - 16 < tr.x + (tr.w ?? 52) &&
+        fy + h + 16 > tr.y - 20 &&
+        fy - 16 < tr.y + (tr.h ?? 24)
+      );
+    });
+    if (overlapsTrap) continue;
+
     const overlapsPlat = platforms.some(
       (p) =>
         fx + w + 12 > p.x &&
@@ -306,7 +383,8 @@ function pickSafeCheckpointX(
   platforms: StickerPlatform[],
   switches: StickerSwitch[] = [],
   chests: StickerChest[] = [],
-  traps: StickerTrap[] = []
+  traps: StickerTrap[] = [],
+  updrafts: StickerUpdraft[] = []
 ): number {
   const minX = plat.x + 20;
   const maxX = Math.max(minX, plat.x + plat.w - 38);
@@ -320,21 +398,46 @@ function pickSafeCheckpointX(
         cx < hz.x + hz.w + 28 &&
         Math.abs(hz.y + hz.h - plat.y) <= 24
     ) ||
-    traps.some(
-      (tr) =>
-        tr.kind !== "pendulum" &&
+    traps.some((tr) => {
+      if (tr.kind === "pendulum") {
+        const zone = getPendulumZone(tr);
+        return (
+          cx >= zone.left - 24 &&
+          cx <= zone.right + 24 &&
+          plat.y >= tr.y &&
+          plat.y <= zone.bottom + 75
+        );
+      }
+      if (tr.kind === "cannon") {
+        const laneLeft = tr.dir === 1 ? tr.x - 36 : tr.x - 160;
+        const laneRight = tr.dir === 1 ? tr.x + 160 : tr.x + 36;
+        return (
+          cx >= laneLeft &&
+          cx <= laneRight &&
+          Math.abs(tr.y - plat.y) <= 28
+        );
+      }
+      return (
         cx > tr.x - 36 &&
         cx < tr.x + (tr.w ?? 48) + 36 &&
         Math.abs(tr.y - plat.y) <= 28
-    );
+      );
+    });
   const hasInteractiveAt = (cx: number): boolean =>
     switches.some((sw) => Math.abs(sw.x - cx) < 42 && Math.abs(sw.y - plat.y) <= 24) ||
     chests.some((ch) => Math.abs(ch.x - cx) < 44 && Math.abs(ch.y - plat.y) <= 24) ||
+    updrafts.some(
+      (up) =>
+        cx >= up.x - 26 &&
+        cx <= up.x + up.w + 26 &&
+        plat.y >= up.y - 24 &&
+        plat.y <= up.y + up.h + 24
+    ) ||
     platforms.some(
       (o) =>
-        o.kind === "breakable" &&
-        cx > o.x - 26 &&
-        cx < o.x + o.w + 26 &&
+        (o.kind === "breakable" || o.kind === "bounce" || o.kind === "boost") &&
+        cx > o.x - 28 &&
+        cx < o.x + o.w + 28 &&
         Math.abs(o.y + o.h - plat.y) <= 24
     );
   const hasLowQblockAbove = (cx: number): boolean =>
@@ -358,113 +461,203 @@ function collectCleanItems(
   actIndex: number,
   platforms: StickerPlatform[],
   hazards: StickerHazard[],
-  spawnX: number,
-  goalX: number,
+  spawn: { x: number; y: number },
+  goal: { x: number; y: number },
   targetCount: number,
   keys: StickerKey[] = [],
   checkpoints: Array<{ x: number; y: number }> = [],
   switches: StickerSwitch[] = [],
   chests: StickerChest[] = [],
-  traps: StickerTrap[] = []
+  traps: StickerTrap[] = [],
+  updrafts: StickerUpdraft[] = [],
+  enemies: StickerEnemy[] = []
 ): StickerItem[] {
-  const items: StickerItem[] = [];
-  const cap = Math.min(28, Math.max(targetCount + 6, 16));
+  const candidates: Array<{ x: number; y: number }> = [];
 
   const canPlace = (ix: number, iy: number, minItemDist = 64): boolean => {
-    const overlapsPlat = platforms.some(
-      (o) =>
-        ix > o.x - 16 &&
-        ix < o.x + o.w + 16 &&
-        iy > o.y - 22 &&
-        iy < o.y + o.h + 16
-    );
-    if (overlapsPlat) return false;
-    const overlapsQblock = platforms.some(
-      (o) =>
-        o.kind === "qblock" &&
-        ix > o.x - 24 &&
-        ix < o.x + o.w + 24 &&
-        iy > o.y - 36 &&
-        iy < o.y + o.h + 44
-    );
-    if (overlapsQblock) return false;
-    const overlapsHazard = hazards.some(
-      (hz) => ix > hz.x - 14 && ix < hz.x + hz.w + 14 && iy > hz.y - 36 && iy < hz.y + hz.h + 12
-    );
-    if (overlapsHazard) return false;
-    const overlapsTrap = traps.some((tr) => {
-      if (tr.kind === "pendulum") {
-        return Math.hypot(ix - tr.x, iy - (tr.y + (tr.length ?? 80) * 0.5)) < 44;
-      }
-      return (
-        ix > tr.x - 20 &&
-        ix < tr.x + (tr.w ?? 48) + 20 &&
-        iy > tr.y - 38 &&
-        iy < tr.y + (tr.h ?? 24) + 14
-      );
-    });
-    if (overlapsTrap) return false;
-    if (keys.some((k) => Math.hypot(k.x - ix, k.y - iy) < 58)) return false;
-    if (switches.some((sw) => Math.hypot(sw.x - ix, sw.y - iy) < 48)) return false;
-    if (chests.some((ch) => Math.hypot(ch.x - ix, ch.y - iy) < 54)) return false;
+    if (Math.hypot(ix - (spawn.x + 17), iy - (spawn.y + 22)) < 90) return false;
+    if (Math.hypot(ix - (goal.x + 12), iy - (goal.y + 22)) < 96) return false;
+
     if (
-      checkpoints.some(
-        (cp) => Math.abs(ix - cp.x) < 48 && iy >= cp.y - 68 && iy <= cp.y + 12
+      updrafts.some(
+        (up) =>
+          ix >= up.x - 28 &&
+          ix <= up.x + up.w + 28 &&
+          iy >= up.y - 28 &&
+          iy <= up.y + up.h + 28
       )
     ) {
       return false;
     }
-    return items.every((it) => Math.hypot(it.x - ix, it.y - iy) >= minItemDist);
+
+    const overlapsPlat = platforms.some((o) => {
+      if (o.kind === "moving") {
+        const rx = o.moveAxis === "x" ? (o.moveRange ?? 60) : 0;
+        const ry = o.moveAxis === "y" ? (o.moveRange ?? 48) : 0;
+        return (
+          ix > o.x - rx - 20 &&
+          ix < o.x + o.w + rx + 20 &&
+          iy > o.y - ry - 24 &&
+          iy < o.y + o.h + ry + 24
+        );
+      }
+      if (o.kind === "qblock") {
+        return (
+          ix > o.x - 28 &&
+          ix < o.x + o.w + 28 &&
+          iy > o.y - 40 &&
+          iy < o.y + o.h + 48
+        );
+      }
+      if (o.kind === "bounce" || o.kind === "boost") {
+        return (
+          ix > o.x - 28 &&
+          ix < o.x + o.w + 28 &&
+          iy > o.y - 68 &&
+          iy < o.y + o.h + 20
+        );
+      }
+      if (o.kind === "breakable") {
+        return (
+          ix > o.x - 26 &&
+          ix < o.x + o.w + 26 &&
+          iy > o.y - 34 &&
+          iy < o.y + o.h + 20
+        );
+      }
+      if (o.kind === "bridge") {
+        return (
+          ix > o.x - 24 &&
+          ix < o.x + o.w + 24 &&
+          iy > o.y - 54 &&
+          iy < o.y + o.h + 44
+        );
+      }
+      return (
+        ix > o.x - 20 &&
+        ix < o.x + o.w + 20 &&
+        iy > o.y - 20 &&
+        iy < o.y + o.h + 20
+      );
+    });
+    if (overlapsPlat) return false;
+
+    const overlapsHazard = hazards.some(
+      (hz) =>
+        ix > hz.x - 26 &&
+        ix < hz.x + hz.w + 26 &&
+        iy > hz.y - 52 &&
+        iy < hz.y + hz.h + 16
+    );
+    if (overlapsHazard) return false;
+
+    const overlapsTrap = traps.some((tr) => {
+      if (tr.kind === "pendulum") {
+        const zone = getPendulumZone(tr);
+        return (
+          ix >= zone.left - 28 &&
+          ix <= zone.right + 28 &&
+          iy >= zone.top - 28 &&
+          iy <= zone.bottom + 28
+        );
+      }
+      if (tr.kind === "cannon") {
+        const dir = tr.dir ?? -1;
+        const muzzleLeft = dir < 0 ? tr.x - 108 : tr.x - 42;
+        const muzzleRight = dir > 0 ? tr.x + 108 : tr.x + 42;
+        return (
+          ix >= muzzleLeft &&
+          ix <= muzzleRight &&
+          iy >= tr.y - 56 &&
+          iy <= tr.y + 18
+        );
+      }
+      return (
+        ix > tr.x - 28 &&
+        ix < tr.x + (tr.w ?? 52) + 28 &&
+        iy > tr.y - 54 &&
+        iy < tr.y + (tr.h ?? 18) + 16
+      );
+    });
+    if (overlapsTrap) return false;
+
+    const overlapsEnemy = enemies.some((en) => {
+      if (en.fly) {
+        return (
+          ix >= en.x - en.range - 16 &&
+          ix <= en.x + en.w + en.range + 16 &&
+          iy >= en.y - 30 &&
+          iy <= en.y + en.h + 30
+        );
+      }
+      return (
+        ix >= en.x - en.range - 18 &&
+        ix <= en.x + en.w + en.range + 18 &&
+        iy >= en.y - 24 &&
+        iy <= en.y + en.h + 14
+      );
+    });
+    if (overlapsEnemy) return false;
+
+    if (keys.some((k) => Math.hypot(k.x - ix, k.y - iy) < 68)) return false;
+    if (switches.some((sw) => Math.hypot(sw.x - ix, sw.y - 10 - iy) < 68)) return false;
+    if (chests.some((ch) => Math.hypot(ch.x - ix, ch.y - 14 - iy) < 72)) return false;
+    if (
+      checkpoints.some(
+        (cp) => Math.abs(ix - (cp.x + 8)) < 68 && iy >= cp.y - 84 && iy <= cp.y + 16
+      )
+    ) {
+      return false;
+    }
+
+    return candidates.every((it) => Math.hypot(it.x - ix, it.y - iy) >= minItemDist);
   };
 
   for (const p of platforms) {
-    if (items.length >= targetCount) break;
-    if (
-      p.kind === "bounce" ||
-      p.kind === "boost" ||
-      p.kind === "qblock" ||
-      p.kind === "breakable" ||
-      p.kind === "bridge"
-    ) {
-      continue;
-    }
-    if (p.x < spawnX + 120) continue;
-    if (p.x > goalX - 80) continue;
+    if (p.kind !== "solid" && p.kind !== "crumbling") continue;
+    if (p.w < 84) continue;
+    if (p.x + p.w < spawn.x + 90) continue;
+    if (p.x > goal.x - 60) continue;
 
-    const ratios = p.w >= 130 ? [0.5, 0.26, 0.74] : [0.5];
-    const iy = Math.max(60, p.y - 42);
+    const iy = Math.max(60, p.y - 34);
+    const minX = p.x + 28;
+    const maxX = p.x + p.w - 28;
+    if (maxX < minX) continue;
+
+    const ratios = p.w >= 150 ? [0.5, 0.25, 0.75, 0.38, 0.62] : [0.5, 0.35, 0.65];
     for (const ratio of ratios) {
-      const ix = Math.floor(p.x + p.w * ratio);
-      if (canPlace(ix, iy)) {
-        items.push({ id: `a${actIndex}-i${items.length}`, x: ix, y: iy });
+      const ix = clamp(Math.floor(p.x + p.w * ratio), minX, maxX);
+      const hasCeiling = platforms.some(
+        (other) =>
+          other.id !== p.id &&
+          other.x < ix + 18 &&
+          other.x + other.w > ix - 18 &&
+          other.y + other.h > iy - 34 &&
+          other.y < p.y - 4
+      );
+      if (!hasCeiling && canPlace(ix, iy)) {
+        candidates.push({ x: ix, y: iy });
         break;
       }
     }
   }
 
-  // Add graceful 3-coin parabolic jump arcs above bounce pads and bridges
-  for (const p of platforms) {
-    if (items.length >= cap) break;
-    if (p.kind !== "bounce" && p.kind !== "bridge") continue;
-    if (p.x < spawnX + 100 || p.x > goalX - 100) continue;
-    const cx = Math.floor(p.x + p.w * 0.5);
-    const peakY = p.kind === "bounce" ? Math.max(60, p.y - 118) : Math.max(60, p.y - 54);
-    const arcOffsets = [
-      { dx: -42, dy: 20 },
-      { dx: 0, dy: 0 },
-      { dx: 42, dy: 20 },
-    ];
-    for (const off of arcOffsets) {
-      if (items.length >= cap) break;
-      const ax = cx + off.dx;
-      const ay = peakY + off.dy;
-      if (canPlace(ax, ay, 38)) {
-        items.push({ id: `a${actIndex}-i${items.length}`, x: ax, y: ay });
-      }
-    }
+  const limit = Math.max(1, targetCount);
+  if (candidates.length <= limit) {
+    return candidates.map((c, idx) => ({ id: `a${actIndex}-i${idx}`, x: c.x, y: c.y }));
   }
 
-  return items;
+  // Evenly subsample across the full act width so coins don't cluster in the first half
+  const selected: StickerItem[] = [];
+  for (let i = 0; i < limit; i += 1) {
+    const idx = Math.min(
+      candidates.length - 1,
+      Math.floor((i * candidates.length) / limit)
+    );
+    const c = candidates[idx]!;
+    selected.push({ id: `a${actIndex}-i${i}`, x: c.x, y: c.y });
+  }
+  return selected;
 }
 
 type ChunkKind =
@@ -981,6 +1174,7 @@ function buildModularRunOrObbyAct(
     } else if (kind === "pendulum_gauntlet") {
       const y1 = safeEntryY;
       const y2 = clamp(y1 - 24, 340, groundY);
+      const isCpChunk = c === 1 || c === Math.max(3, chunkCount - 2);
       platforms.push({ id: `${uid}-d1`, x: curX + 60, y: y1, w: 220, h: 26, kind: "solid" });
       mainExitPlat = { id: `${uid}-d2`, x: curX + 335, y: y2, w: 220, h: 26, kind: "solid" };
       platforms.push(mainExitPlat);
@@ -994,7 +1188,7 @@ function buildModularRunOrObbyAct(
         period: difficulty === "easy" ? 3.5 : difficulty === "hard" ? 2.5 : 3.0,
         phase: 0,
       });
-      if (difficulty !== "easy") {
+      if (difficulty !== "easy" && !isCpChunk) {
         traps.push({
           id: `${uid}-p2`,
           kind: "pendulum",
@@ -1011,10 +1205,13 @@ function buildModularRunOrObbyAct(
     } else if (kind === "cannon_alley") {
       const y1 = safeEntryY;
       const y2 = clamp(y1 - 45, 320, groundY - 30);
-      platforms.push({ id: `${uid}-in`, x: curX + 60, y: y1, w: 185, h: 26, kind: "solid" });
+      const isCpChunk = c === 1 || c === Math.max(3, chunkCount - 2);
+      const entryPlat: StickerPlatform = { id: `${uid}-in`, x: curX + 60, y: y1, w: 185, h: 26, kind: "solid" };
+      platforms.push(entryPlat);
       platforms.push({ id: `${uid}-hi`, x: curX + 295, y: y2, w: 160, h: 24, kind: "solid" });
-      mainExitPlat = { id: `${uid}-out`, x: curX + 510, y: y1, w: 185, h: 26, kind: "solid" };
-      platforms.push(mainExitPlat);
+      const outPlat: StickerPlatform = { id: `${uid}-out`, x: curX + 510, y: y1, w: 185, h: 26, kind: "solid" };
+      platforms.push(outPlat);
+      mainExitPlat = isCpChunk ? entryPlat : outPlat;
       if (allowBreakables) {
         platforms.push({ id: `${uid}-cr1`, x: curX + 320, y: y2 - 36, w: 36, h: 36, kind: "breakable", qReward: "coins" });
       }
@@ -1063,7 +1260,7 @@ function buildModularRunOrObbyAct(
       protectedPlatformIds.add(mainExitPlat.id);
       checkpoints.push({
         id: `a${index}-cp${checkpoints.length + 1}`,
-        x: pickSafeCheckpointX(mainExitPlat, hazards, platforms, switches, chests, traps),
+        x: pickSafeCheckpointX(mainExitPlat, hazards, platforms, switches, chests, traps, updrafts),
         y: mainExitPlat.y,
       });
     }
@@ -1086,14 +1283,46 @@ function buildModularRunOrObbyAct(
   const worldWidth = finishX + finishW;
   const goalX = finishX + finishW - 115;
 
+  const isPlatformClearForTwist = (p: StickerPlatform): boolean => {
+    if (p.kind !== "solid" || protectedPlatformIds.has(p.id)) return false;
+    if (switches.some((sw) => sw.x >= p.x - 12 && sw.x <= p.x + p.w + 12 && Math.abs(sw.y - p.y) <= 24)) return false;
+    if (chests.some((ch) => ch.x >= p.x - 12 && ch.x <= p.x + p.w + 12 && Math.abs(ch.y - p.y) <= 24)) return false;
+    if (keys.some((k) => k.x >= p.x - 12 && k.x <= p.x + p.w + 12 && k.y <= p.y && p.y - k.y <= 70)) return false;
+    if (checkpoints.some((cp) => cp.x >= p.x - 16 && cp.x <= p.x + p.w + 16 && Math.abs(cp.y - p.y) <= 24)) return false;
+    if (hazards.some((hz) => hz.x + hz.w > p.x - 12 && hz.x < p.x + p.w + 12 && Math.abs(hz.y + hz.h - p.y) <= 24)) return false;
+    if (
+      traps.some((tr) => {
+        if (tr.kind === "pendulum") {
+          const zone = getPendulumZone(tr);
+          return p.x < zone.right + 16 && p.x + p.w > zone.left - 16 && p.y >= tr.y && p.y <= zone.bottom + 70;
+        }
+        return p.x < tr.x + (tr.w ?? 52) + 24 && p.x + p.w > tr.x - 24 && Math.abs(tr.y - p.y) <= 28;
+      })
+    ) {
+      return false;
+    }
+    if (
+      platforms.some(
+        (o) =>
+          o.id !== p.id &&
+          (o.kind === "bounce" || o.kind === "boost" || o.kind === "breakable" || o.kind === "qblock") &&
+          o.x + o.w > p.x - 8 &&
+          o.x < p.x + p.w + 8 &&
+          Math.abs(o.y + o.h - p.y) <= 24
+      )
+    ) {
+      return false;
+    }
+    return true;
+  };
+
   // Apply trampoline_chaos & speed_chase BEFORE placing enemies so enemies never patrol on bounce pads!
   if (actBp.twist === "trampoline_chaos") {
     let converted = 0;
     for (let i = 1; i < platforms.length - 1; i += 1) {
       const p = platforms[i]!;
       if (
-        p.kind === "solid" &&
-        !protectedPlatformIds.has(p.id) &&
+        isPlatformClearForTwist(p) &&
         p.w <= 185 &&
         converted < 4 &&
         i % 2 === 1
@@ -1105,7 +1334,7 @@ function buildModularRunOrObbyAct(
   } else if (actBp.twist === "speed_chase") {
     for (let i = 1; i < platforms.length - 1; i += 1) {
       const p = platforms[i]!;
-      if (p.kind === "solid" && p.w >= 170 && i % 3 === 1) {
+      if (isPlatformClearForTwist(p) && p.w >= 170 && i % 3 === 1) {
         platforms.push({
           id: `a${index}-chb${i}`,
           x: p.x + Math.floor(p.w * 0.35),
@@ -1118,13 +1347,16 @@ function buildModularRunOrObbyAct(
     }
   }
 
+  const spawn = { x: 75, y: groundY - 60 };
+  const goal = { x: goalX, y: finishY - 64 };
+
   const enemies = placeEnemiesCleanly({
     actIndex: index,
     platforms,
-    spawnX: 80,
-    spawnY: groundY - 60,
-    goalX,
-    goalY: finishY - 64,
+    spawnX: spawn.x,
+    spawnY: spawn.y,
+    goalX: goal.x,
+    goalY: goal.y,
     worldWidth,
     worldHeight,
     enemyCount: actBp.enemyCount,
@@ -1135,6 +1367,8 @@ function buildModularRunOrObbyAct(
     switches,
     chests,
     traps,
+    hazards,
+    updrafts,
     rng,
   });
 
@@ -1142,14 +1376,16 @@ function buildModularRunOrObbyAct(
     index,
     platforms,
     hazards,
-    80,
-    goalX,
-    Math.max(12, Math.min(actBp.itemCount + 6, 22)),
+    spawn,
+    goal,
+    Math.max(10, Math.min(actBp.itemCount + 4, 20)),
     keys,
     checkpoints,
     switches,
     chests,
-    traps
+    traps,
+    updrafts,
+    enemies
   );
 
   const twist = actBp.twist ?? "classic";
@@ -1256,7 +1492,7 @@ function buildTowerAct(
         qReward: "shield",
       });
     }
-    if (actBp.hasBounce && (s === 5 || (variant === 3 && s === 2))) {
+    if (actBp.hasBounce && (s === 5 || (variant === 3 && s === 0))) {
       platforms.push({
         id: `a${index}-tb${s}`,
         x: px + 55,
@@ -1272,12 +1508,36 @@ function buildTowerAct(
   const topX = startLeft ? 430 : 210;
   platforms.push({ id: `a${index}-top`, x: topX, y: topY, w: 320, h: 26, kind: "solid" });
 
-  // Dedicated stepPlatforms[] guarantees key & checkpoint sit on real solid steps (never moving/off-by-one!)
-  const keyPlat = stepPlatforms[7] ?? stepPlatforms[stepPlatforms.length - 2]!;
-  const midPlat1 = stepPlatforms[3] ?? stepPlatforms[1]!;
-  const midPlat2 = stepPlatforms[8] ?? stepPlatforms[stepPlatforms.length - 3]!;
-  const cratePlat = stepPlatforms[2]!;
-  const switchPlat = stepPlatforms[5]!;
+  // Dedicated non-overlapping floor roles across stepPlatforms[0..11]
+  const cratePlat = stepPlatforms[1]!;
+  const midPlat1 = stepPlatforms[3]!;
+  const keyPlat = stepPlatforms[7]!;
+  const midPlat2 = stepPlatforms[8]!;
+  const switchPlat = stepPlatforms[9]!;
+  const trapPlat = stepPlatforms[10]!;
+
+  const updrafts: StickerUpdraft[] =
+    variant === 2
+      ? [
+          {
+            id: `a${index}-tup1`,
+            x: 440,
+            y: topY + 140,
+            w: 80,
+            h: 270,
+            power: 1520,
+          },
+        ]
+      : [
+          {
+            id: `a${index}-tup1`,
+            x: startLeft ? 785 : 100,
+            y: Math.max(180, topY + 180),
+            w: 76,
+            h: 260,
+            power: 1520,
+          },
+        ];
 
   if (actBp.hasBreakables !== false) {
     platforms.push(
@@ -1288,17 +1548,42 @@ function buildTowerAct(
 
   if (actBp.hasSwitches !== false) {
     const trig = `a${index}-tbr1`;
-    const onRight = switchPlat.x + switchPlat.w < 730;
-    const brX = onRight ? switchPlat.x + switchPlat.w + 26 : Math.max(24, switchPlat.x - 146);
-    switches.push({ id: `a${index}-tsw1`, x: switchPlat.x + Math.round(switchPlat.w * 0.5), y: switchPlat.y, targetId: trig });
-    platforms.push({ id: trig, x: brX, y: switchPlat.y - 8, w: 120, h: 20, kind: "bridge", triggerId: trig });
-    if (actBp.hasChests !== false) {
-      chests.push({ id: `a${index}-tch1`, x: brX + 60, y: switchPlat.y - 8, reward: rng() < 0.5 ? "shield" : "heart" });
+    const overlapsUpdraft = (x0: number, x1: number, y: number): boolean =>
+      updrafts.some(
+        (up) => x1 > up.x - 14 && x0 < up.x + up.w + 14 && y >= up.y - 24 && y <= up.y + up.h + 24
+      );
+    const rightBrX = switchPlat.x + switchPlat.w + 14;
+    const rightAlcX = rightBrX + 96;
+    const leftBrX = switchPlat.x - 106;
+    const leftAlcX = leftBrX - 92;
+
+    const canRight =
+      rightAlcX + 88 <= worldWidth - 20 && !overlapsUpdraft(rightBrX, rightAlcX + 88, switchPlat.y);
+    const canLeft =
+      leftAlcX >= 20 && !overlapsUpdraft(leftAlcX, switchPlat.x, switchPlat.y);
+
+    if (canRight || canLeft) {
+      const brX = canRight ? rightBrX : leftBrX;
+      const alcX = canRight ? rightAlcX : leftAlcX;
+      const preferredSwX = canRight
+        ? [0.72, 0.28, 0.5, 0.18, 0.82]
+        : [0.28, 0.72, 0.5, 0.18, 0.82];
+      const swX = preferredSwX
+        .map((r) => clamp(Math.round(switchPlat.x + switchPlat.w * r), switchPlat.x + 26, switchPlat.x + switchPlat.w - 26))
+        .find((cx) => !overlapsUpdraft(cx - 22, cx + 22, switchPlat.y));
+
+      if (swX !== undefined) {
+        switches.push({ id: `a${index}-tsw1`, x: swX, y: switchPlat.y, targetId: trig });
+        platforms.push({ id: trig, x: brX, y: switchPlat.y - 8, w: 92, h: 20, kind: "bridge", triggerId: trig });
+        platforms.push({ id: `a${index}-talc1`, x: alcX, y: switchPlat.y - 8, w: 88, h: 22, kind: "solid" });
+        if (actBp.hasChests !== false) {
+          chests.push({ id: `a${index}-tch1`, x: alcX + 44, y: switchPlat.y - 8, reward: rng() < 0.5 ? "shield" : "heart" });
+        }
+      }
     }
   }
 
   if (actBp.hasTraps !== false && difficulty !== "easy") {
-    const trapPlat = stepPlatforms[9] ?? stepPlatforms[stepPlatforms.length - 2]!;
     if (actBp.biome === "space" || actBp.biome === "underwater") {
       traps.push({
         id: `a${index}-ttr1`,
@@ -1323,31 +1608,22 @@ function buildTowerAct(
     }
   }
 
+  const keyCandidates = [0.5, 0.25, 0.75].map((r) => Math.round(keyPlat.x + keyPlat.w * r));
+  const safeKeyX =
+    keyCandidates.find(
+      (kx) =>
+        !updrafts.some(
+          (up) =>
+            kx >= up.x - 24 &&
+            kx <= up.x + up.w + 24 &&
+            keyPlat.y - 42 >= up.y - 24 &&
+            keyPlat.y - 42 <= up.y + up.h + 24
+        )
+    ) ?? keyCandidates[0]!;
+
   const keys: StickerKey[] = [
-    { id: `a${index}-tk1`, x: keyPlat.x + Math.round(keyPlat.w / 2), y: keyPlat.y - 42 },
+    { id: `a${index}-tk1`, x: safeKeyX, y: keyPlat.y - 42 },
   ];
-  const updrafts: StickerUpdraft[] =
-    variant === 2
-      ? [
-          {
-            id: `a${index}-tup1`,
-            x: 440,
-            y: topY + 140,
-            w: 80,
-            h: 270,
-            power: 1520,
-          },
-        ]
-      : [
-          {
-            id: `a${index}-tup1`,
-            x: startLeft ? 785 : 100,
-            y: Math.max(180, topY + 180),
-            w: 76,
-            h: 260,
-            power: 1520,
-          },
-        ];
 
   const spawnX = startLeft ? 95 : 830;
   const spawnY = baseY - 60;
@@ -1357,12 +1633,12 @@ function buildTowerAct(
   const checkpoints = [
     {
       id: `a${index}-tcp1`,
-      x: Math.floor(midPlat1.x + midPlat1.w * 0.5) - 4,
+      x: pickSafeCheckpointX(midPlat1, [], platforms, switches, chests, traps, updrafts),
       y: midPlat1.y,
     },
     {
       id: `a${index}-tcp2`,
-      x: Math.floor(midPlat2.x + midPlat2.w * 0.5) - 4,
+      x: pickSafeCheckpointX(midPlat2, [], platforms, switches, chests, traps, updrafts),
       y: midPlat2.y,
     },
   ];
@@ -1383,6 +1659,8 @@ function buildTowerAct(
     switches,
     chests,
     traps,
+    hazards: [],
+    updrafts,
     rng,
   });
 
@@ -1390,14 +1668,16 @@ function buildTowerAct(
     index,
     platforms,
     [],
-    0,
-    worldWidth,
+    { x: spawnX, y: spawnY },
+    { x: goalX, y: goalY },
     Math.max(10, Math.min(actBp.itemCount + 4, 18)),
     keys,
     checkpoints,
     switches,
     chests,
-    traps
+    traps,
+    updrafts,
+    enemies
   );
 
   const twist = actBp.twist ?? "classic";
@@ -1460,9 +1740,6 @@ function buildBossAct(
   const platforms: StickerPlatform[] = [];
   const hazards: StickerHazard[] = [];
   const updrafts: StickerUpdraft[] = [];
-  const switches: StickerSwitch[] = [];
-  const chests: StickerChest[] = [];
-  const traps: StickerTrap[] = [];
 
   if (arenaVariant === 1) {
     // 3 solid islands with narrow canyon gaps + bounce bridges (wide room to dodge)
@@ -1520,33 +1797,6 @@ function buildBossAct(
     );
   }
 
-  if (actBp.hasBreakables !== false) {
-    platforms.push(
-      { id: `a${index}-bcr1`, x: 375, y: groundY - 36, w: 36, h: 36, kind: "breakable", qReward: "boost" },
-      { id: `a${index}-bcr2`, x: 416, y: groundY - 36, w: 36, h: 36, kind: "breakable", qReward: "coins" }
-    );
-  }
-  if (actBp.hasSwitches !== false) {
-    const trig = `a${index}-bbr1`;
-    switches.push({ id: `a${index}-bsw1`, x: 175, y: groundY, targetId: trig });
-    platforms.push({ id: trig, x: 460, y: 210, w: 125, h: 20, kind: "bridge", triggerId: trig });
-    if (actBp.hasChests !== false) {
-      chests.push({ id: `a${index}-bch1`, x: 522, y: 210, reward: "shield" });
-    }
-  }
-  if (actBp.hasTraps !== false && difficulty !== "easy") {
-    traps.push({
-      id: `a${index}-btr1`,
-      kind: "timed_spikes",
-      x: 540,
-      y: groundY - 18,
-      w: 52,
-      h: 18,
-      period: difficulty === "hard" ? 2.8 : 3.4,
-      phase: 0,
-    });
-  }
-
   return {
     index,
     title: actBp.title,
@@ -1564,12 +1814,9 @@ function buildBossAct(
     platforms,
     hazards,
     enemies: [],
-    items: collectCleanItems(index, platforms, hazards, 0, worldWidth, 6, [], [{ x: 70, y: groundY }], switches, chests, traps),
+    items: [],
     checkpoints: [{ id: `a${index}-bcp1`, x: 70, y: groundY }],
     ...(updrafts.length > 0 ? { updrafts } : {}),
-    ...(switches.length > 0 ? { switches } : {}),
-    ...(chests.length > 0 ? { chests } : {}),
-    ...(traps.length > 0 ? { traps } : {}),
     boss: {
       name: (actBp.bossName?.trim() || `Босс ${fallbackBossName}`).slice(0, 40),
       x: 720,

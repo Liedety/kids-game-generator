@@ -797,7 +797,18 @@ export function renderStickerWorld(
 
   // Secret Treasure Chests
   for (const ch of world.chests) {
+    const onClosedBridge = world.platforms.some(
+      (p) =>
+        p.kind === "bridge" &&
+        !p.bridgeOpen &&
+        ch.x >= p.x - 10 &&
+        ch.x <= p.x + p.w + 10 &&
+        Math.abs(ch.y - p.y) <= 10
+    );
     ctx.save();
+    if (onClosedBridge) {
+      ctx.globalAlpha = 0.25;
+    }
     const openBounce = ch.openAnim > 0 ? 1 + Math.sin((1 - ch.openAnim / 0.55) * Math.PI) * 0.22 : 1;
     ctx.translate(ch.x, ch.y);
     ctx.scale(openBounce, openBounce);
@@ -1350,8 +1361,8 @@ export function renderStickerWorld(
     const b = world.boss;
     const barW = 190;
     const bx = viewW / 2 - barW / 2;
-    const by = 48;
-    drawRoundedRect(ctx, bx, by, barW, 20, 10);
+    const bossBarY = Math.max(14, offsetY + 14);
+    drawRoundedRect(ctx, bx, bossBarY, barW, 18, 9);
     ctx.fillStyle = "#FFFFFF";
     ctx.fill();
     ctx.lineWidth = 2;
@@ -1360,14 +1371,17 @@ export function renderStickerWorld(
 
     const fillW = Math.max(0, ((barW - 6) * b.hp) / b.maxHp);
     if (fillW > 0) {
-      drawRoundedRect(ctx, bx + 3, by + 3, fillW, 14, 7);
+      drawRoundedRect(ctx, bx + 3, bossBarY + 3, fillW, 12, 6);
       ctx.fillStyle = "#FF5A36";
       ctx.fill();
     }
-    ctx.fillStyle = INK_COLOR;
     ctx.font = "800 11px Nunito, sans-serif";
     ctx.textAlign = "center";
-    ctx.fillText(b.name, viewW / 2, by + 34);
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = "#FFFFFF";
+    ctx.strokeText(b.name, viewW / 2, bossBarY + 31);
+    ctx.fillStyle = INK_COLOR;
+    ctx.fillText(b.name, viewW / 2, bossBarY + 31);
   } else {
     // Compact top-center Act Progress Strip (horizontal for run/obby, altitude for tower)
     const rawPct =
@@ -1478,20 +1492,28 @@ export function renderStickerWorld(
     ctx.restore();
     ctx.restore();
   } else if (world.actIntroTimer > 0) {
-    const iy = Math.max(50, offsetY + 48);
+    const iy =
+      world.boss && world.boss.alive
+        ? Math.max(60, offsetY + 60)
+        : Math.max(44, offsetY + 42);
     const elapsed = Math.max(0, 2.6 - world.actIntroTimer);
     const enterT = Math.min(1, elapsed / 0.26);
     const slideY = 1 - Math.pow(1 - enterT, 3);
     const pillY = iy - (1 - slideY) * 14;
+    const label = `Акт ${world.actIndex + 1}: ${act.title}`;
     ctx.save();
     ctx.globalAlpha = Math.min(1, enterT * 1.4, world.actIntroTimer * 1.4);
-    drawRoundedRect(ctx, viewW / 2 - 130, pillY, 260, 28, 14);
+    ctx.font = "800 12.5px Nunito, sans-serif";
+    const pillW = Math.min(
+      viewW - 40,
+      Math.max(180, Math.ceil(ctx.measureText(label).width) + 34)
+    );
+    drawRoundedRect(ctx, viewW / 2 - pillW / 2, pillY, pillW, 28, 14);
     ctx.fillStyle = "rgba(15, 23, 42, 0.56)";
     ctx.fill();
     ctx.fillStyle = "#FFFFFF";
-    ctx.font = "800 12.5px Nunito, sans-serif";
     ctx.textAlign = "center";
-    ctx.fillText(`Акт ${world.actIndex + 1}: ${act.title}`, viewW / 2, pillY + 18.5);
+    ctx.fillText(label, viewW / 2, pillY + 18.5);
     ctx.restore();
   }
 

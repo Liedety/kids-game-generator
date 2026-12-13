@@ -305,10 +305,7 @@ export function StickerPlatformerStage({
         if (hudAccumulator >= 0.08 || world.status !== "playing") {
           hudAccumulator = 0;
           setHud((prev) => {
-            const nextCd =
-              world.game.ability === "double_jump"
-                ? 0
-                : Math.min(1, world.player.abilityCooldown / 0.8);
+            const nextCd = Math.min(1, world.player.abilityCooldown / 0.85);
             const keysCollected = world.keys.filter((k) => k.collected).length;
             const keysTotal = world.keys.length;
             const checkpointActivated = world.checkpoints.some((cp) => cp.activated);
@@ -519,7 +516,20 @@ export function StickerPlatformerStage({
               e.preventDefault();
               abilityPressedRef.current = true;
             }}
-            aria-label="Способность"
+            aria-label={
+              stickerDef.ability === "dash"
+                ? "Рывок"
+                : stickerDef.ability === "shoot"
+                  ? "Выстрел"
+                  : "Звёздный рывок"
+            }
+            title={
+              stickerDef.ability === "dash"
+                ? "Рывок"
+                : stickerDef.ability === "shoot"
+                  ? "Выстрел"
+                  : "Звёздный рывок"
+            }
           >
             <AbilityIcon ability={stickerDef.ability} />
           </button>

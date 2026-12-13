@@ -965,4 +965,82 @@ describe("Sticker Platformer Engine (svgCache + physics)", () => {
     expect(w.status).toBe("victory");
     expect(w.confetti.length).toBeGreaterThan(20);
   });
+
+  it("executes Star Spin Dash on B for double_jump, cleans boss clutter, and de-conflicts items, enemies, and switches at runtime", () => {
+    const baseAct = SAMPLE_GAMES[0]!.stickerPlatformer!.acts[0]!;
+    const bossBase = SAMPLE_GAMES[0]!.stickerPlatformer!.acts[2]!;
+
+    // 1. abilityPressed on double_jump triggers Star Spin Dash (not jump/doubleJump)
+    const wDjDash = createStickerWorld(makeFixtureGame({ ability: "double_jump" }));
+    for (let i = 0; i < 6; i += 1) stepStickerWorld(wDjDash, IDLE, 0.016);
+    stepStickerWorld(wDjDash, { ...IDLE, abilityPressed: true }, 0.016);
+    expect(wDjDash.player.dashTime).toBeGreaterThan(0);
+    expect(wDjDash.player.abilityCooldown).toBeGreaterThan(0);
+    expect(wDjDash.sfxEvents).toContain("dash");
+    expect(wDjDash.sfxEvents).not.toContain("jump");
+    expect(wDjDash.sfxEvents).not.toContain("doubleJump");
+    expect(wDjDash.rings.length).toBeGreaterThan(0);
+
+    // 2. Runtime initActState cleans boss-act clutter, bad items, enemy-on-pendulum, and switch-on-bounce
+    const dirtyDef = makeFixtureGame({
+      acts: [
+        {
+          ...baseAct,
+          platforms: [
+            { id: "g", x: 0, y: 420, w: 900, h: 60, kind: "solid" },
+            { id: "pad", x: 200, y: 404, w: 62, h: 16, kind: "bounce" },
+            { id: "p-pend", x: 420, y: 360, w: 220, h: 24, kind: "solid" },
+          ],
+          updrafts: [{ id: "up1", x: 310, y: 180, w: 74, h: 240, power: 1500 }],
+          switches: [{ id: "sw1", x: 230, y: 420, targetId: "none" }],
+          traps: [
+            { id: "pn1", kind: "pendulum", x: 530, y: 210, length: 90, swingAngle: 0.75, period: 3.0, phase: 0 },
+          ],
+          enemies: [
+            { id: "e-pend", x: 510, y: 312, w: 48, h: 48, speed: 70, range: 40, fly: false },
+          ],
+          items: [
+            { id: "it-updraft", x: 345, y: 300 },
+            { id: "it-goal", x: 840, y: 360 },
+            { id: "it-float", x: 140, y: 120 },
+          ],
+          spawn: { x: 60, y: 376 },
+          goal: { x: 840, y: 356 },
+        },
+        SAMPLE_GAMES[0]!.stickerPlatformer!.acts[1]!,
+        {
+          ...bossBase,
+          platforms: [
+            ...bossBase.platforms,
+            { id: "bcr", x: 300, y: 384, w: 36, h: 36, kind: "breakable", qReward: "coins" },
+            { id: "bbr", x: 400, y: 260, w: 120, h: 20, kind: "bridge", triggerId: "bsw" },
+          ],
+          switches: [{ id: "bsw", x: 180, y: 420, targetId: "bsw" }],
+          chests: [{ id: "bch", x: 460, y: 260, reward: "shield" }],
+          traps: [{ id: "btr", kind: "timed_spikes", x: 540, y: 402, w: 52, h: 18, period: 3.0, phase: 0 }],
+          items: [{ id: "bit", x: 250, y: 360 }],
+        },
+      ],
+    });
+
+    const wDirty = createStickerWorld(dirtyDef);
+    expect(wDirty.enemies.length).toBe(0);
+    // it-updraft and it-float are removed; it-goal is relocated cleanly onto ground g away from goal
+    expect(wDirty.items.some((it) => it.id === "it-updraft" || it.id === "it-float")).toBe(false);
+    expect(wDirty.items.length).toBe(1);
+    expect(Math.hypot(wDirty.items[0]!.x - 852, wDirty.items[0]!.y - 378)).toBeGreaterThanOrEqual(76);
+    const sw = wDirty.switches[0]!;
+    const pad = wDirty.platforms.find((p) => p.id === "pad")!;
+    expect(Math.abs(sw.x - (pad.curX + pad.w / 2))).toBeGreaterThan(36);
+
+    const wBossClean = createStickerWorld({
+      ...dirtyDef,
+      acts: [dirtyDef.acts[2]!, dirtyDef.acts[1]!, dirtyDef.acts[2]!],
+    });
+    expect(wBossClean.switches.length).toBe(0);
+    expect(wBossClean.chests.length).toBe(0);
+    expect(wBossClean.traps.length).toBe(0);
+    expect(wBossClean.items.length).toBe(0);
+    expect(wBossClean.platforms.some((p) => p.kind === "breakable" || p.kind === "bridge")).toBe(false);
+  });
 });

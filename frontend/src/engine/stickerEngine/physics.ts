@@ -317,27 +317,31 @@ function initActState(
   const safeIndex = clamp(actIndex, 0, Math.max(0, game.acts.length - 1));
   const act = game.acts[safeIndex]!;
 
-  const platforms: RuntimePlatform[] = act.platforms.map((p, idx) => ({
-    ...p,
-    baseX: p.x,
-    baseY: p.y,
-    curX: p.x,
-    curY: p.y,
-    dx: 0,
-    dy: 0,
-    phase: idx * 0.9,
-    crumbleState: "idle",
-    crumbleTimer: 0,
-    qUsed: false,
-    qBumpTimer: 0,
-    crumbleFallAnim: 0,
-    crumbleRespawnAnim: 0,
-    crumbleDustTimer: 0,
-    bounceAnimTimer: 0,
-    broken: false,
-    bridgeOpen: p.kind === "bridge" ? !p.triggerId : true,
-    bridgeAnim: p.kind === "bridge" && p.triggerId ? 0 : 1,
-  }));
+  const isBossAct = act.archetype === "boss";
+
+  const platforms: RuntimePlatform[] = act.platforms
+    .filter((p) => !(isBossAct && (p.kind === "breakable" || p.kind === "bridge")))
+    .map((p, idx) => ({
+      ...p,
+      baseX: p.x,
+      baseY: p.y,
+      curX: p.x,
+      curY: p.y,
+      dx: 0,
+      dy: 0,
+      phase: idx * 0.9,
+      crumbleState: "idle",
+      crumbleTimer: 0,
+      qUsed: false,
+      qBumpTimer: 0,
+      crumbleFallAnim: 0,
+      crumbleRespawnAnim: 0,
+      crumbleDustTimer: 0,
+      bounceAnimTimer: 0,
+      broken: false,
+      bridgeOpen: p.kind === "bridge" ? !p.triggerId : true,
+      bridgeAnim: p.kind === "bridge" && p.triggerId ? 0 : 1,
+    }));
 
   // Separate any floating ledge overlapping the goal portal (e.g. boss arena right shelf)
   for (const p of platforms) {
@@ -361,31 +365,37 @@ function initActState(
     ...k,
     collected: false,
   }));
-  const switches: RuntimeSwitch[] = (act.switches ?? []).map((sw) => ({
-    id: sw.id,
-    x: sw.x,
-    y: sw.y,
-    targetId: sw.targetId,
-    color: sw.color ?? "#FF5A36",
-    pressed: false,
-    pressAnim: 0,
-  }));
-  const chests: RuntimeChest[] = (act.chests ?? []).map((ch) => ({
-    id: ch.id,
-    x: ch.x,
-    y: ch.y,
-    reward: ch.reward ?? "coins",
-    opened: false,
-    openAnim: 0,
-  }));
-  const traps: RuntimeTrap[] = (act.traps ?? []).map((t) => ({
-    ...t,
-    state: "idle",
-    anim: 0,
-    ballX: t.x,
-    ballY: t.y + (t.length ?? 92),
-    fireCooldown: (t.period ?? 3.0) * 0.65,
-  }));
+  const switches: RuntimeSwitch[] = isBossAct
+    ? []
+    : (act.switches ?? []).map((sw) => ({
+        id: sw.id,
+        x: sw.x,
+        y: sw.y,
+        targetId: sw.targetId,
+        color: sw.color ?? "#FF5A36",
+        pressed: false,
+        pressAnim: 0,
+      }));
+  const chests: RuntimeChest[] = isBossAct
+    ? []
+    : (act.chests ?? []).map((ch) => ({
+        id: ch.id,
+        x: ch.x,
+        y: ch.y,
+        reward: ch.reward ?? "coins",
+        opened: false,
+        openAnim: 0,
+      }));
+  const traps: RuntimeTrap[] = isBossAct
+    ? []
+    : (act.traps ?? []).map((t) => ({
+        ...t,
+        state: "idle",
+        anim: 0,
+        ballX: t.x,
+        ballY: t.y + (t.length ?? 92),
+        fireCooldown: (t.period ?? 3.0) * 0.65,
+      }));
 
   const enemies: RuntimeEnemy[] = act.enemies.map((e, idx) => ({
     ...e,
@@ -399,13 +409,15 @@ function initActState(
     bobPhase: idx * 1.1,
   }));
 
-  const items: RuntimeItem[] = act.items.map((it, idx) => ({
-    id: it.id,
-    x: it.x,
-    y: it.y,
-    collected: false,
-    bobPhase: idx * 0.7,
-  }));
+  const items: RuntimeItem[] = isBossAct
+    ? []
+    : act.items.map((it, idx) => ({
+        id: it.id,
+        x: it.x,
+        y: it.y,
+        collected: false,
+        bobPhase: idx * 0.7,
+      }));
 
   const checkpoints: RuntimeCheckpoint[] = act.checkpoints.map((cp) => {
     const exactPlat = platforms.find(
@@ -474,10 +486,111 @@ function initActState(
     };
   });
 
-  // De-conflict ground enemies from checkpoint platforms so checkpoints are safe to reach and respawn on
+  // Switch vs Bounce/Boost de-confliction
+  const surfacePads = platforms.filter((p) => p.kind === "bounce" || p.kind === "boost");
+  for (const sw of switches) {
+    const overlapPad = surfacePads.find(
+      (pad) =>
+        sw.x >= pad.x - 22 &&
+        sw.x <= pad.x + pad.w + 22 &&
+        Math.abs(pad.y + pad.h - sw.y) <= 22
+    );
+    if (!overlapPad) continue;
+    const host = platforms.find(
+      (p) =>
+        p.kind === "solid" &&
+        sw.x >= p.x - 16 &&
+        sw.x <= p.x + p.w + 16 &&
+        Math.abs(p.y - sw.y) <= 16
+    );
+    if (host && host.w >= 100) {
+      const candidates = [
+        host.x + 24,
+        host.x + host.w - 24,
+        host.x + host.w * 0.2,
+        host.x + host.w * 0.8,
+      ].map((cx) => Math.round(clamp(cx, host.x + 20, host.x + host.w - 20)));
+      const clearX = candidates.find(
+        (cx) =>
+          !surfacePads.some(
+            (pad) =>
+              cx >= pad.x - 22 &&
+              cx <= pad.x + pad.w + 22 &&
+              Math.abs(pad.y + pad.h - sw.y) <= 22
+          )
+      );
+      if (clearX !== undefined) {
+        sw.x = clearX;
+        continue;
+      }
+    }
+    // If host is too narrow, nudge the bounce/boost pad away on the same host
+    if (host && host.w >= overlapPad.w + 56) {
+      const shiftedPadX =
+        sw.x < host.x + host.w / 2
+          ? Math.round(host.x + host.w - overlapPad.w - 12)
+          : Math.round(host.x + 12);
+      overlapPad.x = shiftedPadX;
+      overlapPad.baseX = shiftedPadX;
+      overlapPad.curX = shiftedPadX;
+    }
+  }
+
+  // De-conflict ground enemies from checkpoint platforms AND traps/hazards/pads
+  const getPendulumBounds = (tr: RuntimeTrap) => {
+    const len = tr.length ?? 92;
+    const reach = Math.sin(tr.swingAngle ?? 0.75) * len + 22;
+    return {
+      left: tr.x - reach,
+      right: tr.x + reach,
+      top: tr.y - 10,
+      bottom: tr.y + len + 28,
+    };
+  };
+
   for (let i = enemies.length - 1; i >= 0; i -= 1) {
     const en = enemies[i]!;
     if (en.fly) continue;
+
+    const enemyLeft = en.baseX - en.range;
+    const enemyRight = en.baseX + en.w + en.range;
+    const enemyFootY = en.baseY + en.h;
+
+    const hasTrapOrHazard =
+      traps.some((tr) => {
+        if (tr.kind === "pendulum") {
+          const z = getPendulumBounds(tr);
+          return (
+            enemyRight > z.left - 18 &&
+            enemyLeft < z.right + 18 &&
+            enemyFootY >= tr.y &&
+            enemyFootY <= z.bottom + 70
+          );
+        }
+        return (
+          enemyRight > tr.x - 24 &&
+          enemyLeft < tr.x + (tr.w ?? 52) + 24 &&
+          Math.abs(tr.y - enemyFootY) <= 30
+        );
+      }) ||
+      act.hazards.some(
+        (hz) =>
+          enemyRight > hz.x - 16 &&
+          enemyLeft < hz.x + hz.w + 16 &&
+          Math.abs(hz.y + hz.h - enemyFootY) <= 24
+      ) ||
+      platforms.some(
+        (o) =>
+          (o.kind === "bounce" || o.kind === "boost" || o.kind === "breakable") &&
+          enemyRight > o.x - 12 &&
+          enemyLeft < o.x + o.w + 12 &&
+          Math.abs(o.y + o.h - enemyFootY) <= 22
+      );
+    if (hasTrapOrHazard) {
+      enemies.splice(i, 1);
+      continue;
+    }
+
     const conflictCp = checkpoints.find(
       (cp) =>
         Math.abs(en.baseY + en.h - cp.y) <= 14 &&
@@ -519,18 +632,26 @@ function initActState(
     }
   }
 
-  // Runtime anti-overlap safeguard so saved games with co-located keys/items/qblocks render cleanly
+  // Runtime anti-overlap safeguard so saved games with co-located keys/items/qblocks/updrafts render cleanly
   const qblocks = platforms.filter((p) => p.kind === "qblock");
+  const specialPlats = platforms.filter(
+    (p) =>
+      p.kind === "qblock" ||
+      p.kind === "bounce" ||
+      p.kind === "boost" ||
+      p.kind === "breakable" ||
+      p.kind === "bridge"
+  );
   const solidSupport = platforms.filter(
-    (p) => p.kind === "solid" || p.kind === "crumbling" || p.kind === "moving"
+    (p) => p.kind === "solid" || p.kind === "crumbling"
   );
   const findHostPlatform = (x: number, y: number): RuntimePlatform | undefined =>
     solidSupport.find(
       (p) =>
-        x >= p.x - 12 &&
-        x <= p.x + p.w + 12 &&
-        p.y - y >= 16 &&
-        p.y - y <= 84
+        x >= p.x - 8 &&
+        x <= p.x + p.w + 8 &&
+        p.y - y >= 12 &&
+        p.y - y <= 88
     );
   const overlapsQblock = (x: number, y: number): boolean =>
     qblocks.some(
@@ -561,53 +682,117 @@ function initActState(
   }
 
   const itemHasConflict = (ix: number, iy: number, skipIdx: number): boolean => {
-    if (overlapsQblock(ix, iy)) return true;
-    if (keys.some((k) => Math.hypot(k.x - ix, k.y - iy) < 50)) return true;
+    if (Math.hypot(ix - (act.goal.x + 12), iy - (act.goal.y + 22)) < 76) return true;
+    if (Math.hypot(ix - (act.spawn.x + 17), iy - (act.spawn.y + 22)) < 48) return true;
+    if (
+      updrafts.some(
+        (up) =>
+          ix >= up.x - 22 &&
+          ix <= up.x + up.w + 22 &&
+          iy >= up.y - 22 &&
+          iy <= up.y + up.h + 22
+      )
+    ) {
+      return true;
+    }
+    if (
+      specialPlats.some(
+        (sp) =>
+          ix > sp.x - 20 &&
+          ix < sp.x + sp.w + 20 &&
+          iy > sp.y - 48 &&
+          iy < sp.y + sp.h + 28
+      )
+    ) {
+      return true;
+    }
+    if (
+      act.hazards.some(
+        (hz) =>
+          ix > hz.x - 18 &&
+          ix < hz.x + hz.w + 18 &&
+          iy > hz.y - 44 &&
+          iy < hz.y + hz.h + 14
+      )
+    ) {
+      return true;
+    }
+    if (
+      traps.some((tr) => {
+        if (tr.kind === "pendulum") {
+          const z = getPendulumBounds(tr);
+          return ix >= z.left - 22 && ix <= z.right + 22 && iy >= z.top - 22 && iy <= z.bottom + 22;
+        }
+        return (
+          ix > tr.x - 24 &&
+          ix < tr.x + (tr.w ?? 52) + 24 &&
+          iy > tr.y - 48 &&
+          iy < tr.y + (tr.h ?? 18) + 16
+        );
+      })
+    ) {
+      return true;
+    }
+    if (
+      enemies.some(
+        (en) =>
+          !en.fly &&
+          ix >= en.baseX - en.range - 16 &&
+          ix <= en.baseX + en.w + en.range + 16 &&
+          iy >= en.baseY - 22 &&
+          iy <= en.baseY + en.h + 14
+      )
+    ) {
+      return true;
+    }
+    if (keys.some((k) => Math.hypot(k.x - ix, k.y - iy) < 56)) return true;
+    if (switches.some((sw) => Math.hypot(sw.x - ix, sw.y - 10 - iy) < 58)) return true;
+    if (chests.some((ch) => Math.hypot(ch.x - ix, ch.y - 14 - iy) < 62)) return true;
     if (
       checkpoints.some(
-        (cp) => Math.abs(ix - cp.x) < 42 && iy >= cp.y - 64 && iy <= cp.y + 12
+        (cp) => Math.abs(ix - (cp.x + 8)) < 62 && iy >= cp.y - 80 && iy <= cp.y + 16
       )
     ) {
       return true;
     }
     return items.some(
-      (other, j) => j !== skipIdx && Math.hypot(other.x - ix, other.y - iy) < 42
+      (other, j) => j !== skipIdx && Math.hypot(other.x - ix, other.y - iy) < 44
     );
   };
 
-  for (let iIdx = 0; iIdx < items.length; iIdx += 1) {
+  for (let iIdx = items.length - 1; iIdx >= 0; iIdx -= 1) {
     const item = items[iIdx]!;
-    if (!itemHasConflict(item.x, item.y, iIdx)) continue;
     const host = findHostPlatform(item.x, item.y);
-    const candidates: Array<{ x: number; y: number }> = [];
-    if (host) {
-      const cy = Math.max(60, host.y - 42);
-      for (const cx of [
-        host.x + 24,
-        host.x + host.w - 24,
-        host.x + host.w * 0.28,
-        host.x + host.w * 0.72,
-      ]) {
-        candidates.push({ x: clamp(cx, 28, act.worldWidth - 28), y: cy });
+    if (!itemHasConflict(item.x, item.y, iIdx) && host) continue;
+
+    let relocated = false;
+    if (host && host.w >= 84) {
+      const cy = Math.max(60, host.y - 36);
+      const minX = host.x + 26;
+      const maxX = host.x + host.w - 26;
+      const candidates = [0.5, 0.24, 0.76, 0.16, 0.84].map((r) => ({
+        x: Math.round(clamp(host.x + host.w * r, minX, maxX)),
+        y: cy,
+      }));
+      const chosen = candidates.find(
+        (c) =>
+          !itemHasConflict(c.x, c.y, iIdx) &&
+          !platforms.some(
+            (p) =>
+              c.x > p.x - 14 &&
+              c.x < p.x + p.w + 14 &&
+              c.y > p.y - 18 &&
+              c.y < p.y + p.h + 14
+          )
+      );
+      if (chosen) {
+        item.x = chosen.x;
+        item.y = chosen.y;
+        relocated = true;
       }
     }
-    for (const dx of [-62, 62, -90, 90]) {
-      candidates.push({ x: clamp(item.x + dx, 28, act.worldWidth - 28), y: item.y });
-    }
-    const chosen = candidates.find(
-      (c) =>
-        !itemHasConflict(c.x, c.y, iIdx) &&
-        !platforms.some(
-          (p) =>
-            c.x > p.x - 14 &&
-            c.x < p.x + p.w + 14 &&
-            c.y > p.y - 18 &&
-            c.y < p.y + p.h + 14
-        )
-    );
-    if (chosen) {
-      item.x = Math.round(chosen.x);
-      item.y = Math.round(chosen.y);
+    if (!relocated) {
+      items.splice(iIdx, 1);
     }
   }
 
@@ -672,7 +857,10 @@ function initActState(
     walkCycle: 0,
   };
 
-  const totalItemsAvailable = game.acts.reduce((sum, a) => sum + a.items.length, 0);
+  const totalItemsAvailable = game.acts.reduce(
+    (sum, a) => sum + (a.archetype === "boss" ? 0 : a.index === safeIndex ? items.length : a.items.length),
+    0
+  );
 
   return {
     game,
@@ -1343,23 +1531,31 @@ export function stepStickerWorld(
   }
 
   // Trigger ability (B button)
-  if (input.abilityPressed) {
+  if (input.abilityPressed && player.abilityCooldown <= 0) {
     if (game.ability === "double_jump") {
-      if (player.onGround || player.coyoteTime > 0) {
-        player.jumpBuffer = 0.12;
-      } else if (player.airJumpsUsed < 1) {
-        triggerDoubleJump(world);
-      }
-    } else if (game.ability === "dash" && player.abilityCooldown <= 0) {
-      player.dashTime = 0.16;
-      player.abilityCooldown = 0.8;
-      player.vx = player.facing * game.speed * 2.35;
+      // Star Spin Dash: distinct burst move even though double jump is universal on A
+      player.dashTime = 0.15;
+      player.abilityCooldown = 0.85;
+      player.vx = player.facing * game.speed * 2.15;
+      player.vy = Math.min(player.vy, 0);
+      player.spinDuration = 0.24;
+      player.spinTimer = 0.24;
+      player.spinDir = player.facing;
+      player.squashX = 1.28;
+      player.squashY = 0.78;
+      world.sfxEvents.push("dash");
+      spawnRing(world, player.x + player.w / 2, player.y + player.h / 2, 38, "#FACC15", 0.26);
+      spawnParticles(world, player.x + player.w / 2, player.y + player.h / 2, "#22D3EE", 10, 150);
+    } else if (game.ability === "dash") {
+      player.dashTime = 0.17;
+      player.abilityCooldown = 0.72;
+      player.vx = player.facing * game.speed * 2.4;
       player.vy = Math.min(player.vy, 0);
       player.squashX = 1.32;
       player.squashY = 0.76;
       world.sfxEvents.push("dash");
       spawnParticles(world, player.x + player.w / 2, player.y + player.h / 2, "#FF5A36", 8, 130);
-    } else if (game.ability === "shoot" && player.abilityCooldown <= 0) {
+    } else if (game.ability === "shoot") {
       player.abilityCooldown = 0.36;
       world.projectiles.push({
         x: player.x + (player.facing > 0 ? player.w + 4 : -4),
@@ -1834,8 +2030,17 @@ export function stepStickerWorld(
     if (ch.openAnim > 0) {
       ch.openAnim = Math.max(0, ch.openAnim - dt);
     }
+    const onClosedBridge = world.platforms.some(
+      (p) =>
+        p.kind === "bridge" &&
+        !p.bridgeOpen &&
+        ch.x >= p.x - 10 &&
+        ch.x <= p.x + p.w + 10 &&
+        Math.abs(ch.y - p.y) <= 10
+    );
     if (
       !ch.opened &&
+      !onClosedBridge &&
       rectsOverlap(player.x, player.y, player.w, player.h, ch.x - 20, ch.y - 34, 44, 38)
     ) {
       ch.opened = true;

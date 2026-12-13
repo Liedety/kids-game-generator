@@ -881,6 +881,80 @@ describe("Sticker Platformer Pipeline & Trends", () => {
         totalTraps += act.traps?.length ?? 0;
         const keys = act.keys ?? [];
         const qblocks = act.platforms.filter((p) => p.kind === "qblock");
+        const switches = act.switches ?? [];
+        const chests = act.chests ?? [];
+        const traps = act.traps ?? [];
+        const updrafts = act.updrafts ?? [];
+
+        if (act.archetype === "boss") {
+          expect(switches.length).toBe(0);
+          expect(chests.length).toBe(0);
+          expect(traps.length).toBe(0);
+          expect(act.items.length).toBe(0);
+          expect(act.platforms.some((p) => p.kind === "breakable" || p.kind === "bridge")).toBe(false);
+        }
+
+        for (const ch of chests) {
+          const onBridge = act.platforms.some(
+            (p) =>
+              p.kind === "bridge" &&
+              ch.x >= p.x - 10 &&
+              ch.x <= p.x + p.w + 10 &&
+              Math.abs(ch.y - p.y) <= 10
+          );
+          expect(onBridge).toBe(false);
+        }
+
+        for (const sw of switches) {
+          for (const pad of act.platforms) {
+            if (pad.kind !== "bounce" && pad.kind !== "boost") continue;
+            const overlapsPad =
+              sw.x >= pad.x - 20 &&
+              sw.x <= pad.x + pad.w + 20 &&
+              Math.abs(pad.y + pad.h - sw.y) <= 22;
+            expect(overlapsPad).toBe(false);
+          }
+          for (const up of updrafts) {
+            const overlapsUp =
+              sw.x >= up.x - 20 &&
+              sw.x <= up.x + up.w + 20 &&
+              sw.y >= up.y - 20 &&
+              sw.y <= up.y + up.h + 20;
+            expect(overlapsUp).toBe(false);
+          }
+        }
+
+        for (const en of act.enemies) {
+          if (en.fly) continue;
+          const eLeft = en.x - en.range;
+          const eRight = en.x + en.w + en.range;
+          const eFoot = en.y + en.h;
+          for (const tr of traps) {
+            if (tr.kind === "pendulum") {
+              const len = tr.length ?? 92;
+              const reach = Math.sin(tr.swingAngle ?? 0.75) * len + 22;
+              const overlapsPend =
+                eRight > tr.x - reach - 12 &&
+                eLeft < tr.x + reach + 12 &&
+                eFoot >= tr.y &&
+                eFoot <= tr.y + len + 98;
+              expect(overlapsPend).toBe(false);
+            } else {
+              const overlapsFlatTrap =
+                eRight > tr.x - 20 &&
+                eLeft < tr.x + (tr.w ?? 52) + 20 &&
+                Math.abs(tr.y - eFoot) <= 30;
+              expect(overlapsFlatTrap).toBe(false);
+            }
+          }
+          for (const hz of act.hazards) {
+            const overlapsHz =
+              eRight > hz.x - 12 &&
+              eLeft < hz.x + hz.w + 12 &&
+              Math.abs(hz.y + hz.h - eFoot) <= 24;
+            expect(overlapsHz).toBe(false);
+          }
+        }
 
         for (const k of keys) {
           for (const qb of qblocks) {
@@ -894,12 +968,31 @@ describe("Sticker Platformer Pipeline & Trends", () => {
         }
 
         for (const it of act.items) {
+          const hasSupport = act.platforms.some(
+            (p) =>
+              (p.kind === "solid" || p.kind === "crumbling") &&
+              it.x >= p.x - 8 &&
+              it.x <= p.x + p.w + 8 &&
+              p.y - it.y >= 12 &&
+              p.y - it.y <= 88
+          );
+          expect(hasSupport).toBe(true);
+          expect(Math.hypot(it.x - (act.goal.x + 12), it.y - (act.goal.y + 22))).toBeGreaterThanOrEqual(76);
+          expect(Math.hypot(it.x - (act.spawn.x + 17), it.y - (act.spawn.y + 22))).toBeGreaterThanOrEqual(76);
+          for (const up of updrafts) {
+            const inUpdraft =
+              it.x >= up.x - 24 &&
+              it.x <= up.x + up.w + 24 &&
+              it.y >= up.y - 24 &&
+              it.y <= up.y + up.h + 24;
+            expect(inUpdraft).toBe(false);
+          }
           for (const k of keys) {
             expect(Math.hypot(it.x - k.x, it.y - k.y)).toBeGreaterThanOrEqual(48);
           }
           for (const cp of act.checkpoints) {
             const overlapsCp =
-              Math.abs(it.x - cp.x) < 42 && it.y >= cp.y - 64 && it.y <= cp.y + 12;
+              Math.abs(it.x - (cp.x + 8)) < 60 && it.y >= cp.y - 80 && it.y <= cp.y + 16;
             expect(overlapsCp).toBe(false);
           }
           for (const qb of qblocks) {
