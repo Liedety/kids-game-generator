@@ -74,6 +74,7 @@ export interface RuntimeCheckpoint {
   x: number;
   y: number;
   activated: boolean;
+  activateAnim: number;
 }
 
 export interface RuntimeBoss {
@@ -310,21 +311,116 @@ function initActState(
   }));
 
   const checkpoints: RuntimeCheckpoint[] = act.checkpoints.map((cp) => {
-    // Auto-ground legacy floating checkpoints (y = plat.y - 48) onto the solid platform below
-    const hostPlat = platforms.find(
+    const exactPlat = platforms.find(
       (p) =>
         p.kind === "solid" &&
         cp.x >= p.x - 16 &&
         cp.x <= p.x + p.w + 16 &&
-        p.y - cp.y >= 24 &&
-        p.y - cp.y <= 64
+        Math.abs(p.y - cp.y) <= 8
     );
+    let belowPlat: RuntimePlatform | undefined;
+    if (!exactPlat) {
+      let bestDist = Infinity;
+      for (const p of platforms) {
+        if (
+          p.kind === "solid" &&
+          cp.x >= p.x - 16 &&
+          cp.x <= p.x + p.w + 16 &&
+          p.y >= cp.y - 8 &&
+          p.y - cp.y <= 140
+        ) {
+          const dist = p.y - cp.y;
+          if (dist < bestDist) {
+            bestDist = dist;
+            belowPlat = p;
+          }
+        }
+      }
+    }
+    const hostPlat = exactPlat ?? belowPlat;
+    const groundedY = hostPlat ? hostPlat.y : cp.y;
+    let safeX =
+      hostPlat && hostPlat.w >= 64
+        ? clamp(cp.x, hostPlat.x + 18, hostPlat.x + hostPlat.w - 34)
+        : cp.x;
+
+    const hitsHazard = (cx: number): boolean =>
+      act.hazards.some(
+        (hz) =>
+          cx > hz.x - 26 &&
+          cx < hz.x + hz.w + 26 &&
+          Math.abs(hz.y + hz.h - groundedY) <= 24
+      );
+    if (hostPlat && hitsHazard(safeX)) {
+      const candidates = [
+        hostPlat.x + 24,
+        hostPlat.x + hostPlat.w - 38,
+        hostPlat.x + hostPlat.w * 0.25,
+        hostPlat.x + hostPlat.w * 0.75,
+      ].map((cx) =>
+        hostPlat.w >= 64
+          ? clamp(cx, hostPlat.x + 18, hostPlat.x + hostPlat.w - 34)
+          : cx
+      );
+      const clearX = candidates.find((cx) => !hitsHazard(cx));
+      if (clearX !== undefined) {
+        safeX = Math.round(clearX);
+      }
+    }
+
     return {
       ...cp,
-      y: hostPlat ? hostPlat.y : cp.y,
+      x: safeX,
+      y: groundedY,
       activated: false,
+      activateAnim: 0,
     };
   });
+
+  // De-conflict ground enemies from checkpoint platforms so checkpoints are safe to reach and respawn on
+  for (let i = enemies.length - 1; i >= 0; i -= 1) {
+    const en = enemies[i]!;
+    if (en.fly) continue;
+    const conflictCp = checkpoints.find(
+      (cp) =>
+        Math.abs(en.baseY + en.h - cp.y) <= 14 &&
+        en.baseX - en.range <= cp.x + 42 &&
+        en.baseX + en.w + en.range >= cp.x - 28
+    );
+    if (!conflictCp) continue;
+    const host = platforms.find(
+      (p) =>
+        p.kind === "solid" &&
+        conflictCp.x >= p.x - 16 &&
+        conflictCp.x <= p.x + p.w + 16 &&
+        Math.abs(p.y - conflictCp.y) <= 12
+    );
+    if (!host || host.w < 260) {
+      enemies.splice(i, 1);
+      continue;
+    }
+    const leftSpace = conflictCp.x - 60 - (host.x + 10);
+    const rightSpace = host.x + host.w - en.w - 10 - (conflictCp.x + 60);
+    if (rightSpace >= 24 && rightSpace >= leftSpace) {
+      const minX = conflictCp.x + 60;
+      const maxX = host.x + host.w - en.w - 10;
+      en.baseX = Math.round((minX + maxX) / 2);
+      en.x = en.baseX;
+      en.range = Math.min(en.range, Math.max(12, Math.floor((maxX - minX) / 2)));
+    } else if (leftSpace >= 24) {
+      const minX = host.x + 10;
+      const maxX = conflictCp.x - 60 - en.w;
+      if (maxX > minX + 12) {
+        en.baseX = Math.round((minX + maxX) / 2);
+        en.x = en.baseX;
+        en.range = Math.min(en.range, Math.max(12, Math.floor((maxX - minX) / 2)));
+      } else {
+        enemies.splice(i, 1);
+      }
+    } else {
+      enemies.splice(i, 1);
+    }
+  }
 
   // Runtime anti-overlap safeguard so saved games with co-located keys/items/qblocks render cleanly
   const qblocks = platforms.filter((p) => p.kind === "qblock");
@@ -730,6 +826,18 @@ function respawnAtCheckpoint(world: StickerWorldState): void {
     world.status = "gameover";
     return;
   }
+  for (const plat of world.platforms) {
+    if (
+      plat.kind === "crumbling" &&
+      world.respawnX + player.w > plat.curX &&
+      world.respawnX < plat.curX + plat.w &&
+      Math.abs(plat.curY - (world.respawnY + player.h)) <= 24
+    ) {
+      plat.crumbleState = "idle";
+      plat.crumbleTimer = 0;
+      plat.crumbleFallAnim = 0;
+    }
+  }
   player.x = world.respawnX;
   player.y = Math.max(20, world.respawnY - 12);
   player.vx = 0;
@@ -737,9 +845,14 @@ function respawnAtCheckpoint(world: StickerWorldState): void {
   player.dashTime = 0;
   player.bounceLaunch = false;
   player.spinTimer = 0;
-  player.invulnTime = 1.1;
+  player.airJumpsUsed = 0;
+  player.coyoteTime = 0;
+  player.jumpBuffer = 0;
+  player.invulnTime = 1.4;
   world.chaseX = Math.min(world.chaseX, world.respawnX - 220);
   world.lavaY = Math.max(world.lavaY, world.respawnY + 190);
+  spawnRing(world, player.x + player.w / 2, player.y + player.h / 2, 34, "#00A896", 0.3);
+  spawnParticles(world, player.x + player.w / 2, player.y + player.h / 2, "#00A896", 8, 120);
 }
 
 export function stepStickerWorld(
@@ -1323,13 +1436,39 @@ export function stepStickerWorld(
   }
 
   // 5. Checkpoints
+  const isTowerAct = act.archetype === "tower";
+  const cpHitTopOffset = isTowerAct ? 72 : 160;
+  const cpHitHeight = isTowerAct ? 90 : 184;
   for (const cp of world.checkpoints) {
-    if (!cp.activated && rectsOverlap(player.x, player.y, player.w, player.h, cp.x - 10, cp.y - 46, 36, 48)) {
+    if (cp.activateAnim > 0) {
+      cp.activateAnim = Math.max(0, cp.activateAnim - dt);
+    }
+    if (
+      !cp.activated &&
+      rectsOverlap(player.x, player.y, player.w, player.h, cp.x - 26, cp.y - cpHitTopOffset, 82, cpHitHeight)
+    ) {
       cp.activated = true;
-      world.respawnX = cp.x;
+      cp.activateAnim = 0.48;
+      const hostPlat = world.platforms.find(
+        (p) =>
+          (p.kind === "solid" || p.kind === "crumbling") &&
+          cp.x >= p.x - 16 &&
+          cp.x <= p.x + p.w + 16 &&
+          Math.abs(p.y - cp.y) <= 12
+      );
+      world.respawnX = hostPlat
+        ? clamp(
+            cp.x - player.w * 0.25,
+            hostPlat.x + 12,
+            Math.max(hostPlat.x + 12, hostPlat.x + hostPlat.w - player.w - 12)
+          )
+        : clamp(cp.x, 12, act.worldWidth - player.w - 12);
       world.respawnY = cp.y - player.h;
       world.sfxEvents.push("checkpoint");
-      spawnParticles(world, cp.x + 8, cp.y - 24, "#00A896", 10, 140);
+      spawnRing(world, cp.x + 6, cp.y - 26, 42, "#00A896", 0.34);
+      spawnParticles(world, cp.x + 8, cp.y - 28, "#00A896", 12, 160);
+      spawnParticles(world, cp.x + 8, cp.y - 34, "#FACC15", 6, 130);
+      spawnPopup(world, cp.x + 12, cp.y - 54, "ЧЕКПОИНТ!", "#00A896");
     }
   }
 

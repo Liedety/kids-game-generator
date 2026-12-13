@@ -3655,3 +3655,101 @@ body.is-landscape-play .gbc-main {
   width: 116px;
   height: 116px;
 }
+
+/* =========================================================
+   Smooth Window, Modal, Sheet & Overlay Entry Animations
+   (GPU opacity + transform only; zero backdrop-filter)
+   ========================================================= */
+@keyframes overlayBackdropIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes modalCardPop {
+  0% { opacity: 0; transform: translateY(16px) scale(0.88); }
+  65% { opacity: 1; transform: translateY(-2px) scale(1.02); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes modalIconPop {
+  0% { opacity: 0; transform: scale(0.45) rotate(-14deg); }
+  65% { opacity: 1; transform: scale(1.12) rotate(4deg); }
+  100% { opacity: 1; transform: scale(1) rotate(0deg); }
+}
+
+@keyframes drawerDropIn {
+  from { opacity: 0; transform: translateY(-10px) scaleY(0.96); }
+  to { opacity: 1; transform: translateY(0) scaleY(1); }
+}
+
+@keyframes stageRevealIn {
+  from { opacity: 0; transform: scale(0.97); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+.sticker-v3-overlay,
+.sticker-rotate-overlay,
+.sticker-end-overlay,
+.clay-modal-backdrop,
+.gbc-sheet-backdrop,
+.studio-loading-screen {
+  animation: overlayBackdropIn 200ms ease-out both;
+}
+
+.sticker-v3-card,
+.sticker-rotate-card,
+.sticker-end-card,
+.clay-modal-card,
+.studio-v3-del-card,
+.studio-loading-card {
+  animation: modalCardPop 300ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.sticker-v3-icon,
+.sticker-end-badge {
+  animation: modalIconPop 380ms cubic-bezier(0.34, 1.56, 0.64, 1) 80ms both;
+}
+
+.gbc-sheet-card {
+  animation: gbcSheetUp 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.gbc-filter-drawer,
+.roblox-change-pill,
+.clay-alert {
+  transform-origin: top center;
+  animation: drawerDropIn 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.studio-fullscreen-play {
+  animation: stageRevealIn 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.roblox-edit-card {
+  animation: pagePushIn 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sticker-v3-overlay,
+  .sticker-rotate-overlay,
+  .sticker-end-overlay,
+  .clay-modal-backdrop,
+  .gbc-sheet-backdrop,
+  .studio-loading-screen,
+  .sticker-v3-card,
+  .sticker-rotate-card,
+  .sticker-end-card,
+  .clay-modal-card,
+  .studio-v3-del-card,
+  .studio-loading-card,
+  .sticker-v3-icon,
+  .sticker-end-badge,
+  .gbc-sheet-card,
+  .gbc-filter-drawer,
+  .roblox-change-pill,
+  .clay-alert,
+  .studio-fullscreen-play,
+  .roblox-edit-card {
+    animation: none !important;
+  }
+}

@@ -653,4 +653,103 @@ describe("Sticker Platformer Engine (svgCache + physics)", () => {
     expect(crumb.crumbleState).toBe("idle");
     expect(sawRespawnAnim).toBe(true);
   });
+
+  it("activates checkpoint when jumping over flag on run/obby, respects tower floor isolation, clears conflicting hazards/enemies, and respawns cleanly", () => {
+    const baseAct = SAMPLE_GAMES[0]!.stickerPlatformer!.acts[0]!;
+    // 1. Horizontal run act: jumping ~100px above checkpoint flag still activates it
+    const runDef = makeFixtureGame({
+      acts: [
+        {
+          ...baseAct,
+          archetype: "run",
+          enemies: [],
+          hazards: [],
+          platforms: [{ id: "g", x: 0, y: 420, w: 900, h: 60, kind: "solid" }],
+          checkpoints: [{ id: "cp-run", x: 300, y: 420 }],
+          spawn: { x: 80, y: 376 },
+        },
+        SAMPLE_GAMES[0]!.stickerPlatformer!.acts[1]!,
+        SAMPLE_GAMES[0]!.stickerPlatformer!.acts[2]!,
+      ],
+    });
+    const wRun = createStickerWorld(runDef);
+    wRun.player.x = 290;
+    wRun.player.y = 285;
+    wRun.player.vx = 180;
+    wRun.player.vy = 0;
+    stepStickerWorld(wRun, IDLE, 0.016);
+    expect(wRun.checkpoints[0]!.activated).toBe(true);
+    expect(wRun.checkpoints[0]!.activateAnim).toBeGreaterThan(0);
+    expect(wRun.popups.some((p) => p.text === "ЧЕКПОИНТ!")).toBe(true);
+    expect(wRun.rings.length).toBeGreaterThan(0);
+
+    // 2. Vertical tower act: hero 90px above checkpoint does NOT trigger prematurely; landing on floor DOES trigger it
+    const towerDef = makeFixtureGame({
+      acts: [
+        {
+          ...baseAct,
+          archetype: "tower",
+          worldWidth: 960,
+          worldHeight: 920,
+          enemies: [],
+          hazards: [],
+          platforms: [
+            { id: "base", x: 0, y: 840, w: 960, h: 80, kind: "solid" },
+            { id: "t-mid", x: 300, y: 600, w: 175, h: 22, kind: "solid" },
+            { id: "t-up", x: 300, y: 480, w: 175, h: 22, kind: "solid" },
+          ],
+          checkpoints: [{ id: "cp-tower", x: 360, y: 600 }],
+          spawn: { x: 80, y: 780 },
+        },
+        SAMPLE_GAMES[0]!.stickerPlatformer!.acts[1]!,
+        SAMPLE_GAMES[0]!.stickerPlatformer!.acts[2]!,
+      ],
+    });
+    const wTower = createStickerWorld(towerDef);
+    wTower.player.x = 350;
+    wTower.player.y = 436;
+    stepStickerWorld(wTower, IDLE, 0.016);
+    expect(wTower.checkpoints[0]!.activated).toBe(false);
+    wTower.player.x = 355;
+    wTower.player.y = 556;
+    stepStickerWorld(wTower, IDLE, 0.016);
+    expect(wTower.checkpoints[0]!.activated).toBe(true);
+
+    // 3. Legacy conflict test: narrow platform with hazard & enemy on checkpoint platform
+    const conflictDef = makeFixtureGame({
+      lives: 3,
+      acts: [
+        {
+          ...baseAct,
+          archetype: "run",
+          worldHeight: 490,
+          platforms: [{ id: "narrow", x: 200, y: 360, w: 175, h: 26, kind: "solid" }],
+          hazards: [{ x: 260, y: 342, w: 50, h: 18 }],
+          enemies: [
+            { id: "e-cp", x: 260, y: 312, w: 48, h: 48, speed: 70, range: 45, fly: false, behavior: "patrol" },
+          ],
+          checkpoints: [{ id: "cp-conflict", x: 280, y: 360 }],
+          spawn: { x: 210, y: 316 },
+        },
+        SAMPLE_GAMES[0]!.stickerPlatformer!.acts[1]!,
+        SAMPLE_GAMES[0]!.stickerPlatformer!.acts[2]!,
+      ],
+    });
+    const wConf = createStickerWorld(conflictDef);
+    const nudgedCp = wConf.checkpoints[0]!;
+    expect(nudgedCp.x).not.toBe(280);
+    expect(wConf.enemies.length).toBe(0);
+
+    // Activate checkpoint then fall into pit -> respawns on checkpoint platform with invulnTime >= 1.2
+    wConf.player.x = nudgedCp.x;
+    wConf.player.y = nudgedCp.y - wConf.player.h;
+    stepStickerWorld(wConf, IDLE, 0.016);
+    expect(nudgedCp.activated).toBe(true);
+
+    wConf.player.y = wConf.act.worldHeight + 100;
+    stepStickerWorld(wConf, IDLE, 0.016);
+    expect(wConf.player.x).toBeGreaterThanOrEqual(200);
+    expect(wConf.player.x).toBeLessThanOrEqual(375 - wConf.player.w);
+    expect(wConf.player.invulnTime).toBeGreaterThanOrEqual(1.2);
+  });
 });

@@ -138,6 +138,7 @@ function placeEnemiesCleanly(params: {
   difficulty: "easy" | "normal" | "hard";
   behavior?: StickerEnemyBehavior;
   secondaryBehavior?: StickerEnemyBehavior;
+  checkpoints?: Array<{ x: number; y: number }>;
   rng: () => number;
 }): StickerEnemy[] {
   const {
@@ -153,6 +154,7 @@ function placeEnemiesCleanly(params: {
     difficulty,
     behavior,
     secondaryBehavior,
+    checkpoints,
     rng,
   } = params;
   if (enemyCount <= 0) {
@@ -175,6 +177,13 @@ function placeEnemiesCleanly(params: {
       if (p.kind !== "solid" || p.w < 150) return false;
       if (Math.abs(p.x - spawnX) < 160 && p.x <= spawnX + 95) return false;
       if (p.x <= goalX + 60 && p.x + p.w >= goalX - 75) return false;
+      const hasCheckpoint = (checkpoints ?? []).some(
+        (cp) =>
+          cp.x >= p.x - 16 &&
+          cp.x <= p.x + p.w + 16 &&
+          Math.abs(cp.y - p.y) <= 24
+      );
+      if (hasCheckpoint) return false;
       const blockedAbove = platforms.some(
         (other) =>
           other.id !== p.id &&
@@ -233,6 +242,13 @@ function placeEnemiesCleanly(params: {
 
     if (Math.hypot(fx - spawnX, fy - spawnY) < 175) continue;
     if (Math.hypot(fx - goalX, fy - goalY) < 110) continue;
+    if (
+      (checkpoints ?? []).some(
+        (cp) => Math.hypot(fx - cp.x, fy - (cp.y - 36)) < 120
+      )
+    ) {
+      continue;
+    }
 
     const overlapsPlat = platforms.some(
       (p) =>
@@ -258,6 +274,39 @@ function placeEnemiesCleanly(params: {
   }
 
   return enemies;
+}
+
+function pickSafeCheckpointX(
+  plat: StickerPlatform,
+  hazards: StickerHazard[],
+  platforms: StickerPlatform[]
+): number {
+  const minX = plat.x + 20;
+  const maxX = Math.max(minX, plat.x + plat.w - 38);
+  const candidates = [0.45, 0.22, 0.78, 0.16, 0.84].map((r) =>
+    clamp(Math.floor(plat.x + plat.w * r), minX, maxX)
+  );
+  const hasHazardAt = (cx: number): boolean =>
+    hazards.some(
+      (hz) =>
+        cx > hz.x - 28 &&
+        cx < hz.x + hz.w + 28 &&
+        Math.abs(hz.y + hz.h - plat.y) <= 24
+    );
+  const hasLowQblockAbove = (cx: number): boolean =>
+    platforms.some(
+      (qb) =>
+        qb.kind === "qblock" &&
+        cx > qb.x - 20 &&
+        cx < qb.x + qb.w + 20 &&
+        qb.y < plat.y &&
+        plat.y - (qb.y + qb.h) <= 115
+    );
+  return (
+    candidates.find((cx) => !hasHazardAt(cx) && !hasLowQblockAbove(cx)) ??
+    candidates.find((cx) => !hasHazardAt(cx)) ??
+    candidates[0]!
+  );
 }
 
 function collectCleanItems(
@@ -754,7 +803,7 @@ function buildModularRunOrObbyAct(
       protectedPlatformIds.add(mainExitPlat.id);
       checkpoints.push({
         id: `a${index}-cp`,
-        x: mainExitPlat.x + Math.floor(mainExitPlat.w * 0.45),
+        x: pickSafeCheckpointX(mainExitPlat, hazards, platforms),
         y: mainExitPlat.y,
       });
     }
@@ -822,6 +871,7 @@ function buildModularRunOrObbyAct(
     difficulty,
     behavior: actBp.enemyBehavior,
     secondaryBehavior: actBp.secondaryEnemyBehavior,
+    checkpoints,
     rng,
   });
 
@@ -985,6 +1035,7 @@ function buildTowerAct(
   const goalX = topX + 185;
   const goalY = topY - 64;
 
+  const checkpoints = [{ id: `a${index}-tcp1`, x: midPlat.x + 50, y: midPlat.y }];
   const enemies = placeEnemiesCleanly({
     actIndex: index,
     platforms,
@@ -998,10 +1049,10 @@ function buildTowerAct(
     difficulty,
     behavior: actBp.enemyBehavior,
     secondaryBehavior: actBp.secondaryEnemyBehavior,
+    checkpoints,
     rng,
   });
 
-  const checkpoints = [{ id: `a${index}-tcp1`, x: midPlat.x + 50, y: midPlat.y }];
   const items = collectCleanItems(
     index,
     platforms,

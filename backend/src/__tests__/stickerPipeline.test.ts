@@ -902,6 +902,23 @@ describe("Sticker Platformer Pipeline & Trends", () => {
             expect(overlapsQb).toBe(false);
           }
         }
+
+        for (const cp of act.checkpoints) {
+          for (const hz of act.hazards) {
+            const overlapsHz =
+              cp.x > hz.x - 26 &&
+              cp.x < hz.x + hz.w + 26 &&
+              Math.abs(hz.y + hz.h - cp.y) <= 24;
+            expect(overlapsHz).toBe(false);
+          }
+          for (const en of act.enemies) {
+            if (en.fly) continue;
+            const onSameCpSpot =
+              Math.abs(en.y + en.h - cp.y) <= 14 &&
+              Math.abs(en.x + en.w / 2 - cp.x) <= en.range + 48;
+            expect(onSameCpSpot).toBe(false);
+          }
+        }
       }
     }
   });

@@ -579,9 +579,19 @@ export function renderStickerWorld(
     }
   }
 
-  // Checkpoints (grounded at cp.y, flagpole extending upward)
+  // Checkpoints (grounded at cp.y, animated flagpole extending upward)
   for (const cp of world.checkpoints) {
     ctx.save();
+    const animT = cp.activateAnim > 0 ? 1 - cp.activateAnim / 0.48 : 1;
+    const pop = cp.activateAnim > 0 ? 1 + Math.sin(animT * Math.PI) * 0.28 : 1;
+
+    if (cp.activated && cp.activateAnim > 0) {
+      ctx.fillStyle = `rgba(0, 168, 150, ${(0.32 * (1 - animT)).toFixed(3)})`;
+      ctx.beginPath();
+      ctx.arc(cp.x + 4, cp.y - 34, 20 + animT * 14, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
     ctx.fillStyle = cp.activated ? "#00A896" : "#94A3B8";
     ctx.strokeStyle = INK_COLOR;
     ctx.lineWidth = 2;
@@ -595,14 +605,35 @@ export function renderStickerWorld(
     ctx.lineTo(cp.x + 4, cp.y - 44);
     ctx.stroke();
 
+    const flagTopY = cp.activated
+      ? cp.y - 22 - 22 * Math.min(1, animT * 1.35)
+      : cp.y - 32;
+    const wave = cp.activated
+      ? Math.sin(world.time * 7 + cp.x * 0.05) * 3.5
+      : Math.sin(world.time * 3 + cp.x * 0.05) * 1.2;
+
+    ctx.save();
+    ctx.translate(cp.x + 6, flagTopY + 10);
+    ctx.scale(pop, pop);
+    ctx.translate(-(cp.x + 6), -(flagTopY + 10));
     ctx.fillStyle = cp.activated ? "#00A896" : "#CBD5E1";
     ctx.beginPath();
-    ctx.moveTo(cp.x + 6, cp.y - 44);
-    ctx.lineTo(cp.x + 28, cp.y - 34);
-    ctx.lineTo(cp.x + 6, cp.y - 24);
+    ctx.moveTo(cp.x + 6, flagTopY);
+    ctx.lineTo(cp.x + 28, flagTopY + 10 + wave);
+    ctx.lineTo(cp.x + 6, flagTopY + 20);
     ctx.closePath();
     ctx.fill();
     ctx.lineWidth = 2;
+    ctx.strokeStyle = INK_COLOR;
+    ctx.stroke();
+    ctx.restore();
+
+    ctx.fillStyle = cp.activated ? "#FACC15" : "#94A3B8";
+    ctx.beginPath();
+    ctx.arc(cp.x + 4, cp.y - 45, 3.8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.lineWidth = 1.8;
+    ctx.strokeStyle = INK_COLOR;
     ctx.stroke();
     ctx.restore();
   }
@@ -818,8 +849,15 @@ export function renderStickerWorld(
   if (world.actIntroTimer > 0 && world.status === "playing") {
     const bubbleText = (act.storyBubble || act.introLine || "").trim();
     if (bubbleText.length > 0) {
+      const elapsed = Math.max(0, 2.6 - world.actIntroTimer);
+      const popIn = elapsed < 0.24 ? Math.min(1, elapsed / 0.24) : 1;
+      const bubbleScale =
+        popIn < 1
+          ? 0.68 +
+            0.32 * (1 + 1.8 * Math.pow(popIn - 1, 3) + 0.8 * Math.pow(popIn - 1, 2))
+          : 1;
       ctx.save();
-      ctx.globalAlpha = Math.min(1, world.actIntroTimer * 2);
+      ctx.globalAlpha = Math.min(1, popIn * 1.5, world.actIntroTimer * 2);
       ctx.font = "800 12px Nunito, sans-serif";
 
       const maxLineW = 185;
@@ -864,6 +902,12 @@ export function renderStickerWorld(
       const bx = Math.max(worldMinX, Math.min(worldMaxX, anchorX - boxW / 2));
       const worldMinY = camY - offsetY + 48;
       const by = Math.max(worldMinY, player.y - boxH - 12);
+
+      if (bubbleScale !== 1) {
+        ctx.translate(anchorX, by + boxH + 6);
+        ctx.scale(bubbleScale, bubbleScale);
+        ctx.translate(-anchorX, -(by + boxH + 6));
+      }
 
       drawRoundedRect(ctx, bx, by, boxW, boxH, 12);
       ctx.fillStyle = "#FFFFFF";
@@ -1122,6 +1166,23 @@ export function renderStickerWorld(
     const cardH = 84;
     const cx = viewW / 2 - cardW / 2;
     const cy = viewH / 2 - cardH / 2;
+    let cardScale = 1;
+    let cardDy = 0;
+    if (progress < 0.32) {
+      const t = progress / 0.32;
+      cardScale = 0.84 + 0.16 * (1 - Math.pow(1 - t, 3));
+      cardDy = (1 - t) * 14;
+    } else if (progress > 0.68) {
+      const t = (progress - 0.68) / 0.32;
+      cardScale = 1 - t * 0.06;
+      cardDy = -t * 10;
+    }
+
+    ctx.save();
+    ctx.translate(viewW / 2, viewH / 2 + cardDy);
+    ctx.scale(cardScale, cardScale);
+    ctx.translate(-viewW / 2, -viewH / 2);
+
     drawRoundedRect(ctx, cx, cy, cardW, cardH, 22);
     ctx.fillStyle = "#FFFFFF";
     ctx.fill();
@@ -1144,17 +1205,22 @@ export function renderStickerWorld(
     ctx.font = "900 18px Nunito, sans-serif";
     ctx.fillText(act.title, viewW / 2, cy + 59);
     ctx.restore();
+    ctx.restore();
   } else if (world.actIntroTimer > 0) {
     const iy = Math.max(50, offsetY + 48);
+    const elapsed = Math.max(0, 2.6 - world.actIntroTimer);
+    const enterT = Math.min(1, elapsed / 0.26);
+    const slideY = 1 - Math.pow(1 - enterT, 3);
+    const pillY = iy - (1 - slideY) * 14;
     ctx.save();
-    ctx.globalAlpha = Math.min(1, world.actIntroTimer * 1.4);
-    drawRoundedRect(ctx, viewW / 2 - 130, iy, 260, 28, 14);
+    ctx.globalAlpha = Math.min(1, enterT * 1.4, world.actIntroTimer * 1.4);
+    drawRoundedRect(ctx, viewW / 2 - 130, pillY, 260, 28, 14);
     ctx.fillStyle = "rgba(15, 23, 42, 0.56)";
     ctx.fill();
     ctx.fillStyle = "#FFFFFF";
     ctx.font = "800 12.5px Nunito, sans-serif";
     ctx.textAlign = "center";
-    ctx.fillText(`Акт ${world.actIndex + 1}: ${act.title}`, viewW / 2, iy + 18.5);
+    ctx.fillText(`Акт ${world.actIndex + 1}: ${act.title}`, viewW / 2, pillY + 18.5);
     ctx.restore();
   }
 
