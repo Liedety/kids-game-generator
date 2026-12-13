@@ -8,12 +8,19 @@ import {
   normalizeFreeCustomSpriteHalf,
   stripEmojis,
   type FreeBlueprint,
+  type FreeBossDef,
+  type FreeCrateDef,
+  type FreeCrateDrop,
   type FreeCustomSprite,
   type FreeEntityBlueprint,
   type FreeEntityInstance,
   type FreeEntitySprite,
   type FreeLayoutParams,
   type FreeLayoutType,
+  type FreePickupDef,
+  type FreePlateDef,
+  type FreePlateEffect,
+  type FreePowerUpType,
   type FreeStageDef,
   type GameDefinition,
   type HeroDef,
@@ -246,42 +253,84 @@ function generateArenaGrid(
   const grid = makeGrid(width, height, ".");
   setBorder(grid);
 
+  const variant = Math.floor(rng() * 3);
   const halfW = Math.floor(width / 2);
   const halfH = Math.floor(height / 2);
-  const placeSymmetricBlock = (x: number, y: number, bw: number, bh: number) => {
-    const mirrorCoords = [
-      [x, y],
-      [width - x - bw, y],
-      [x, height - y - bh],
-      [width - x - bw, height - y - bh],
-    ];
-    for (const [bx, by] of mirrorCoords) {
-      for (let dy = 0; dy < bh; dy += 1) {
-        for (let dx = 0; dx < bw; dx += 1) {
-          const px = bx + dx;
-          const py = by + dy;
-          if (px > 2 && px < width - 3 && py > 2 && py < height - 3) {
-            grid[py][px] = "#";
+
+  if (variant === 1) {
+    // Variant 1: central diamond / cross cover + open perimeter lanes
+    const armX = density === "low" ? 1 : density === "mid" ? 2 : 3;
+    const armY = density === "low" ? 1 : 2;
+    for (let dx = -armX; dx <= armX; dx += 1) {
+      const px = halfW + dx;
+      if (px > 3 && px < width - 4 && halfH > 3 && halfH < height - 4) {
+        grid[halfH][px] = "#";
+      }
+    }
+    for (let dy = -armY; dy <= armY; dy += 1) {
+      const py = halfH + dy;
+      if (py > 3 && py < height - 4 && halfW > 3 && halfW < width - 4) {
+        grid[py][halfW] = "#";
+      }
+    }
+    if (density === "high" && width >= 20) {
+      grid[3][halfW - 4] = "#";
+      grid[3][halfW + 4] = "#";
+      grid[height - 4][halfW - 4] = "#";
+      grid[height - 4][halfW + 4] = "#";
+    }
+  } else if (variant === 2) {
+    // Variant 2: staggered tactical cover walls
+    const wallLen = density === "low" ? 2 : 3;
+    const leftX = Math.max(4, Math.floor(width * 0.28));
+    const rightX = Math.min(width - 5, Math.floor(width * 0.72));
+    const topY = Math.max(3, Math.floor(height * 0.3));
+    const botY = Math.min(height - 4, Math.floor(height * 0.7));
+    for (let d = 0; d < wallLen; d += 1) {
+      if (leftX + d < width - 3) grid[topY][leftX + d] = "#";
+      if (rightX - d > 2) grid[botY][rightX - d] = "#";
+    }
+    if (density !== "low" && halfH > 3 && halfH < height - 4) {
+      grid[halfH][halfW - 1] = "#";
+      grid[halfH][halfW] = "#";
+    }
+  } else {
+    // Variant 0: 4 symmetric corner pillars
+    const placeSymmetricBlock = (x: number, y: number, bw: number, bh: number) => {
+      const mirrorCoords = [
+        [x, y],
+        [width - x - bw, y],
+        [x, height - y - bh],
+        [width - x - bw, height - y - bh],
+      ];
+      for (const [bx, by] of mirrorCoords) {
+        for (let dy = 0; dy < bh; dy += 1) {
+          for (let dx = 0; dx < bw; dx += 1) {
+            const px = bx + dx;
+            const py = by + dy;
+            if (px > 2 && px < width - 3 && py > 2 && py < height - 3) {
+              grid[py][px] = "#";
+            }
           }
         }
       }
-    }
-  };
+    };
 
-  const offX = 3 + Math.floor(rng() * Math.max(1, Math.min(2, halfW - 5)));
-  const offY = 3 + Math.floor(rng() * Math.max(1, Math.min(2, halfH - 4)));
+    const offX = 3 + Math.floor(rng() * Math.max(1, Math.min(2, halfW - 5)));
+    const offY = 3 + Math.floor(rng() * Math.max(1, Math.min(2, halfH - 4)));
 
-  if (density === "low") {
-    placeSymmetricBlock(offX, offY, 1, 1);
-  } else if (density === "mid") {
-    placeSymmetricBlock(offX, offY, 2, 2);
-  } else {
-    placeSymmetricBlock(offX, offY, 2, 2);
-    if (width >= 22 && height >= 16) {
-      placeSymmetricBlock(Math.max(3, halfW - 3), Math.max(3, halfH - 2), 1, 2);
-    } else if (rng() < 0.7) {
-      grid[halfH][halfW - 1] = "#";
-      grid[halfH][halfW] = "#";
+    if (density === "low") {
+      placeSymmetricBlock(offX, offY, 1, 1);
+    } else if (density === "mid") {
+      placeSymmetricBlock(offX, offY, 2, 2);
+    } else {
+      placeSymmetricBlock(offX, offY, 2, 2);
+      if (width >= 22 && height >= 16) {
+        placeSymmetricBlock(Math.max(3, halfW - 3), Math.max(3, halfH - 2), 1, 2);
+      } else if (rng() < 0.7) {
+        grid[halfH][halfW - 1] = "#";
+        grid[halfH][halfW] = "#";
+      }
     }
   }
 
@@ -301,61 +350,113 @@ function generateIslandsGrid(
   const grid = makeGrid(width, height, "~");
   setBorder(grid);
 
+  const variant = Math.floor(rng() * 3);
   const midX = Math.floor(width / 2);
   const midY = Math.floor(height / 2);
-  const channelHalf = density === "high" ? 1 : 1;
+  const bridgeWidth = density === "high" ? 1 : 2;
 
-  // 4 islands separated by water channels around midX and midY
-  const islandRects = [
-    { x1: 1, y1: 1, x2: midX - channelHalf - 1, y2: midY - channelHalf - 1 },
-    { x1: midX + channelHalf, y1: 1, x2: width - 2, y2: midY - channelHalf - 1 },
-    { x1: 1, y1: midY + channelHalf, x2: midX - channelHalf - 1, y2: height - 2 },
-    { x1: midX + channelHalf, y1: midY + channelHalf, x2: width - 2, y2: height - 2 },
-  ];
-
-  for (const isl of islandRects) {
-    for (let y = isl.y1; y <= isl.y2; y += 1) {
-      for (let x = isl.x1; x <= isl.x2; x += 1) {
+  const carveIsland = (x1: number, y1: number, x2: number, y2: number) => {
+    for (let y = Math.max(1, y1); y <= Math.min(height - 2, y2); y += 1) {
+      for (let x = Math.max(1, x1); x <= Math.min(width - 2, x2); x += 1) {
         grid[y][x] = ".";
       }
     }
-    // Round a few inner corners next to water for organic island feel
-    if (isl.x2 - isl.x1 >= 4 && isl.y2 - isl.y1 >= 3 && rng() < 0.5) {
-      const cx = isl.x1 === 1 ? isl.x2 : isl.x1;
-      const cy = isl.y1 === 1 ? isl.y2 : isl.y1;
-      if (!(cx <= 2 && cy <= 2)) {
-        grid[cy][cx] = "~";
+  };
+
+  if (variant === 1) {
+    // Variant 1: large central island + left & right side islands with 2 horizontal bridges
+    const leftEnd = Math.max(4, Math.floor(width * 0.28));
+    const rightStart = Math.min(width - 5, Math.floor(width * 0.72));
+    const centerX1 = leftEnd + 2;
+    const centerX2 = rightStart - 2;
+
+    carveIsland(1, 1, leftEnd, height - 2);
+    carveIsland(centerX1, 2, centerX2, height - 3);
+    carveIsland(rightStart, 1, width - 2, height - 2);
+
+    const bTopY = Math.max(2, Math.min(midY - 2, 2 + Math.floor(rng() * 2)));
+    const bBotY = Math.max(midY + 1, Math.min(height - 3, height - 4));
+    for (let dy = 0; dy < bridgeWidth; dy += 1) {
+      for (let x = leftEnd + 1; x < centerX1; x += 1) {
+        grid[bTopY + dy][x] = "=";
+        grid[bBotY - dy][x] = "=";
+      }
+      for (let x = centerX2 + 1; x < rightStart; x += 1) {
+        grid[bTopY + dy][x] = "=";
+        grid[bBotY - dy][x] = "=";
       }
     }
-  }
+  } else if (variant === 2) {
+    // Variant 2: 3 stepped islands (top-left, middle-right, bottom-left) connected by bridges
+    const leftX2 = midX - 2;
+    const rightX1 = midX + 1;
+    const topY2 = midY - 1;
+    const botY1 = midY + 1;
 
-  // Bridges connecting all 4 islands in a loop (=)
-  const bridgeWidth = density === "high" ? 1 : 2;
-  const topBridgeY = Math.max(2, Math.min(midY - 2, 2 + Math.floor(rng() * 2)));
-  const botBridgeY = Math.max(midY + 2, Math.min(height - 3, height - 3 - Math.floor(rng() * 2)));
-  const leftBridgeX = Math.max(2, Math.min(midX - 2, 2 + Math.floor(rng() * 2)));
-  const rightBridgeX = Math.max(midX + 2, Math.min(width - 3, width - 3 - Math.floor(rng() * 2)));
+    carveIsland(1, 1, leftX2, topY2);
+    carveIsland(rightX1, 2, width - 2, height - 3);
+    carveIsland(1, botY1, leftX2, height - 2);
 
-  for (let dy = 0; dy < bridgeWidth; dy += 1) {
-    for (let x = midX - channelHalf - 1; x <= midX + channelHalf + 1; x += 1) {
-      if (x > 0 && x < width - 1) {
-        if (topBridgeY + dy < midY && grid[topBridgeY + dy][x] === "~") {
-          grid[topBridgeY + dy][x] = "=";
+    const upperBridgeY = Math.max(2, Math.min(topY2, 2 + Math.floor(rng() * 2)));
+    const lowerBridgeY = Math.max(botY1, Math.min(height - 3, height - 4));
+    for (let dy = 0; dy < bridgeWidth; dy += 1) {
+      for (let x = leftX2 + 1; x < rightX1; x += 1) {
+        if (upperBridgeY + dy <= topY2) {
+          grid[upperBridgeY + dy][x] = "=";
         }
-        if (botBridgeY - dy > midY && grid[botBridgeY - dy][x] === "~") {
-          grid[botBridgeY - dy][x] = "=";
+        if (lowerBridgeY - dy >= botY1) {
+          grid[lowerBridgeY - dy][x] = "=";
         }
       }
     }
-  }
-  for (let dx = 0; dx < bridgeWidth; dx += 1) {
-    for (let y = midY - channelHalf - 1; y <= midY + channelHalf + 1; y += 1) {
-      if (y > 0 && y < height - 1) {
-        if (leftBridgeX + dx < midX && grid[y][leftBridgeX + dx] === "~") {
-          grid[y][leftBridgeX + dx] = "=";
+  } else {
+    // Variant 0: 4 islands separated by water channels around midX and midY
+    const channelHalf = 1;
+    const islandRects = [
+      { x1: 1, y1: 1, x2: midX - channelHalf - 1, y2: midY - channelHalf - 1 },
+      { x1: midX + channelHalf, y1: 1, x2: width - 2, y2: midY - channelHalf - 1 },
+      { x1: 1, y1: midY + channelHalf, x2: midX - channelHalf - 1, y2: height - 2 },
+      { x1: midX + channelHalf, y1: midY + channelHalf, x2: width - 2, y2: height - 2 },
+    ];
+
+    for (const isl of islandRects) {
+      carveIsland(isl.x1, isl.y1, isl.x2, isl.y2);
+      // Round a few inner corners next to water for organic island feel
+      if (isl.x2 - isl.x1 >= 4 && isl.y2 - isl.y1 >= 3 && rng() < 0.5) {
+        const cx = isl.x1 === 1 ? isl.x2 : isl.x1;
+        const cy = isl.y1 === 1 ? isl.y2 : isl.y1;
+        if (!(cx <= 2 && cy <= 2)) {
+          grid[cy][cx] = "~";
         }
-        if (rightBridgeX - dx > midX && grid[y][rightBridgeX - dx] === "~") {
-          grid[y][rightBridgeX - dx] = "=";
+      }
+    }
+
+    const topBridgeY = Math.max(2, Math.min(midY - 2, 2 + Math.floor(rng() * 2)));
+    const botBridgeY = Math.max(midY + 2, Math.min(height - 3, height - 3 - Math.floor(rng() * 2)));
+    const leftBridgeX = Math.max(2, Math.min(midX - 2, 2 + Math.floor(rng() * 2)));
+    const rightBridgeX = Math.max(midX + 2, Math.min(width - 3, width - 3 - Math.floor(rng() * 2)));
+
+    for (let dy = 0; dy < bridgeWidth; dy += 1) {
+      for (let x = midX - channelHalf - 1; x <= midX + channelHalf + 1; x += 1) {
+        if (x > 0 && x < width - 1) {
+          if (topBridgeY + dy < midY && grid[topBridgeY + dy][x] === "~") {
+            grid[topBridgeY + dy][x] = "=";
+          }
+          if (botBridgeY - dy > midY && grid[botBridgeY - dy][x] === "~") {
+            grid[botBridgeY - dy][x] = "=";
+          }
+        }
+      }
+    }
+    for (let dx = 0; dx < bridgeWidth; dx += 1) {
+      for (let y = midY - channelHalf - 1; y <= midY + channelHalf + 1; y += 1) {
+        if (y > 0 && y < height - 1) {
+          if (leftBridgeX + dx < midX && grid[y][leftBridgeX + dx] === "~") {
+            grid[y][leftBridgeX + dx] = "=";
+          }
+          if (rightBridgeX - dx > midX && grid[y][rightBridgeX - dx] === "~") {
+            grid[y][rightBridgeX - dx] = "=";
+          }
         }
       }
     }
@@ -520,6 +621,36 @@ export function buildFreeStageFromBlueprint(
 
   const usedTiles = new Set<string>([`${spawn.x},${spawn.y}`]);
 
+  // Delivery Base 'B' near spawn for deliver_n
+  let base: FreeStageDef["base"];
+  if (stageBp.win.type === "deliver_n") {
+    const offsets = [
+      [1, 0],
+      [0, 1],
+      [2, 0],
+      [0, 2],
+      [1, 1],
+      [-1, 0],
+      [0, -1],
+    ];
+    for (const [ox, oy] of offsets) {
+      const bx = spawn.x + ox;
+      const by = spawn.y + oy;
+      if (bx > 0 && by > 0 && bx < width - 1 && by < height - 1) {
+        const ch = grid[by][bx];
+        if (ch === "." || ch === "=") {
+          grid[by][bx] = "B";
+          base = { x: bx, y: by };
+          usedTiles.add(`${bx},${by}`);
+          break;
+        }
+      }
+    }
+    if (!base) {
+      base = { ...spawn };
+    }
+  }
+
   const needsExit =
     stageBp.win.type === "reach_exit" ||
     stageBp.triggers.some((t) => t.then === "open_exit");
@@ -548,6 +679,104 @@ export function buildFreeStageFromBlueprint(
         dist: d,
         isBridge: grid[y][x] === "=",
       });
+    }
+  }
+
+  // Interactive floor tiles: ice patches ('I') and boost pads ('+')
+  const features = stageBp.features;
+  const wantIce = features?.includes("ice") || stageBp.biome === "snow";
+  if (wantIce) {
+    const iceSeeds = pickSpreadTiles(
+      reachableTiles.filter((t) => t.dist >= 3 && !t.isBridge && grid[t.y][t.x] === "."),
+      2,
+      4,
+      new Set(usedTiles),
+      rng
+    );
+    for (const ic of iceSeeds) {
+      for (let dy = 0; dy <= 1; dy += 1) {
+        for (let dx = 0; dx <= 2; dx += 1) {
+          const ix = ic.x + dx;
+          const iy = ic.y + dy;
+          if (
+            ix > 0 &&
+            iy > 0 &&
+            ix < width - 1 &&
+            iy < height - 1 &&
+            grid[iy][ix] === "." &&
+            !usedTiles.has(`${ix},${iy}`) &&
+            rng() < 0.78
+          ) {
+            grid[iy][ix] = "I";
+          }
+        }
+      }
+    }
+  }
+
+  const wantBoosts =
+    features?.includes("boosts") ||
+    stageBp.layout === "arena" ||
+    stageBp.layout === "rooms";
+  if (wantBoosts) {
+    const boostCount = features?.includes("boosts") ? 2 : 1;
+    const boostPool = reachableTiles.filter(
+      (t) => t.dist >= 3 && !t.isBridge && grid[t.y][t.x] === "."
+    );
+    const pickedBoosts = pickSpreadTiles(boostPool, boostCount, 4, usedTiles, rng);
+    for (const bpTile of pickedBoosts) {
+      grid[bpTile.y][bpTile.x] = "+";
+    }
+  }
+
+  // Stage-3 Mini-Boss placement (placed >= 8 tiles from spawn before regular enemies)
+  let boss: FreeBossDef | undefined;
+  if (stageBp.boss) {
+    const countWalkableNeighbors = (tx: number, ty: number): number => {
+      let c = 0;
+      const dirs = [
+        [1, 0],
+        [-1, 0],
+        [0, 1],
+        [0, -1],
+      ];
+      for (const [dx, dy] of dirs) {
+        const ch = grid[ty + dy]?.[tx + dx] ?? "#";
+        if (ch !== "#" && ch !== "~") c += 1;
+      }
+      return c;
+    };
+    const farBossCandidates = reachableTiles.filter(
+      (t) =>
+        !usedTiles.has(`${t.x},${t.y}`) &&
+        !t.isBridge &&
+        t.dist >= 8 &&
+        Math.abs(t.x - spawn.x) + Math.abs(t.y - spawn.y) >= 8
+    );
+    const openBossCandidates = farBossCandidates.filter(
+      (t) => countWalkableNeighbors(t.x, t.y) >= 3
+    );
+    const bossPool =
+      openBossCandidates.length > 0
+        ? openBossCandidates
+        : farBossCandidates.length > 0
+          ? farBossCandidates
+          : [...reachableTiles].sort((a, b) => b.dist - a.dist);
+    const bossTile =
+      bossPool.length > 0
+        ? bossPool[Math.floor(rng() * Math.min(3, bossPool.length))]
+        : undefined;
+    if (bossTile) {
+      usedTiles.add(`${bossTile.x},${bossTile.y}`);
+      boss = {
+        name: sanitizeRussianLabel(stageBp.boss.name, "Главарь", 28),
+        sprite: stageBp.boss.sprite,
+        x: bossTile.x,
+        y: bossTile.y,
+        hp: stageBp.boss.hp,
+        pattern: stageBp.boss.pattern,
+        speed: Math.round(Math.min(0.62, 0.44 + stageBp.difficulty * 0.1) * 100) / 100,
+      };
     }
   }
 
@@ -652,6 +881,153 @@ export function buildFreeStageFromBlueprint(
     }
   }
 
+  // Pressure plates ('P')
+  const plates: FreePlateDef[] = [];
+  const wantPlates =
+    features?.includes("plates") || (stageIndex === 1 && rng() < 0.65);
+  if (wantPlates) {
+    const plateCount = features?.includes("plates") ? 2 : 1;
+    const platePool = reachableTiles.filter(
+      (t) => !usedTiles.has(`${t.x},${t.y}`) && t.dist >= 3 && !t.isBridge && grid[t.y][t.x] === "."
+    );
+    const pickedPlates = pickSpreadTiles(platePool, plateCount, 4, usedTiles, rng);
+    const plateEffects: FreePlateEffect[] = exit?.locked
+      ? ["spawn_bonus", "open_exit", "speed_up"]
+      : ["spawn_bonus", "enemies_flee", "speed_up"];
+    for (let i = 0; i < pickedPlates.length; i += 1) {
+      const pt = pickedPlates[i];
+      grid[pt.y][pt.x] = "P";
+      plates.push({
+        id: `plate_${i}`,
+        x: pt.x,
+        y: pt.y,
+        effect: plateEffects[(i + stageIndex) % plateEffects.length],
+      });
+    }
+  }
+
+  // Breakable crates strictly spaced apart (Manhattan >= 3, Chebyshev >= 2) with 3x3 ring connectivity
+  const crates: FreeCrateDef[] = [];
+  const wantCrates = features === undefined || features.includes("crates");
+  if (wantCrates) {
+    const specialPoints: Array<{ x: number; y: number }> = [
+      spawn,
+      ...(exit ? [exit] : []),
+      ...(base ? [base] : []),
+      ...plates,
+    ];
+    const isSafeCrateTile = (
+      tx: number,
+      ty: number,
+      blockedCrates: ReadonlySet<string>
+    ): boolean => {
+      if (grid[ty]?.[tx] !== "." || usedTiles.has(`${tx},${ty}`) || blockedCrates.has(`${tx},${ty}`)) {
+        return false;
+      }
+      for (const sp of specialPoints) {
+        if (Math.max(Math.abs(tx - sp.x), Math.abs(ty - sp.y)) < 2) {
+          return false;
+        }
+      }
+      const isCellOpen = (cx: number, cy: number): boolean => {
+        if (cx === tx && cy === ty) return false;
+        if (blockedCrates.has(`${cx},${cy}`)) return false;
+        const ch = grid[cy]?.[cx];
+        return ch !== undefined && ch !== "#" && ch !== "~";
+      };
+      const ortho: Array<[number, number]> = [];
+      const cardinals: ReadonlyArray<readonly [number, number]> = [
+        [1, 0],
+        [-1, 0],
+        [0, 1],
+        [0, -1],
+      ];
+      for (const [dx, dy] of cardinals) {
+        if (isCellOpen(tx + dx, ty + dy)) {
+          ortho.push([tx + dx, ty + dy]);
+        }
+      }
+      if (ortho.length < 2) return false;
+
+      // Verify all orthogonal walkable neighbors remain connected within the 8 surrounding cells
+      const visited = new Set<string>([`${ortho[0][0]},${ortho[0][1]}`]);
+      const queue: Array<[number, number]> = [ortho[0]];
+      for (let head = 0; head < queue.length; head += 1) {
+        const [qx, qy] = queue[head];
+        for (const [dx, dy] of cardinals) {
+          const nx = qx + dx;
+          const ny = qy + dy;
+          if (Math.abs(nx - tx) > 1 || Math.abs(ny - ty) > 1) continue;
+          const key = `${nx},${ny}`;
+          if (visited.has(key) || !isCellOpen(nx, ny)) continue;
+          visited.add(key);
+          queue.push([nx, ny]);
+        }
+      }
+      return ortho.every(([ox, oy]) => visited.has(`${ox},${oy}`));
+    };
+
+    const crateCandidates = reachableTiles.filter(
+      (t) => !usedTiles.has(`${t.x},${t.y}`) && t.dist >= 3 && !t.isBridge && grid[t.y][t.x] === "."
+    );
+    for (let i = crateCandidates.length - 1; i > 0; i -= 1) {
+      const j = Math.floor(rng() * (i + 1));
+      const tmp = crateCandidates[i];
+      crateCandidates[i] = crateCandidates[j];
+      crateCandidates[j] = tmp;
+    }
+
+    const crateTarget = features?.includes("crates") ? 4 : 3;
+    const pickedCrates: Array<{ x: number; y: number }> = [];
+    const placedCrateKeys = new Set<string>();
+    for (const minManhattan of [4, 3]) {
+      for (const cand of crateCandidates) {
+        if (pickedCrates.length >= crateTarget) break;
+        const tooClose = pickedCrates.some(
+          (p) =>
+            Math.abs(p.x - cand.x) + Math.abs(p.y - cand.y) < minManhattan ||
+            Math.max(Math.abs(p.x - cand.x), Math.abs(p.y - cand.y)) < 2
+        );
+        if (tooClose) continue;
+        if (!isSafeCrateTile(cand.x, cand.y, placedCrateKeys)) continue;
+        const key = `${cand.x},${cand.y}`;
+        placedCrateKeys.add(key);
+        usedTiles.add(key);
+        pickedCrates.push({ x: cand.x, y: cand.y });
+      }
+    }
+
+    const drops: readonly FreeCrateDrop[] = ["coin", "heart", "shield", "magnet", "speed"];
+    for (let i = 0; i < pickedCrates.length; i += 1) {
+      crates.push({
+        id: `crate_${i}`,
+        x: pickedCrates[i].x,
+        y: pickedCrates[i].y,
+        drop: drops[(i + Math.floor(rng() * drops.length)) % drops.length],
+      });
+    }
+  }
+
+  // Map Power-Up Pickups (1..2 per stage)
+  const pickups: FreePickupDef[] = [];
+  const pickupPool = reachableTiles.filter(
+    (t) => !usedTiles.has(`${t.x},${t.y}`) && t.dist >= 4 && !t.isBridge
+  );
+  const pickupTarget = stageBp.win.type === "defeat_boss" ? 2 : 1;
+  const pickedPickups = pickSpreadTiles(pickupPool, pickupTarget, 4, usedTiles, rng);
+  const preferredKinds: FreePowerUpType[] =
+    stageBp.win.type === "collect_n" || stageBp.win.type === "deliver_n"
+      ? ["magnet", "speed", "shield", "heart"]
+      : ["shield", "heart", "speed", "magnet"];
+  for (let i = 0; i < pickedPickups.length; i += 1) {
+    pickups.push({
+      id: `pickup_${i}`,
+      x: pickedPickups[i].x,
+      y: pickedPickups[i].y,
+      kind: preferredKinds[(i + stageIndex) % preferredKinds.length],
+    });
+  }
+
   return {
     name: sanitizeRussianLabel(stageBp.name, `Этап ${stageIndex + 1}`, 40),
     biome: stageBp.biome,
@@ -664,6 +1040,12 @@ export function buildFreeStageFromBlueprint(
     tiles: grid.map((r) => r.join("")),
     spawn,
     ...(exit ? { exit } : {}),
+    ...(base ? { base } : {}),
+    ...(stageBp.lighting ? { lighting: stageBp.lighting } : {}),
+    ...(crates.length > 0 ? { crates } : {}),
+    ...(plates.length > 0 ? { plates } : {}),
+    ...(pickups.length > 0 ? { pickups } : {}),
+    ...(boss ? { boss } : {}),
     instances,
     win: { ...stageBp.win },
     lose: stageBp.lose.map((l) => ({ ...l })),
@@ -697,6 +1079,18 @@ export function buildFreeFromBlueprint(
     buildFreeStageFromBlueprint(bp, 2, resolvedStageSeeds[2]),
   ];
 
+  // Safety net: at most 1 dark stage across all 3 stages
+  let seenDark = false;
+  for (let i = stages.length - 1; i >= 0; i -= 1) {
+    if (stages[i].lighting === "dark") {
+      if (seenDark) {
+        stages[i].lighting = "normal";
+      } else {
+        seenDark = true;
+      }
+    }
+  }
+
   const validHeroCustom = normalizeCustomSpriteHalf(bp.hero.customSpriteHalf);
   const { freeAction: heroFreeAction, ...heroBase } = bp.hero;
   const cleanHero: HeroDef = {
@@ -709,7 +1103,12 @@ export function buildFreeFromBlueprint(
     delete cleanHero.customSpriteHalf;
   }
 
-  const actionLabel = heroFreeAction === "shoot" ? "огонь" : "импульс";
+  const actionLabel =
+    heroFreeAction === "shoot"
+      ? "огонь"
+      : heroFreeAction === "slash"
+        ? "удар"
+        : "импульс";
   const cleanTitle =
     stripEmojis(bp.title).trim().slice(0, 80) || "Свободное приключение";
   const safeTitle = cleanTitle.length >= 2 ? cleanTitle : "Свободное приключение";

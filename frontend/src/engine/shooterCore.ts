@@ -1156,60 +1156,103 @@ function renderPlayerBullet16Bit(
   by: number,
   kind: ProjectileKind,
   vp: VisualPalette,
-  nowMs: number
+  nowMs: number,
+  heavy = false
 ): void {
   const pulse = Math.floor(nowMs / 90) % 2 === 0;
   if (kind === "laser") {
-    ctx.fillStyle = vp.accent;
+    renderPixelGlow16Bit(ctx, bx, by, heavy ? 12 : 9, "#38BDF8", heavy ? 0.44 : 0.36);
+    ctx.fillStyle = "#090D16";
+    ctx.fillRect(bx - 3, by - 8, 6, 17);
+    ctx.fillStyle = pulse ? "#7DD3FC" : vp.accentLight;
     ctx.fillRect(bx - 2, by - 7, 4, 15);
     ctx.fillStyle = "#FFFFFF";
-    ctx.fillRect(bx - 1, by - 6, 2, 12);
-    ctx.fillStyle = vp.accentLight;
-    ctx.fillRect(bx - 1, by + 7, 2, pulse ? 5 : 3);
+    ctx.fillRect(bx - 1, by - 6, 2, 13);
+    ctx.fillStyle = pulse ? "#FFFFFF" : "#7DD3FC";
+    ctx.fillRect(bx - 1, by + 8, 2, pulse ? 6 : 4);
     return;
   }
   if (kind === "fireball") {
+    renderPixelGlow16Bit(ctx, bx, by, heavy ? 12 : 10, "#FB923C", heavy ? 0.44 : 0.38);
+    ctx.fillStyle = "#090D16";
+    ctx.fillRect(bx - 4, by - 6, 8, 12);
     ctx.fillStyle = "#EA580C";
     ctx.fillRect(bx - 3, by - 5, 6, 10);
-    ctx.fillStyle = "#FACC15";
+    ctx.fillStyle = "#FDE047";
     ctx.fillRect(bx - 2, by - 4, 4, 7);
     ctx.fillStyle = "#FFFFFF";
-    ctx.fillRect(bx - 1, by - 2, 2, 3);
+    ctx.fillRect(bx - 1, by - 3, 2, 4);
     ctx.fillStyle = pulse ? "#FB923C" : "#FDE047";
-    ctx.fillRect(bx - 1, by + 5, 2, pulse ? 5 : 3);
+    ctx.fillRect(bx - 1, by + 6, 2, pulse ? 6 : 4);
     return;
   }
   const projMatrix = PROJECTILE_MATRICES[kind] ?? PROJECTILE_MATRICES.star;
-  renderPixelGlow16Bit(ctx, bx, by, 7, vp.accentLight, 0.25);
-  drawPixelSprite16Bit(ctx, projMatrix, bx - 4, by - 4, {
-    primary: vp.accent,
-    primaryLight: vp.accentLight,
-    primaryDark: vp.accentDark,
-    accent: "#FFFFFF",
-    outline: vp.platOutline,
-    scale: 1,
+  const drawW = (projMatrix[0]?.length ?? 4) * 2;
+  const drawH = projMatrix.length * 2;
+  const isSnow = kind === "snowball";
+  renderPixelGlow16Bit(
+    ctx,
+    bx,
+    by,
+    heavy ? 12 : 10,
+    isSnow ? "#38BDF8" : "#FDE047",
+    heavy ? 0.44 : 0.38
+  );
+  drawPixelSprite16Bit(ctx, projMatrix, Math.round(bx - drawW / 2), Math.round(by - drawH / 2), {
+    primary: isSnow ? "#38BDF8" : "#FACC15",
+    primaryLight: "#FFFFFF",
+    primaryDark: isSnow ? "#0369A1" : "#B45309",
+    accent: isSnow ? "#0284C7" : "#FFE066",
+    outline: "#090D16",
+    scale: 2,
   });
+  ctx.fillStyle = "#FFFFFF";
+  ctx.fillRect(bx - 1, by - 1, 2, 2);
 }
 
 function renderEnemyBullet16Bit(
   ctx: CanvasRenderingContext2D,
   bx: number,
   by: number,
+  vx: number,
+  vy: number,
   frozen: boolean,
   nowMs: number
 ): void {
   const pulse = Math.floor(nowMs / 110) % 2 === 0;
-  // Dark crisp outline diamond
-  ctx.fillStyle = "#0F172A";
+  const speed = Math.hypot(vx, vy) || 1;
+  const ux = vx / speed;
+  const uy = vy / speed;
+
+  // 2-segment dark-backed comet trail for clear threat direction
+  const prevAlpha = typeof ctx.globalAlpha === "number" ? ctx.globalAlpha : 1;
+  for (let i = 0; i < 2; i += 1) {
+    const dist = i === 0 ? 6 : 11;
+    const sz = i === 0 ? 4 : 3;
+    const half = Math.floor(sz / 2);
+    const tx = Math.round(bx - ux * dist);
+    const ty = Math.round(by - uy * dist);
+    ctx.globalAlpha = prevAlpha * (i === 0 ? 0.72 : 0.48);
+    ctx.fillStyle = "#090D16";
+    ctx.fillRect(tx - half - 1, ty - half - 1, sz + 2, sz + 2);
+    ctx.fillStyle = frozen ? "#38BDF8" : i === 0 ? "#FFBE0B" : "#FF2E63";
+    ctx.fillRect(tx - half, ty - half, sz, sz);
+  }
+  ctx.globalAlpha = prevAlpha;
+
+  renderPixelGlow16Bit(ctx, bx, by, 10, frozen ? "#38BDF8" : "#FF2E63", 0.42);
+
+  // Dark crisp 10x10 outline
+  ctx.fillStyle = "#090D16";
+  ctx.fillRect(bx - 5, by - 4, 10, 8);
+  ctx.fillRect(bx - 4, by - 5, 8, 10);
+  // High-contrast alternating neon rim
+  ctx.fillStyle = frozen ? "#0EA5E9" : pulse ? "#FF2E63" : "#FFBE0B";
   ctx.fillRect(bx - 4, by - 3, 8, 6);
   ctx.fillRect(bx - 3, by - 4, 6, 8);
-  // Colored plasma rim
-  ctx.fillStyle = frozen ? "#0284C7" : pulse ? "#EF4444" : "#F97316";
-  ctx.fillRect(bx - 3, by - 2, 6, 4);
-  ctx.fillRect(bx - 2, by - 3, 4, 6);
-  // Bright white core
-  ctx.fillStyle = frozen ? "#E0F2FE" : "#FFF7ED";
-  ctx.fillRect(bx - 1, by - 1, 2, 2);
+  // Blazing white 4x4 core
+  ctx.fillStyle = frozen ? "#E0F2FE" : "#FFFFFF";
+  ctx.fillRect(bx - 2, by - 2, 4, 4);
 }
 
 function renderHudHeart16Bit(
@@ -1373,7 +1416,7 @@ export function renderShooterFrame(
     });
   }
 
-  // 5. Bullets (upgraded 16-bit textures + 2-3 fading trail pixels on player bullets)
+  // 5. Bullets (upgraded 16-bit textures + high-contrast dark-backed trails)
   for (const bul of state.bullets) {
     const bx = Math.round(bul.x * 2);
     const by = Math.round(bul.y * 2);
@@ -1383,19 +1426,30 @@ export function renderShooterFrame(
         for (let ti = 0; ti < bul.trail.length; ti += 1) {
           const tp = bul.trail[ti];
           const ratio = (ti + 1) / (bul.trail.length + 1);
-          ctx.globalAlpha = prevAlpha * (0.45 * ratio);
+          const ts = ti === 0 ? 3 : 4;
+          const tpx = Math.round(tp.x * 2) - 1;
+          const tpy = Math.round(tp.y * 2) + 2;
+          ctx.globalAlpha = prevAlpha * (0.72 * ratio);
+          if (ti >= bul.trail.length - 2) {
+            ctx.fillStyle = "#090D16";
+            ctx.fillRect(tpx - 1, tpy - 1, ts + 2, ts + 2);
+          }
           ctx.fillStyle = ti === bul.trail.length - 1 ? "#FFFFFF" : vp.accentLight;
-          const ts = ti === 0 ? 2 : 3;
-          ctx.fillRect(Math.round(tp.x * 2) - 1, Math.round(tp.y * 2) + 2, ts, ts);
+          ctx.fillRect(tpx, tpy, ts, ts);
         }
         ctx.globalAlpha = prevAlpha;
       }
-      if (bul.heavy) {
-        renderPixelGlow16Bit(ctx, bx, by, 10, vp.accentLight, 0.35);
-      }
-      renderPlayerBullet16Bit(ctx, bx, by, shooter.projectileKind, vp, nowMs);
+      renderPlayerBullet16Bit(
+        ctx,
+        bx,
+        by,
+        shooter.projectileKind,
+        vp,
+        nowMs,
+        Boolean(bul.heavy)
+      );
     } else {
-      renderEnemyBullet16Bit(ctx, bx, by, state.freezeT > 0, nowMs);
+      renderEnemyBullet16Bit(ctx, bx, by, bul.vx, bul.vy, state.freezeT > 0, nowMs);
     }
   }
 

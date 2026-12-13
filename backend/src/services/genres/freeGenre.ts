@@ -5,13 +5,16 @@ import {
   BIOME_TYPES,
   diffFreeBlueprints,
   ENEMY_SPRITES,
+  FREE_BOSS_PATTERNS,
   FREE_ENTITY_BEHAVIORS,
   FREE_ENTITY_ROLES,
   FREE_HERO_ACTIONS,
   FREE_LAYOUT_TYPES,
+  FREE_LIGHTING_TYPES,
   FREE_LOSE_TYPES,
   FREE_MAP_DENSITIES,
   FREE_MAP_SIZES,
+  FREE_STAGE_FEATURES,
   FREE_TRIGGER_THENS,
   FREE_TRIGGER_WHENS,
   FREE_WIN_TYPES,
@@ -61,16 +64,16 @@ import type {
 } from "./types.js";
 
 export const FREE_GENERATOR_TEMPERATURE = 0.7;
-export const FREE_GENERATOR_MAX_TOKENS = 2500;
+export const FREE_GENERATOR_MAX_TOKENS = 2800;
 
 const RUSSIAN_SAFE_RULE =
-  "Все тексты (title, summary, introLine, victoryLine, hero.name, entities[].name, customSprites[].name, stages[].name, controlsHint) пиши СТРОГО НА РУССКОМ ЯЗЫКЕ, без эмодзи и без жестокости (используй «догнать / поймать / остановить» вместо «убить»).";
+  "Все тексты (title, summary, introLine, victoryLine, hero.name, entities[].name, customSprites[].name, stages[].name, stages[].boss.name, controlsHint) пиши СТРОГО НА РУССКОМ ЯЗЫКЕ, без эмодзи и без жестокости (используй «догнать / поймать / остановить» вместо «убить»).";
 
 const EXAMPLE_1_MAZE =
-  '{"mode":"free","title":"Клад в Лабиринте","summary":"Лисёнок ищет звёзды в лабиринте и открывает портал.","introLine":"Собери звёзды и выберись из древнего лабиринта!","victoryLine":"Все сокровища собраны, ура!","genre":"Лабиринт","themeId":"detectives","accentColor":"#E5B24C","controlsHint":"Крестовина — движение, A — импульс, B — рывок","difficulty":"normal","palette":{"sky":"#1E2233","ground":"#3D4463","platform":"#616C94","accent":"#E5B24C","hazard":"#E11D48"},"hero":{"name":"Лисёнок","sprite":"fox","hat":"cap","accessory":"backpack","accessoryColor":"#E5B24C","color":"#E07A38","speed":74,"jumpForce":150,"gravity":320,"maxJumps":1,"dashEnabled":true,"freeAction":"pulse"},"customSprites":[],"entities":[{"id":"star_gem","name":"Звезда","role":"item","behavior":"collectible","sprite":"star","speed":0.2,"count":4},{"id":"maze_ghost","name":"Призрак","role":"enemy","behavior":"patrol","sprite":"ghost","speed":0.4,"count":2,"hp":2}],"stages":[{"name":"Тайный ход","biome":"castle","weather":"none","layout":"maze","layoutParams":{"size":"S","density":"low"},"win":{"type":"collect_n","target":"star_gem","n":3},"lose":[{"type":"hp_zero"},{"type":"timer_out","seconds":70}],"triggers":[],"difficulty":0.8},{"name":"Зал врат","biome":"castle","weather":"none","layout":"rooms","layoutParams":{"size":"S","density":"mid"},"win":{"type":"reach_exit"},"lose":[{"type":"hp_zero"}],"triggers":[{"when":"collected_all","then":"open_exit","entityId":"star_gem"}],"difficulty":1.0},{"name":"Остров теней","biome":"forest","weather":"clouds","layout":"islands","layoutParams":{"size":"S","density":"mid"},"win":{"type":"survive_seconds","seconds":15},"lose":[{"type":"hp_zero"}],"triggers":[{"when":"timer","then":"speed_up","value":8}],"difficulty":1.1}]}';
+  '{"mode":"free","title":"Клад в Лабиринте","summary":"Лисёнок ищет звёзды в лабиринте и открывает портал.","introLine":"Собери звёзды и выберись из древнего лабиринта!","victoryLine":"Все сокровища собраны, ура!","genre":"Лабиринт","themeId":"detectives","accentColor":"#E5B24C","controlsHint":"Крестовина — движение, A — импульс, B — рывок","difficulty":"normal","palette":{"sky":"#1E2233","ground":"#3D4463","platform":"#616C94","accent":"#E5B24C","hazard":"#E11D48"},"hero":{"name":"Лисёнок","sprite":"fox","hat":"cap","accessory":"backpack","accessoryColor":"#E5B24C","color":"#E07A38","speed":74,"jumpForce":150,"gravity":320,"maxJumps":1,"dashEnabled":true,"freeAction":"pulse"},"customSprites":[],"entities":[{"id":"star_gem","name":"Звезда","role":"item","behavior":"collectible","sprite":"star","speed":0.2,"count":4},{"id":"maze_ghost","name":"Призрак","role":"enemy","behavior":"patrol","sprite":"ghost","speed":0.4,"count":2,"hp":2}],"stages":[{"name":"Тайный ход","biome":"castle","weather":"none","lighting":"dark","features":["crates","plates"],"visualStyle":{"backdrop":"cave","bgMotif":"castle","tileStyle":"stone","propStyle":"torches","hazardStyle":"spikes"},"layout":"maze","layoutParams":{"size":"S","density":"low"},"win":{"type":"deliver_n","target":"star_gem","n":2},"lose":[{"type":"hp_zero"},{"type":"timer_out","seconds":75}],"triggers":[],"difficulty":0.8},{"name":"Зал врат","biome":"castle","weather":"none","features":["plates"],"visualStyle":{"backdrop":"indoor_wall","bgMotif":"bookshelves","tileStyle":"brick","propStyle":"lamps","hazardStyle":"spikes"},"layout":"rooms","layoutParams":{"size":"M","density":"mid"},"win":{"type":"reach_exit"},"lose":[{"type":"hp_zero"}],"triggers":[{"when":"collected_all","then":"open_exit","entityId":"star_gem"}],"difficulty":1.0},{"name":"Лесная поляна","biome":"forest","weather":"clouds","features":["crates","boosts"],"visualStyle":{"backdrop":"sky_day","bgMotif":"trees","tileStyle":"grass","propStyle":"flowers","hazardStyle":"thorns"},"layout":"arena","layoutParams":{"size":"S","density":"mid"},"win":{"type":"survive_seconds","seconds":15},"lose":[{"type":"hp_zero"}],"triggers":[{"when":"timer","then":"speed_up","value":8}],"difficulty":1.1}]}';
 
 const EXAMPLE_2_ARENA =
-  '{"mode":"free","title":"Космическая Арена","summary":"Робот отбивается от дронов и спасается на арене.","introLine":"Останови озорных дронов на орбитальной арене!","victoryLine":"Арена спасена, ты настоящий герой!","genre":"Арена","themeId":"space","accentColor":"#38BDF8","controlsHint":"Крестовина — движение, A — огонь, B — рывок","difficulty":"normal","palette":{"sky":"#0F1E36","ground":"#2A4763","platform":"#4C7596","accent":"#38BDF8","hazard":"#EF4444"},"hero":{"name":"Бип","sprite":"robot","hat":"helmet","accessory":"jetpack","accessoryColor":"#38BDF8","color":"#60A5FA","speed":76,"jumpForce":150,"gravity":320,"maxJumps":1,"dashEnabled":true,"freeAction":"shoot"},"customSprites":[],"entities":[{"id":"energy_bat","name":"Батарейка","role":"item","behavior":"collectible","sprite":"battery","speed":0.2,"count":4},{"id":"mini_drone","name":"Дрон","role":"enemy","behavior":"patrol","sprite":"drone","speed":0.4,"count":3,"hp":2},{"id":"fast_chaser","name":"Охотник","role":"enemy","behavior":"chase","sprite":"alien","speed":0.5,"count":2,"hp":2}],"stages":[{"name":"Арена выживания","biome":"space","weather":"stars","layout":"arena","layoutParams":{"size":"S","density":"low"},"win":{"type":"survive_seconds","seconds":15},"lose":[{"type":"hp_zero"}],"triggers":[{"when":"timer","then":"speed_up","value":8}],"difficulty":0.85},{"name":"Отсек дронов","biome":"space","weather":"stars","layout":"rooms","layoutParams":{"size":"S","density":"mid"},"win":{"type":"defeat_n","target":"mini_drone","n":3},"lose":[{"type":"hp_zero"}],"triggers":[],"difficulty":1.0},{"name":"Выход к шаттлу","biome":"snow","weather":"snow","layout":"islands","layoutParams":{"size":"S","density":"mid"},"win":{"type":"reach_exit"},"lose":[{"type":"hp_zero"}],"triggers":[{"when":"collected_all","then":"open_exit","entityId":"energy_bat"}],"difficulty":1.15}]}';
+  '{"mode":"free","title":"Космическая Арена","summary":"Робот отбивается от дронов и побеждает главаря на арене.","introLine":"Останови озорных дронов на орбитальной арене!","victoryLine":"Арена спасена, ты настоящий герой!","genre":"Арена","themeId":"space","accentColor":"#38BDF8","controlsHint":"Крестовина — движение, A — огонь, B — рывок","difficulty":"normal","palette":{"sky":"#0F1E36","ground":"#2A4763","platform":"#4C7596","accent":"#38BDF8","hazard":"#EF4444"},"hero":{"name":"Бип","sprite":"robot","hat":"helmet","accessory":"jetpack","accessoryColor":"#38BDF8","color":"#60A5FA","speed":76,"jumpForce":150,"gravity":320,"maxJumps":1,"dashEnabled":true,"freeAction":"shoot"},"customSprites":[],"entities":[{"id":"energy_bat","name":"Батарейка","role":"item","behavior":"collectible","sprite":"battery","speed":0.2,"count":4},{"id":"mini_drone","name":"Дрон","role":"enemy","behavior":"patrol","sprite":"drone","speed":0.4,"count":3,"hp":2},{"id":"fast_chaser","name":"Охотник","role":"enemy","behavior":"chase","sprite":"alien","speed":0.5,"count":2,"hp":2}],"stages":[{"name":"Арена выживания","biome":"space","weather":"stars","features":["crates","boosts"],"visualStyle":{"backdrop":"space","bgMotif":"planets","tileStyle":"metal","propStyle":"monitors","hazardStyle":"electric"},"layout":"arena","layoutParams":{"size":"S","density":"low"},"win":{"type":"survive_seconds","seconds":15},"lose":[{"type":"hp_zero"}],"triggers":[{"when":"timer","then":"speed_up","value":8}],"difficulty":0.85},{"name":"Отсек дронов","biome":"space","weather":"stars","features":["plates"],"visualStyle":{"backdrop":"indoor_wall","bgMotif":"lab_monitors","tileStyle":"metal","propStyle":"monitors","hazardStyle":"electric"},"layout":"rooms","layoutParams":{"size":"M","density":"mid"},"win":{"type":"defeat_n","target":"mini_drone","n":3},"lose":[{"type":"hp_zero"}],"triggers":[],"difficulty":1.0},{"name":"Ледяной шлюз","biome":"snow","weather":"snow","features":["ice","boosts"],"visualStyle":{"backdrop":"sky_night","bgMotif":"snow_peaks","tileStyle":"ice","propStyle":"crystals","hazardStyle":"icicles"},"layout":"arena","layoutParams":{"size":"S","density":"mid"},"win":{"type":"defeat_boss"},"boss":{"name":"Мега-Дрон","sprite":"golem","pattern":"burst","hp":5},"lose":[{"type":"hp_zero"}],"triggers":[],"difficulty":1.15}]}';
 
 const STARTER_TWISTS = [
   "при сборе всех предметов открывается выход (collected_all -> open_exit)",
@@ -79,22 +82,213 @@ const STARTER_TWISTS = [
   "на 3-м этапе добавь хитрую ловушку timed_hazard или турель turret",
 ];
 
-function buildStarterIdeasHint(rng: () => number = Math.random): string {
-  const layouts: FreeLayoutType[] = [...FREE_LAYOUT_TYPES];
-  const wins: FreeWinType[] = [...FREE_WIN_TYPES];
-  const pick = <T,>(arr: T[]): T => arr[Math.floor(rng() * arr.length)];
-  const l1 = pick(layouts);
-  const l2 = pick(layouts.filter((l) => l !== l1));
-  const l3 = pick(layouts.filter((l) => l !== l2));
-  const w1 = pick(wins);
-  const w2 = pick(wins.filter((w) => w !== w1));
-  const w3 = pick(wins.filter((w) => w !== w2));
+const ISLAND_THEME_RE =
+  /остров|море|морск|пират|вод[ауеы]|рек[аеуи]|мост|болот|океан|пляж|корабл|архипелаг|лагун|бухт|озер|подвод/i;
+const MAZE_THEME_RE =
+  /лабиринт|подземел|пещер|катакомб|туннел|коридор|библиотек|музей|тайник|шахт|сыщик/i;
+const ROOMS_THEME_RE =
+  /комнат|отсек|станц|баз[аеуы]|замок|школ|лаборатор|храм|дворец|крепост|офис|фабрик|завод/i;
+const ARENA_THEME_RE =
+  /арен|выжив|догонял|салк|полян|стадион|площад|ринг|битв|прятк|парк|сад|лес/i;
+
+const NON_ISLAND_LAYOUTS: readonly FreeLayoutType[] = ["maze", "rooms", "arena"];
+
+export function inferPreferredFirstFreeLayout(
+  input?: Pick<GenerateGameRequest, "freeIdea" | "customTheme" | "goal" | "themeId">
+): { preferred: FreeLayoutType | null; allowsIslandsFirst: boolean } {
+  const text = `${input?.freeIdea ?? ""} ${input?.customTheme ?? ""} ${input?.goal ?? ""} ${input?.themeId ?? ""}`.toLowerCase();
+  if (ISLAND_THEME_RE.test(text)) {
+    return { preferred: "islands", allowsIslandsFirst: true };
+  }
+  if (MAZE_THEME_RE.test(text)) {
+    return { preferred: "maze", allowsIslandsFirst: false };
+  }
+  if (ROOMS_THEME_RE.test(text)) {
+    return { preferred: "rooms", allowsIslandsFirst: false };
+  }
+  if (ARENA_THEME_RE.test(text)) {
+    return { preferred: "arena", allowsIslandsFirst: false };
+  }
+  return { preferred: null, allowsIslandsFirst: false };
+}
+
+export function enforceThemeAppropriateFirstLayout(
+  bp: FreeBlueprint,
+  input: Pick<GenerateGameRequest, "freeIdea" | "customTheme" | "goal" | "themeId">
+): FreeBlueprint {
+  const { preferred, allowsIslandsFirst } = inferPreferredFirstFreeLayout(input);
+  if (allowsIslandsFirst || bp.stages[0]?.layout !== "islands") {
+    return bp;
+  }
+  const secondLayout = bp.stages[1]?.layout;
+  const thirdLayout = bp.stages[2]?.layout;
+  let replacement: FreeLayoutType =
+    preferred && preferred !== "islands"
+      ? preferred
+      : NON_ISLAND_LAYOUTS.find((l) => l !== secondLayout && l !== thirdLayout) ??
+        NON_ISLAND_LAYOUTS.find((l) => l !== secondLayout) ??
+        "rooms";
+
+  const nextStages = bp.stages.map((st, idx) =>
+    idx === 0 ? { ...st, layout: replacement } : st
+  ) as FreeBlueprint["stages"];
+
+  return {
+    ...bp,
+    stages: nextStages,
+  };
+}
+
+const NO_BOSS_RE = /без\s+босс|не\s+нуж\w*\s+босс|без\s+главар/i;
+const WANT_BOSS_RE =
+  /\bбосс|главар|финальн\w*\s+битв|короля\s+монстр|побед\w*\s+главн/i;
+const MELEE_THEME_RE =
+  /меч|рыцар|ниндзя|удар|самурай|пират|сабл|топор|когт|лап/i;
+const DARK_THEME_RE =
+  /пещер|подземел|ночн|мрак|тьм|музей|катакомб|шахт|фонар|призрак/i;
+
+export function applyFreeV2Policies(
+  bp: FreeBlueprint,
+  input?: Pick<GenerateGameRequest, "freeIdea" | "customTheme" | "goal" | "themeId">
+): FreeBlueprint {
+  const text = `${input?.freeIdea ?? ""} ${input?.customTheme ?? ""} ${input?.goal ?? ""} ${input?.themeId ?? ""}`;
+  const noBoss = NO_BOSS_RE.test(text);
+  const wantBoss = !noBoss && WANT_BOSS_RE.test(text);
+  const wantMelee = MELEE_THEME_RE.test(text);
+  const wantDark = DARK_THEME_RE.test(text);
+
+  let nextHero = { ...bp.hero };
+  let nextStages = bp.stages.map((s) => ({ ...s })) as FreeBlueprint["stages"];
+  const collectible = bp.entities.find((e) => e.behavior === "collectible");
+
+  if (noBoss) {
+    nextStages = nextStages.map((s) => {
+      const { boss: _removed, ...rest } = s;
+      if (rest.win.type === "defeat_boss") {
+        if (collectible) {
+          return {
+            ...rest,
+            win: { type: "reach_exit" as const },
+            triggers: [
+              ...rest.triggers.filter((t) => t.then !== "open_exit"),
+              { when: "collected_all" as const, then: "open_exit" as const, entityId: collectible.id },
+            ].slice(0, 3),
+          };
+        }
+        return {
+          ...rest,
+          win: { type: "survive_seconds" as const, seconds: 20 },
+        };
+      }
+      return rest;
+    }) as FreeBlueprint["stages"];
+  } else if (wantBoss) {
+    if (nextHero.freeAction === "pulse") {
+      nextHero.freeAction = wantMelee ? "slash" : "shoot";
+    }
+    const s3 = nextStages[2];
+    const firstEnemy = bp.entities.find(
+      (e) => e.role === "enemy" && !e.sprite.startsWith("custom:")
+    );
+    nextStages[2] = {
+      ...s3,
+      win: { type: "defeat_boss" },
+      boss: s3.boss ?? {
+        name: "Главарь",
+        sprite: (firstEnemy?.sprite as "golem") ?? "golem",
+        pattern: "burst",
+        hp: 5,
+      },
+    };
+  } else if (nextHero.freeAction === "pulse") {
+    // When hero uses pulse and no stage explicitly has defeat_boss, strip boss
+    nextStages = nextStages.map((s) => {
+      if (s.boss && s.win.type !== "defeat_boss") {
+        const { boss: _removed, ...rest } = s;
+        return rest;
+      }
+      return s;
+    }) as FreeBlueprint["stages"];
+  }
+
+  // Enforce max 1 dark stage
+  const darkIndices: number[] = [];
+  for (let i = 0; i < nextStages.length; i += 1) {
+    if (nextStages[i].lighting === "dark") darkIndices.push(i);
+  }
+  if (darkIndices.length > 1) {
+    const keepIdx = darkIndices[darkIndices.length - 1];
+    nextStages = nextStages.map((s, idx) =>
+      s.lighting === "dark" && idx !== keepIdx ? { ...s, lighting: "normal" } : s
+    ) as FreeBlueprint["stages"];
+  } else if (darkIndices.length === 0 && wantDark) {
+    const targetIdx =
+      nextStages[1]?.visualStyle?.backdrop === "cave" ||
+      nextStages[1]?.biome === "castle" ||
+      nextStages[1]?.layout === "maze"
+        ? 1
+        : 2;
+    nextStages[targetIdx] = { ...nextStages[targetIdx], lighting: "dark" };
+  }
+
+  return {
+    ...bp,
+    hero: nextHero,
+    stages: nextStages,
+  };
+}
+
+export function buildStarterIdeasHint(
+  input?: Pick<GenerateGameRequest, "freeIdea" | "customTheme" | "goal" | "themeId">,
+  rng: () => number = Math.random
+): string {
+  const { preferred, allowsIslandsFirst } = inferPreferredFirstFreeLayout(input);
+  const text = `${input?.freeIdea ?? ""} ${input?.customTheme ?? ""} ${input?.goal ?? ""}`;
+  const noBoss = NO_BOSS_RE.test(text);
+  const wantBoss = !noBoss && WANT_BOSS_RE.test(text);
+  const wantDark = DARK_THEME_RE.test(text);
+
+  const stage12Wins: FreeWinType[] = [
+    "collect_n",
+    "reach_exit",
+    "survive_seconds",
+    "defeat_n",
+    "deliver_n",
+  ];
+  const pick = <T,>(arr: readonly T[]): T => arr[Math.floor(rng() * arr.length)];
+
+  const l1: FreeLayoutType = preferred ?? pick(NON_ISLAND_LAYOUTS);
+  const l2Pool = allowsIslandsFirst
+    ? FREE_LAYOUT_TYPES.filter((l) => l !== l1)
+    : NON_ISLAND_LAYOUTS.filter((l) => l !== l1);
+  const l2 = pick(l2Pool);
+  const l3Pool = allowsIslandsFirst
+    ? FREE_LAYOUT_TYPES.filter((l) => l !== l2)
+    : rng() < 0.25
+      ? (["islands"] as const)
+      : NON_ISLAND_LAYOUTS.filter((l) => l !== l2);
+  const l3 = pick(l3Pool);
+
+  const s1Size = rng() < 0.5 ? "M" : "S";
+  const s2Size = "M";
+  const s3Size = "M";
+
+  const w1 = pick(stage12Wins);
+  const w2 = pick(stage12Wins.filter((w) => w !== w1));
+  const useBossStage3 = wantBoss || (!noBoss && rng() < 0.5);
+  const w3: FreeWinType = useBossStage3
+    ? "defeat_boss"
+    : pick(stage12Wins.filter((w) => w !== w2));
   const twist = pick(STARTER_TWISTS);
+
+  const f1 = pick([["crates"], ["crates", "boosts"], ["crates", "plates"]] as const);
+  const f2 = pick([["plates", "boosts"], ["crates", "ice"], ["plates"]] as const);
+
   return [
     "ИДЕИ ДЛЯ СТАРТА (можно отвергнуть, если противоречат замыслу ребёнка):",
-    `- Этап 1: карта "${l1}", цель "${w1}";`,
-    `- Этап 2: карта "${l2}", цель "${w2}";`,
-    `- Этап 3: карта "${l3}", цель "${w3}";`,
+    `- Этап 1: карта "${l1}" (size "${s1Size}"), цель "${w1}", features ${JSON.stringify(f1)};`,
+    `- Этап 2: карта "${l2}" (size "${s2Size}"), цель "${w2}", features ${JSON.stringify(f2)}${wantDark ? ', lighting: "dark"' : ""};`,
+    `- Этап 3: карта "${l3}" (size "${s3Size}"), цель "${w3}"${w3 === "defeat_boss" ? " (с мини-боссом stage.boss)" : ""};`,
     `- Твист: ${twist}.`,
   ].join("\n");
 }
@@ -104,33 +298,37 @@ export function buildFreeGeneratorSystemPrompt(themeConfig?: ThemeConfig): strin
     "Ты — геймдизайнер 16-битных игр с видом сверху (top-down, mode='free') для детей 6–13 лет.",
     "Преврати идею ребёнка в декларативный сценарий FreeBlueprint (ровно 3 этапа, 1–6 общих сущностей, без JS-кода) и верни СТРОГО ОДИН валидный JSON-объект без пояснений вокруг.",
     "",
-    "КОМПАКТНЫЙ СЛОВАРЬ V1:",
+    "КОМПАКТНЫЙ СЛОВАРЬ V2:",
     `- hero.sprite: ${HERO_SPRITES.join(", ")}`,
     `- hero.hat: ${HERO_HAT_TYPES.join(", ")} | hero.accessory: ${HERO_ACCESSORY_TYPES.join(", ")}`,
-    `- hero.freeAction (кнопка A): ${FREE_HERO_ACTIONS.join(" | ")} (shoot=стрельба с автоприцелом, обязательно при defeat_n; pulse=импульс-оглушение; кнопка B всегда рывок)`,
+    `- hero.freeAction (кнопка A): ${FREE_HERO_ACTIONS.join(" | ")} (shoot=стрельба с автоприцелом; slash=ближний удар мечом/лапой, рубит ящики и отражает пули; pulse=импульс-оглушение; кнопка B всегда рывок)`,
     `- entities[] (1..6): { id: ^[a-z][a-z0-9_]{1,15}$, name (рус, 2..24), role: ${FREE_ENTITY_ROLES.join("|")}, behavior: ${FREE_ENTITY_BEHAVIORS.join("|")}, sprite: ENEMY_SPRITES/ITEM_SPRITES или "custom:0"/"custom:1", speed: 0.1..1.0 (для chase <= 0.75!), count: 1..12, hp?: 1..5 }`,
     `- ENEMY_SPRITES: ${ENEMY_SPRITES.join(", ")}`,
     `- ITEM_SPRITES: ${ITEM_SPRITES.join(", ")}`,
     '- customSprites[] (0..2, опционально): { name (рус), half: 12 строк по 6 символов из [.1234] (заполненность 15%..90%) }',
     `- stages[3] (ровно 3 этапа):`,
     `  * biome: ${BIOME_TYPES.join("|")} | weather: ${WEATHER_TYPES.join("|")}`,
+    `  * lighting?: ${FREE_LIGHTING_TYPES.join("|")} (тёмный этап с фонарём — максимум 1 из 3, для пещер/подземелий/ночи/музея)`,
+    `  * features?: [${FREE_STAGE_FEATURES.join("|")}] (до 3: ящики с бонусами, нажимные плиты, ускорители, скользкий лёд)`,
     `  * visualStyle?: backdrop(${BACKDROP_TYPES.join("|")}), bgMotif(${BG_MOTIF_TYPES.join("|")}), tileStyle(${TILE_STYLE_TYPES.join("|")}), propStyle(${PROP_STYLE_TYPES.join("|")}), hazardStyle(${HAZARD_STYLE_TYPES.join("|")})`,
     `  * layout: ${FREE_LAYOUT_TYPES.join(" | ")}`,
     `  * layoutParams: { size: ${FREE_MAP_SIZES.join("|")}, density: ${FREE_MAP_DENSITIES.join("|")} }`,
-    `  * win: { type: ${FREE_WIN_TYPES.join("|")}, target?: entityId, n?: 1..20, seconds?: 10..60 }`,
+    `  * win: { type: ${FREE_WIN_TYPES.join("|")}, target?: entityId, n?: 1..20, seconds?: 10..60 } (deliver_n=собрать и принести на базу B; defeat_boss=победить мини-босса на 3-м этапе)`,
+    `  * boss?: { name (рус), sprite: ENEMY_SPRITES, pattern: ${FREE_BOSS_PATTERNS.join("|")}, hp?: 4..8 } (ТОЛЬКО при shoot или slash: 100% если просят босса, ~50% на 3-м этапе в боевых играх, 0% при pulse или «без босса»)`,
     `  * lose (1..2): [{ type: ${FREE_LOSE_TYPES.join("|")}, seconds?: 30..180 }]`,
     `  * triggers (0..3): [{ when: ${FREE_TRIGGER_WHENS.join("|")}, then: ${FREE_TRIGGER_THENS.join("|")}, entityId?: string, value?: number }]`,
     "  * difficulty: 0.6..1.5",
     "",
-    "ЖЁСТКИЕ ПРАВИЛА ПРОХОДИМОСТИ:",
+    "ЖЁСТКИЕ ПРАВИЛА ПРОХОДИМОСТИ И РАЗНООБРАЗИЯ:",
     "1. Цели 3 этапов должны быть разными (минимум 2 разных win.type среди 3 этапов).",
-    "2. Для collect_n target обязан ссылаться на сущность с behavior='collectible', и win.n <= entity.count.",
-    "3. Для defeat_n target обязан ссылаться на врага (role='enemy', behavior!='collectible'), win.n <= entity.count, и hero.freeAction='shoot'.",
+    "2. Для collect_n и deliver_n target обязан ссылаться на сущность с behavior='collectible', и win.n <= entity.count.",
+    "3. Для defeat_n и defeat_boss hero.freeAction='shoot' или 'slash'. Для defeat_n target обязан быть врагом (role='enemy', behavior!='collectible'), win.n <= entity.count. Для defeat_boss добавь stage.boss.",
     "4. Для chase скорость <= 0.75; на карте size='S' при lose='caught' суммарно не более 3 преследователей.",
     "5. Для survive_seconds ставь 15..45 секунд (не больше 90). Если есть timer_out, давай запас >= 50..80 секунд.",
     "6. Триггер open_exit используй ТОЛЬКО когда win.type='reach_exit'.",
     "7. НЕ задавай seed и размеры карты в пикселях — их генерирует сервер.",
-    `8. ${RUSSIAN_SAFE_RULE}`,
+    "8. Подбирай layout под тему (maze=коридоры/подземелье/музей/библиотека; rooms=отсеки/станция/замок/школа/лаборатория; arena=поляна/догонялки/выживание; islands=острова с мостами только для моря/пиратов/рек/островов или 3-го этапа). НИКОГДА не ставь islands на 1-й этап, если в идее ребёнка нет островов, моря или мостов! Чередуй visualStyle, biome (и stages[].palette при смене биома) и размеры карт (S и M) между этапами.",
+    `9. ${RUSSIAN_SAFE_RULE}`,
     "",
     "ЭТАЛОННЫЙ ПРИМЕР 1 (лабиринт со сбором):",
     EXAMPLE_1_MAZE,
@@ -166,7 +364,7 @@ export function buildFreeUserPrompt(
   }
   if (input.hero) parts.push(`- Главный герой: ${input.hero}`);
   if (input.goal) parts.push(`- Цель игры: ${input.goal}`);
-  parts.push("", buildStarterIdeasHint(rng));
+  parts.push("", buildStarterIdeasHint(input, rng));
   parts.push(
     "Верни СТРОГО один JSON FreeBlueprint с 3 разными этапами, заполни introLine и victoryLine на русском без эмодзи."
   );
@@ -179,12 +377,14 @@ export function buildFreeReviserSystemPrompt(): string {
     "Верни СТРОГО один JSON-объект:",
     '{ "blueprint": <FreeBlueprint>, "changeSummary": "<1 короткое предложение на русском о том, что изменилось>" }',
     "",
-    "СЛОВАРЬ V1:",
+    "СЛОВАРЬ V2:",
     `- hero.sprite: ${HERO_SPRITES.join(", ")}`,
     `- hero.freeAction: ${FREE_HERO_ACTIONS.join(" | ")}`,
     `- entities[].role: ${FREE_ENTITY_ROLES.join("|")} | behavior: ${FREE_ENTITY_BEHAVIORS.join("|")}`,
     `- stages[3].layout: ${FREE_LAYOUT_TYPES.join("|")} | size: ${FREE_MAP_SIZES.join("|")} | density: ${FREE_MAP_DENSITIES.join("|")}`,
+    `- stages[3].lighting?: ${FREE_LIGHTING_TYPES.join("|")} | features?: [${FREE_STAGE_FEATURES.join("|")}]`,
     `- stages[3].win.type: ${FREE_WIN_TYPES.join("|")} | lose.type: ${FREE_LOSE_TYPES.join("|")}`,
+    `- stages[3].boss?: { name, sprite, pattern: ${FREE_BOSS_PATTERNS.join("|")}, hp: 4..8 }`,
     `- triggers: when(${FREE_TRIGGER_WHENS.join("|")}) -> then(${FREE_TRIGGER_THENS.join("|")})`,
     "",
     RUSSIAN_SAFE_RULE,
@@ -360,7 +560,10 @@ export async function generateFreeGameWithPipeline(
       break;
     }
 
-    const bp = parsed.data;
+    const bp = applyFreeV2Policies(
+      enforceThemeAppropriateFirstLayout(parsed.data, input),
+      input
+    );
     lastValidBp = bp;
 
     const lintIssues = lintFreeBlueprint(bp);

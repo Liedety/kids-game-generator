@@ -2,15 +2,27 @@ import { describe, expect, it } from "vitest";
 import {
   FREE_TILE_SIZE,
   GameDefinitionSchema,
+  hasEmoji,
   type GameDefinition,
 } from "@kids-game/shared";
 import {
+  computeFreeEntityDrawLayout,
   createFreeGameState,
   renderFreeFrame,
+  renderTopDownTiles,
   resolveFreeControlsLabel,
   stepFreeGame,
   type FreeGameInput,
 } from "../freeStage.ts";
+import { pickGameOverCopy } from "../gameOverScreen.ts";
+import { deriveVisualPalette } from "../paletteShade.ts";
+import {
+  renderTopDownFloor16Bit,
+  renderTopDownWall16Bit,
+  resolveTopDownWallTheme,
+  type TopDownWallTheme,
+} from "../topDownTiles16Bit.ts";
+import { ITEM_MATRICES } from "../pixelSprites.ts";
 
 const IDLE_INPUT: FreeGameInput = {
   dx: 0,
@@ -434,5 +446,295 @@ describe("freeStage 16-bit engine", () => {
     renderFreeFrame(mock.ctx, st, def, 3500);
     expect(mock.getCounts()).toEqual({ saveCount: 1, restoreCount: 1 });
     expect(mock.textCalls.some((t) => t.includes("ПОБЕДА"))).toBe(true);
+  });
+
+  it("centers 8x8 collectibles, clamps against adjacent water edges, and avoids pitch-black floor tiles", () => {
+    const def = makeFreeGameFixture("pulse");
+    const st = createFreeGameState(def, 0, { showIntroCard: false });
+    const stage = st.stageState.stage;
+
+    // 8x8 crystal at tile (5, 5): hitbox (5*16+3, 5*16+3, 10, 10), center at 5*16+8 = 88
+    const crystalLayout = computeFreeEntityDrawLayout(
+      stage,
+      5 * FREE_TILE_SIZE + 3,
+      5 * FREE_TILE_SIZE + 3,
+      10,
+      10,
+      ITEM_MATRICES.crystal,
+      0,
+      24,
+      0
+    );
+    expect(crystalLayout.visualCenterX).toBe(5 * FREE_TILE_SIZE + 8);
+    expect(Math.abs(crystalLayout.visualCenterY - (24 + 5 * FREE_TILE_SIZE + 8))).toBeLessThanOrEqual(1);
+    expect(crystalLayout.shadowX).toBeLessThan(crystalLayout.visualCenterX);
+
+    // Adjacent water tile on the right at (6, 5): hero flush on right side of tile (5,5) must not overhang into water
+    const waterStage = {
+      ...stage,
+      tiles: stage.tiles.map((row, ry) =>
+        ry === 5 ? `${row.slice(0, 6)}~${row.slice(7)}` : row
+      ),
+    };
+    const clampedHero = computeFreeEntityDrawLayout(
+      waterStage,
+      5 * FREE_TILE_SIZE + 6,
+      5 * FREE_TILE_SIZE + 3,
+      10,
+      10,
+      ITEM_MATRICES.crystal,
+      0,
+      24,
+      0
+    );
+    expect(clampedHero.spriteX + 5).toBeLessThanOrEqual(6 * FREE_TILE_SIZE - 1);
+
+    // Biome tile rendering never emits pure #000000 checkerboard floor
+    for (const biome of ["space", "forest", "lava", "snow", "underwater"] as const) {
+      const fills: string[] = [];
+      const tileCtx = {
+        fillStyle: "",
+        fillRect: () => {
+          fills.push(String(tileCtx.fillStyle).toUpperCase());
+        },
+      } as unknown as CanvasRenderingContext2D;
+      const vp = deriveVisualPalette(def.palette, biome, def.hero.color);
+      const biomeStageState = {
+        ...st.stageState,
+        stage: { ...waterStage, biome },
+      };
+      renderTopDownTiles(tileCtx, biomeStageState, vp, 0, 24, 1000);
+      expect(fills.length).toBeGreaterThan(20);
+      expect(fills.includes("#000000")).toBe(false);
+    }
+  });
+
+  it("picks varied zero-emoji Game Over copy and tracks stageAttempts across retry & next stage", () => {
+    const c1 = pickGameOverCopy("hp_zero", "Лисёнок", 101, 1);
+    const c2 = pickGameOverCopy("hp_zero", "Лисёнок", 101, 2);
+    const t1 = pickGameOverCopy("timer_out", "Лисёнок", 101, 1);
+    const k1 = pickGameOverCopy("caught", "Лисёнок", 101, 1);
+
+    expect(c1.headline).not.toContain("КОНЧИЛИСЬ СЕРДЦА");
+    expect(c2.headline).not.toContain("КОНЧИЛИСЬ СЕРДЦА");
+    expect(c1.headline).not.toBe(c2.headline);
+    expect(t1.headline).toContain("ВРЕМЯ");
+    expect(k1.subtitle).toContain("Лисёнок");
+    expect(hasEmoji(JSON.stringify([c1, c2, t1, k1]))).toBe(false);
+
+    const def = makeFreeGameFixture("shoot");
+    const st = createFreeGameState(def, 0, { showIntroCard: false });
+    expect(st.stageAttempts).toBe(1);
+    stepFreeGame(st, def, { ...IDLE_INPUT, resetPressed: true }, 0.02);
+    expect(st.stageAttempts).toBe(2);
+
+    // Advancing to stage 1 resets stageAttempts to 1
+    for (let i = 0; i < 90; i += 1) {
+      const sfx = stepFreeGame(st, def, { ...IDLE_INPUT, dx: 1 }, 0.02);
+      if (sfx.includes("levelClear")) break;
+    }
+    for (let i = 0; i < 120; i += 1) {
+      stepFreeGame(st, def, IDLE_INPUT, 0.02);
+      if (st.stageIndex === 1 && st.levelTransitionT <= 0) break;
+    }
+    expect(st.stageIndex).toBe(1);
+    expect(st.stageAttempts).toBe(1);
+  });
+
+  it("renders high-contrast hero and enemy projectiles in freeStage with dark outline, white core, and save/restore = 1", () => {
+    const def = makeFreeGameFixture("shoot");
+    const st = createFreeGameState(def, 1, { showIntroCard: false });
+    st.stageState.projectiles = [
+      { id: 1, fromHero: true, x: 48, y: 48, vx: 120, vy: 0, ttl: 1 },
+      { id: 2, fromHero: false, x: 72, y: 56, vx: -90, vy: 20, ttl: 1 },
+    ];
+
+    let saveCount = 0;
+    let restoreCount = 0;
+    const fills: string[] = [];
+    const ctx = {
+      canvas: { width: 640, height: 480 },
+      fillStyle: "#000000",
+      strokeStyle: "#000000",
+      lineWidth: 1,
+      globalAlpha: 1,
+      font: "10px monospace",
+      textAlign: "left",
+      textBaseline: "alphabetic",
+      fillRect: () => {
+        fills.push(String(ctx.fillStyle).toUpperCase());
+      },
+      strokeRect: () => {},
+      fillText: () => {},
+      beginPath: () => {},
+      moveTo: () => {},
+      lineTo: () => {},
+      stroke: () => {},
+      arc: () => {},
+      fill: () => {},
+      save: () => { saveCount += 1; },
+      restore: () => { restoreCount += 1; },
+      scale: () => {},
+      translate: () => {},
+      clearRect: () => {},
+    } as unknown as CanvasRenderingContext2D;
+
+    renderFreeFrame(ctx, st, def, 1000);
+    expect(saveCount).toBe(1);
+    expect(restoreCount).toBe(1);
+    expect(fills).toContain("#090D16");
+    expect(fills).toContain("#FFFFFF");
+    expect(fills.some((c) => c === "#FF2E63" || c === "#FF9F1C")).toBe(true);
+  });
+
+  it("renders 11 distinct topDownTiles16Bit wall/floor themes across puzzle and free without #000000", () => {
+    const def = makeFreeGameFixture("pulse");
+    const cases: Array<{
+      biome: "forest" | "underwater" | "sky" | "castle" | "desert" | "snow" | "lava" | "space";
+      tileStyle: "grass" | "stone" | "brick" | "wood_desk" | "metal" | "ice" | "sand" | "dark_rock" | "candy";
+      expected: TopDownWallTheme;
+    }> = [
+      { biome: "forest", tileStyle: "grass", expected: "forest_hedge" },
+      { biome: "underwater", tileStyle: "grass", expected: "coral_reef" },
+      { biome: "sky", tileStyle: "grass", expected: "sky_marble" },
+      { biome: "castle", tileStyle: "stone", expected: "castle_stone" },
+      { biome: "castle", tileStyle: "brick", expected: "brick_wall" },
+      { biome: "castle", tileStyle: "wood_desk", expected: "wood_shelf" },
+      { biome: "space", tileStyle: "metal", expected: "metal_hull" },
+      { biome: "snow", tileStyle: "ice", expected: "ice_crystal" },
+      { biome: "desert", tileStyle: "sand", expected: "desert_sandstone" },
+      { biome: "lava", tileStyle: "dark_rock", expected: "volcanic_rock" },
+      { biome: "forest", tileStyle: "candy", expected: "candy_wafer" },
+    ];
+
+    const seenThemes = new Set<TopDownWallTheme>();
+    const themePalettes = new Map<TopDownWallTheme, Set<string>>();
+
+    for (const c of cases) {
+      const style = {
+        backdrop: "sky_day" as const,
+        bgMotif: c.tileStyle === "wood_desk" ? ("bookshelves" as const) : ("trees" as const),
+        tileStyle: c.tileStyle,
+        propStyle: "flowers" as const,
+        hazardStyle: "thorns" as const,
+      };
+      const theme = resolveTopDownWallTheme(c.biome, style);
+      expect(theme).toBe(c.expected);
+      seenThemes.add(theme);
+
+      const vp = deriveVisualPalette(def.palette, c.biome, def.hero.color, style);
+      const fills = new Set<string>();
+      const ctx = {
+        fillStyle: "",
+        fillRect: () => {
+          fills.add(String(ctx.fillStyle).toUpperCase());
+        },
+      } as unknown as CanvasRenderingContext2D;
+
+      for (const mode of ["puzzle", "free"] as const) {
+        renderTopDownWall16Bit(ctx, {
+          sx: 0,
+          sy: 0,
+          tileSize: mode === "puzzle" ? 24 : 16,
+          tx: 2,
+          ty: 3,
+          theme,
+          style,
+          vp,
+          mode,
+          neighbors: { up: false, down: false, left: true, right: true },
+          nowMs: 1000,
+        });
+        renderTopDownFloor16Bit(ctx, {
+          sx: 0,
+          sy: 24,
+          tileSize: mode === "puzzle" ? 24 : 16,
+          tx: 2,
+          ty: 4,
+          theme,
+          vp,
+          mode,
+          wallAbove: true,
+        });
+      }
+
+      expect(fills.has("#000000")).toBe(false);
+      themePalettes.set(theme, fills);
+    }
+
+    expect(seenThemes.size).toBe(11);
+    expect(themePalettes.get("forest_hedge")).not.toEqual(themePalettes.get("metal_hull"));
+    expect(themePalettes.get("wood_shelf")).not.toEqual(themePalettes.get("ice_crystal"));
+    expect(themePalettes.get("volcanic_rock")).not.toEqual(themePalettes.get("candy_wafer"));
+  });
+
+  it("V2: renders slash, crates, plates, boost/ice, pickups, deliver_n carry, 24x24 boss, weather, and dark lantern with saveCount === 1", () => {
+    const def = makeFreeGameFixture("shoot");
+    def.free!.heroAction = "slash";
+    expect(resolveFreeControlsLabel(def)).toEqual({ aLabel: "УДАР", bLabel: "РЫВОК" });
+
+    const s0 = def.free!.stages[0];
+    s0.tiles[2] = "#.SI+PB........#";
+    s0.base = { x: 6, y: 2 };
+    s0.lighting = "dark";
+    s0.weather = "rain";
+    s0.win = { type: "defeat_boss" };
+    s0.crates = [{ id: "c0", x: 3, y: 4, drop: "shield" }];
+    s0.plates = [{ id: "p0", x: 5, y: 2, effect: "spawn_bonus" }];
+    s0.pickups = [{ id: "pk0", x: 7, y: 4, kind: "magnet" }];
+    s0.boss = {
+      name: "Лесной Голем",
+      sprite: "golem",
+      x: 11,
+      y: 6,
+      hp: 5,
+      pattern: "charge",
+      speed: 0.45,
+    };
+
+    const sim = createFreeGameState(def, 0);
+    sim.stageState.hero.shieldActive = true;
+    sim.stageState.hero.magnetTimer = 4;
+    sim.stageState.hero.carryingSprite = "star";
+    sim.stageState.hero.slashTimer = 0.12;
+
+    let saveCount = 0;
+    let restoreCount = 0;
+    const scaleCalls: Array<[number, number]> = [];
+    const drawnTexts: string[] = [];
+    const ctx = {
+      canvas: { width: 640, height: 480 },
+      fillStyle: "#000000",
+      strokeStyle: "#000000",
+      globalAlpha: 1,
+      lineWidth: 1,
+      font: "",
+      textAlign: "left",
+      textBaseline: "alphabetic",
+      save: () => {
+        saveCount += 1;
+      },
+      restore: () => {
+        restoreCount += 1;
+      },
+      scale: (sx: number, sy: number) => {
+        scaleCalls.push([sx, sy]);
+      },
+      fillRect: () => {},
+      strokeRect: () => {},
+      fillText: (txt: string) => {
+        drawnTexts.push(txt);
+      },
+    } as unknown as CanvasRenderingContext2D;
+
+    stepFreeGame(sim, def, { dx: 1, dy: 0, actionA: true, actionB: false }, 1 / 60);
+    renderFreeFrame(ctx, sim, def, 1200);
+
+    expect(sim.camX).toBe(0);
+    expect(scaleCalls).toEqual([[2.5, 2.5]]);
+    expect(saveCount).toBe(1);
+    expect(restoreCount).toBe(1);
+    expect(drawnTexts.some((t) => t.includes("Лесной Голем"))).toBe(true);
+    expect(drawnTexts.some((t) => t.includes("БОСС 5/5"))).toBe(true);
   });
 });

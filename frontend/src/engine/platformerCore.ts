@@ -379,6 +379,8 @@ function buildLevelFields(
     return acc + count;
   }, 0);
 
+  const activeBossDef = def.subgenre === "runner" ? undefined : level.boss;
+
   return {
     levelIndex: idx,
     totalLevels: levels.length,
@@ -453,16 +455,16 @@ function buildLevelFields(
       phase: index * 1.1,
       alive: true,
     })),
-    boss: level.boss
+    boss: activeBossDef
       ? {
-          x: level.boss.x,
-          y: level.boss.y,
-          baseX: level.boss.x,
-          baseY: level.boss.y,
+          x: activeBossDef.x,
+          y: activeBossDef.y,
+          baseX: activeBossDef.x,
+          baseY: activeBossDef.y,
           vy: 0,
           dir: -1,
-          hp: level.boss.hp,
-          maxHp: level.boss.hp,
+          hp: activeBossDef.hp,
+          maxHp: activeBossDef.hp,
           phase: 0,
           hopCooldown: 0.8,
           hitFlashT: 0,
@@ -488,7 +490,7 @@ function buildLevelFields(
     muzzleFlashT: 0,
     coinBounceT: 0,
     keyBounceT: 0,
-    bossGhostHp: level.boss ? level.boss.hp : 0,
+    bossGhostHp: activeBossDef ? activeBossDef.hp : 0,
     prevVxSign: 0,
     animTime: 0,
     squashX: 1,
@@ -2073,41 +2075,90 @@ export function renderPlatformerFrame(
   // 11c. Enemy & boss death animations (16-bit stomp puffs, blasts, cascading boss finale)
   renderDeathEffects16Bit(ctx, state.deathEffects, cx, cy, 2);
 
-  // 12. Projectiles (8x8 in 320x240)
+  // 12. Projectiles (high-contrast dark-outlined bolts, radial halo, 3-step comet trail, white core)
+  const projPulse = Math.floor(nowMs / 90) % 2 === 0;
   for (const proj of state.projectiles) {
-    const pm = PROJECTILE_MATRICES[proj.kind] ?? PROJECTILE_MATRICES.star;
     const projPrimary =
       proj.kind === "snowball"
-        ? "#D4F0F2"
+        ? "#38BDF8"
         : proj.kind === "laser"
-          ? "#50B7F9"
+          ? "#38BDF8"
           : proj.kind === "fireball"
-            ? "#D95724"
-            : vp.accent;
+            ? "#FF5722"
+            : "#FACC15";
+    const glowColor =
+      proj.kind === "snowball" || proj.kind === "laser"
+        ? "#38BDF8"
+        : proj.kind === "fireball"
+          ? "#FF6B2B"
+          : "#FDE047";
     const projPx = (proj.x - cx) * 2;
     const projPy = (proj.y - cy) * 2;
-    // 2-3 fading trail pixels behind projectile
+    const centerPx = Math.round(projPx + 4);
+    const centerPy = Math.round(projPy + 4);
+
+    // 2-3 dark-backed fading trail pixels behind projectile
     if (proj.trail && proj.trail.length > 0) {
       const prevAlpha = typeof ctx.globalAlpha === "number" ? ctx.globalAlpha : 1;
       for (let ti = 0; ti < proj.trail.length; ti += 1) {
         const tp = proj.trail[ti];
         const ratio = (ti + 1) / (proj.trail.length + 1);
-        ctx.globalAlpha = prevAlpha * (0.45 * ratio);
+        const ts = ti === 0 ? 3 : 4;
+        const tpx = Math.round((tp.x - cx) * 2) + 2;
+        const tpy = Math.round((tp.y - cy) * 2) + 2;
+        ctx.globalAlpha = prevAlpha * (0.72 * ratio);
+        if (ti >= proj.trail.length - 2) {
+          ctx.fillStyle = "#090D16";
+          ctx.fillRect(tpx - 1, tpy - 1, ts + 2, ts + 2);
+        }
         ctx.fillStyle = ti === proj.trail.length - 1 ? "#FFFFFF" : projPrimary;
-        const ts = ti === 0 ? 2 : 3;
-        ctx.fillRect(Math.round((tp.x - cx) * 2) + 2, Math.round((tp.y - cy) * 2) + 2, ts, ts);
+        ctx.fillRect(tpx, tpy, ts, ts);
       }
       ctx.globalAlpha = prevAlpha;
     }
-    renderPixelGlow16Bit(ctx, projPx + 4, projPy + 4, 6, projPrimary, 0.22);
-    drawPixelSprite16Bit(ctx, pm, projPx, projPy, {
+
+    renderPixelGlow16Bit(ctx, centerPx, centerPy, 10, glowColor, 0.38);
+
+    if (proj.kind === "laser") {
+      const dirSign = proj.vx >= 0 ? 1 : -1;
+      const flareX = dirSign > 0 ? centerPx - 9 : centerPx + 6;
+      ctx.fillStyle = "#090D16";
+      ctx.fillRect(centerPx - 7, centerPy - 4, 14, 8);
+      ctx.fillStyle = projPulse ? "#00E5FF" : "#38BDF8";
+      ctx.fillRect(centerPx - 6, centerPy - 3, 12, 6);
+      ctx.fillStyle = "#FFFFFF";
+      ctx.fillRect(centerPx - 4, centerPy - 1, 8, 2);
+      ctx.fillStyle = projPulse ? "#FFFFFF" : "#7DD3FC";
+      ctx.fillRect(flareX, centerPy - 1, 3, 2);
+      continue;
+    }
+
+    const pm = PROJECTILE_MATRICES[proj.kind] ?? PROJECTILE_MATRICES.star;
+    const drawW = (pm[0]?.length ?? 4) * 2;
+    const drawH = pm.length * 2;
+    const drawX = Math.round(centerPx - drawW / 2);
+    const drawY = Math.round(centerPy - drawH / 2);
+
+    ctx.fillStyle = "#090D16";
+    ctx.fillRect(drawX - 1, drawY, drawW + 2, drawH);
+    ctx.fillRect(drawX, drawY - 1, drawW, drawH + 2);
+
+    drawPixelSprite16Bit(ctx, pm, drawX, drawY, {
       primary: projPrimary,
       primaryLight: "#FFFFFF",
-      primaryDark: vp.accentDark,
-      accent: "#FFF4C2",
+      primaryDark:
+        proj.kind === "snowball"
+          ? "#0369A1"
+          : proj.kind === "fireball"
+            ? "#9A3412"
+            : "#B45309",
+      accent: proj.kind === "snowball" ? "#0284C7" : "#FDE047",
+      outline: "#090D16",
       flipX: proj.vx < 0,
       scale: 2,
     });
+    ctx.fillStyle = "#FFFFFF";
+    ctx.fillRect(centerPx - 1, centerPy - 1, 2, 2);
   }
 
   // 13. Hero (12x12 at scale 2 = 24x24, customSpriteHalf fallback, paper-doll gear, ghost trail, contact shadow)

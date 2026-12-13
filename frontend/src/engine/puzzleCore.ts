@@ -45,6 +45,12 @@ import {
   renderStoryIntroCard16Bit,
   stepStoryIntroCard,
 } from "./storyIntroCard.ts";
+import {
+  renderTopDownFloor16Bit,
+  renderTopDownWall16Bit,
+  resolvePuzzleOuterFrameColor,
+  resolveTopDownWallTheme,
+} from "./topDownTiles16Bit.ts";
 import { renderVictoryScreen16Bit } from "./victoryScreen.ts";
 
 export const PUZZLE_VIEW_W = 160;
@@ -620,8 +626,10 @@ export function renderPuzzleFrame(
     ctx.scale(scaleX / 2, scaleY / 2);
   }
 
+  const wallTheme = resolveTopDownWallTheme(room.biome, vs);
+
   // 1. Dark themed outer room frame (no scroll)
-  ctx.fillStyle = shadeHex(vp.skyTop, -32);
+  ctx.fillStyle = resolvePuzzleOuterFrameColor(wallTheme, vp);
   ctx.fillRect(0, 0, RENDER_W, RENDER_H);
   ctx.fillStyle = vp.platOutline;
   ctx.fillRect(offsetX - 4, offsetY - 4, boardW + 8, boardH + 8);
@@ -635,15 +643,24 @@ export function renderPuzzleFrame(
       const isBroken = brokenSet.has(coordKey(x, y));
 
       if (ch === "#") {
-        // 3/4 wall: top cap + shaded facade
-        ctx.fillStyle = vp.platBodyDark;
-        ctx.fillRect(tx, ty, tileSize, tileSize);
-        ctx.fillStyle = vp.platTopLight;
-        ctx.fillRect(tx + 1, ty + 1, tileSize - 2, Math.floor(tileSize * 0.45));
-        ctx.fillStyle = vp.platOutline;
-        ctx.fillRect(tx, ty + Math.floor(tileSize * 0.48), tileSize, 2);
-        ctx.fillStyle = "rgba(0,0,0,0.22)";
-        ctx.fillRect(tx + 1, ty + tileSize - 3, tileSize - 2, 2);
+        renderTopDownWall16Bit(ctx, {
+          sx: tx,
+          sy: ty,
+          tileSize,
+          tx: x,
+          ty: y,
+          theme: wallTheme,
+          style: vs,
+          vp,
+          mode: "puzzle",
+          neighbors: {
+            up: getRoomTile(room, x, y - 1) === "#",
+            down: getRoomTile(room, x, y + 1) === "#",
+            left: getRoomTile(room, x - 1, y) === "#",
+            right: getRoomTile(room, x + 1, y) === "#",
+          },
+          nowMs,
+        });
       } else if (ch === "X" || isBroken) {
         // Dark pit
         ctx.fillStyle = "#0B0F16";
@@ -651,18 +668,18 @@ export function renderPuzzleFrame(
         ctx.fillStyle = "rgba(255,255,255,0.06)";
         ctx.fillRect(tx + 2, ty + 2, tileSize - 4, 2);
       } else {
-        // Base textured floor matching tileStyle
-        const checker = (x + y) % 2 === 0;
-        ctx.fillStyle = checker ? vp.skyMid : shadeHex(vp.skyMid, -10);
-        ctx.fillRect(tx, ty, tileSize, tileSize);
-        ctx.fillStyle = "rgba(255,255,255,0.06)";
-        ctx.fillRect(tx + 2, ty + 2, 3, 2);
-
-        // 2px drop shadow from wall immediately above
-        if (getRoomTile(room, x, y - 1) === "#") {
-          ctx.fillStyle = "rgba(10, 14, 22, 0.34)";
-          ctx.fillRect(tx, ty, tileSize, 2);
-        }
+        // Base textured chamber floor matching wallTheme
+        renderTopDownFloor16Bit(ctx, {
+          sx: tx,
+          sy: ty,
+          tileSize,
+          tx: x,
+          ty: y,
+          theme: wallTheme,
+          vp,
+          mode: "puzzle",
+          wallAbove: getRoomTile(room, x, y - 1) === "#",
+        });
 
         if (ch === "I") {
           // Ice tile with diagonal pixel glints

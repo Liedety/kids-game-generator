@@ -10,9 +10,38 @@ import {
   WorldPaletteSchema,
 } from "./sprites.js";
 
-export const FREE_HERO_ACTIONS = ["shoot", "pulse"] as const;
+export const FREE_HERO_ACTIONS = ["shoot", "pulse", "slash"] as const;
 export const FreeHeroActionSchema = z.enum(FREE_HERO_ACTIONS);
 export type FreeHeroAction = z.infer<typeof FreeHeroActionSchema>;
+
+export const FREE_POWERUP_TYPES = ["shield", "magnet", "speed", "heart"] as const;
+export const FreePowerUpTypeSchema = z.enum(FREE_POWERUP_TYPES);
+export type FreePowerUpType = z.infer<typeof FreePowerUpTypeSchema>;
+
+export const FREE_STAGE_FEATURES = ["crates", "plates", "boosts", "ice"] as const;
+export const FreeStageFeatureSchema = z.enum(FREE_STAGE_FEATURES);
+export type FreeStageFeature = z.infer<typeof FreeStageFeatureSchema>;
+
+export const FREE_LIGHTING_TYPES = ["normal", "dark"] as const;
+export const FreeLightingTypeSchema = z.enum(FREE_LIGHTING_TYPES);
+export type FreeLightingType = z.infer<typeof FreeLightingTypeSchema>;
+
+export const FREE_BOSS_PATTERNS = ["charge", "burst", "orbit"] as const;
+export const FreeBossPatternSchema = z.enum(FREE_BOSS_PATTERNS);
+export type FreeBossPattern = z.infer<typeof FreeBossPatternSchema>;
+
+export const FREE_CRATE_DROPS = ["coin", "heart", "shield", "magnet", "speed"] as const;
+export const FreeCrateDropSchema = z.enum(FREE_CRATE_DROPS);
+export type FreeCrateDrop = z.infer<typeof FreeCrateDropSchema>;
+
+export const FREE_PLATE_EFFECTS = [
+  "spawn_bonus",
+  "enemies_flee",
+  "speed_up",
+  "open_exit",
+] as const;
+export const FreePlateEffectSchema = z.enum(FREE_PLATE_EFFECTS);
+export type FreePlateEffect = z.infer<typeof FreePlateEffectSchema>;
 
 export const FREE_ENTITY_ROLES = ["enemy", "item", "hazard"] as const;
 export const FreeEntityRoleSchema = z.enum(FREE_ENTITY_ROLES);
@@ -59,6 +88,8 @@ export const FREE_WIN_TYPES = [
   "reach_exit",
   "survive_seconds",
   "defeat_n",
+  "deliver_n",
+  "defeat_boss",
 ] as const;
 export const FreeWinTypeSchema = z.enum(FREE_WIN_TYPES);
 export type FreeWinType = z.infer<typeof FreeWinTypeSchema>;
@@ -88,7 +119,7 @@ export type FreeTriggerThen = z.infer<typeof FreeTriggerThenSchema>;
 export const FREE_ENTITY_ID_REGEX = /^[a-z][a-z0-9_]{1,15}$/;
 const CUSTOM_SPRITE_REF_REGEX = /^custom:[01]$/;
 const FREE_CUSTOM_HALF_ROW_REGEX = /^[.1234]{6}$/;
-const FREE_TILE_ROW_REGEX = /^[#.~=ES]+$/;
+const FREE_TILE_ROW_REGEX = /^[#.~=ESBIP+]+$/;
 
 const VALID_ENTITY_SPRITES = new Set<string>([...ENEMY_SPRITES, ...ITEM_SPRITES]);
 
@@ -179,6 +210,14 @@ export const FreeTriggerSchema = z.object({
 });
 export type FreeTrigger = z.infer<typeof FreeTriggerSchema>;
 
+export const FreeBossBlueprintSchema = z.object({
+  name: z.string().trim().min(2).max(28),
+  sprite: z.enum(ENEMY_SPRITES),
+  pattern: FreeBossPatternSchema.default("charge"),
+  hp: z.number().int().min(4).max(8).default(5),
+});
+export type FreeBossBlueprint = z.infer<typeof FreeBossBlueprintSchema>;
+
 export const FreeStageBlueprintSchema = z.object({
   name: z.string().trim().min(2).max(40),
   biome: BiomeTypeSchema.default("forest"),
@@ -192,6 +231,9 @@ export const FreeStageBlueprintSchema = z.object({
   triggers: z.array(FreeTriggerSchema).max(3).default([]),
   difficulty: z.number().min(0.6).max(1.5).default(1.0),
   seed: z.number().int().min(1).max(999999).optional(),
+  lighting: FreeLightingTypeSchema.optional(),
+  features: z.array(FreeStageFeatureSchema).max(3).optional(),
+  boss: FreeBossBlueprintSchema.optional(),
 });
 export type FreeStageBlueprint = z.infer<typeof FreeStageBlueprintSchema>;
 
@@ -261,13 +303,13 @@ export const FreeBlueprintSchema = FreeBlueprintBaseSchema.superRefine((bp, ctx)
           message: `win.target "${stage.win.target}" не найден в entities[]`,
         });
       } else if (
-        stage.win.type === "collect_n" &&
+        (stage.win.type === "collect_n" || stage.win.type === "deliver_n") &&
         targetEntity.behavior !== "collectible"
       ) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
           path: ["stages", sIdx, "win", "target"],
-          message: `Для collect_n сущность "${targetEntity.id}" должна иметь behavior="collectible"`,
+          message: `Для ${stage.win.type} сущность "${targetEntity.id}" должна иметь behavior="collectible"`,
         });
       } else if (
         stage.win.type === "defeat_n" &&
@@ -332,6 +374,41 @@ export const FreeEntityInstanceSchema = z.object({
 });
 export type FreeEntityInstance = z.infer<typeof FreeEntityInstanceSchema>;
 
+export const FreeCrateDefSchema = z.object({
+  id: z.string().min(1).max(32),
+  x: z.number().int().min(0).max(FREE_MAX_GRID_WIDTH - 1),
+  y: z.number().int().min(0).max(FREE_MAX_GRID_HEIGHT - 1),
+  drop: FreeCrateDropSchema.default("coin"),
+});
+export type FreeCrateDef = z.infer<typeof FreeCrateDefSchema>;
+
+export const FreePlateDefSchema = z.object({
+  id: z.string().min(1).max(32),
+  x: z.number().int().min(0).max(FREE_MAX_GRID_WIDTH - 1),
+  y: z.number().int().min(0).max(FREE_MAX_GRID_HEIGHT - 1),
+  effect: FreePlateEffectSchema.default("spawn_bonus"),
+});
+export type FreePlateDef = z.infer<typeof FreePlateDefSchema>;
+
+export const FreePickupDefSchema = z.object({
+  id: z.string().min(1).max(32),
+  x: z.number().int().min(0).max(FREE_MAX_GRID_WIDTH - 1),
+  y: z.number().int().min(0).max(FREE_MAX_GRID_HEIGHT - 1),
+  kind: FreePowerUpTypeSchema,
+});
+export type FreePickupDef = z.infer<typeof FreePickupDefSchema>;
+
+export const FreeBossDefSchema = z.object({
+  name: z.string().trim().min(2).max(28),
+  sprite: z.enum(ENEMY_SPRITES),
+  x: z.number().min(0).max(FREE_MAX_GRID_WIDTH - 1),
+  y: z.number().min(0).max(FREE_MAX_GRID_HEIGHT - 1),
+  hp: z.number().int().min(4).max(8),
+  pattern: FreeBossPatternSchema,
+  speed: z.number().min(0.25).max(0.75),
+});
+export type FreeBossDef = z.infer<typeof FreeBossDefSchema>;
+
 export const FreeStageDefSchema = z
   .object({
     name: z.string().trim().min(1).max(40),
@@ -345,6 +422,12 @@ export const FreeStageDefSchema = z
     tiles: z.array(z.string().min(8).max(FREE_MAX_GRID_WIDTH)).min(8).max(FREE_MAX_GRID_HEIGHT),
     spawn: FreeTileCoordSchema,
     exit: FreeExitDefSchema.optional(),
+    base: FreeTileCoordSchema.optional(),
+    lighting: FreeLightingTypeSchema.optional(),
+    crates: z.array(FreeCrateDefSchema).max(12).optional(),
+    plates: z.array(FreePlateDefSchema).max(4).optional(),
+    pickups: z.array(FreePickupDefSchema).max(8).optional(),
+    boss: FreeBossDefSchema.optional(),
     instances: z.array(FreeEntityInstanceSchema).max(FREE_MAX_INSTANCES),
     win: FreeWinRuleSchema,
     lose: z.array(FreeLoseRuleSchema).min(1).max(2),
@@ -400,6 +483,22 @@ export const FreeStageDefSchema = z
         code: z.ZodIssueCode.custom,
         path: ["exit"],
         message: "Координаты exit должны находиться на проходимом тайле",
+      });
+    }
+
+    if (stage.base && !isWalkable(stage.base.x, stage.base.y)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["base"],
+        message: "Координаты base должны находиться на проходимом тайле",
+      });
+    }
+
+    if (stage.boss && !isWalkable(Math.floor(stage.boss.x), Math.floor(stage.boss.y))) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["boss"],
+        message: "Координаты boss должны находиться на проходимом тайле",
       });
     }
 

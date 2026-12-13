@@ -190,6 +190,44 @@ export function checkFreeStageBfs(stage: FreeStageDef): FreeBfsCheckResult {
       needed
     );
     estimatedMinSeconds = Math.max(4, (tourTiles * 1.25) / tilesPerSec);
+  } else if (win.type === "deliver_n") {
+    const base = stage.base ?? stage.spawn;
+    const baseDist = tileDist(base.x, base.y);
+    if (baseDist < 0) {
+      reasons.push("База доставки (base) недостижима от точки старта по BFS");
+    }
+    const matching = stage.instances.filter(
+      (i) =>
+        i.behavior === "collectible" &&
+        (win.target === undefined || i.entityId === win.target)
+    );
+    const reachable = matching.filter((i) => tileDist(i.x, i.y) >= 0);
+    const needed = win.n ?? 1;
+    if (reachable.length < needed) {
+      reasons.push(
+        `Достижимых предметов для deliver_n недостаточно (${reachable.length} < ${needed})`
+      );
+    }
+    const sorted = [...reachable]
+      .map((r) => Math.abs(r.x - base.x) + Math.abs(r.y - base.y))
+      .sort((a, b) => a - b)
+      .slice(0, needed);
+    const roundTripTiles =
+      (sorted.reduce((sum, d) => sum + d * 2, 0) + Math.max(0, baseDist));
+    estimatedMinSeconds = Math.max(6, (roundTripTiles * 1.25) / tilesPerSec);
+  } else if (win.type === "defeat_boss") {
+    if (!stage.boss) {
+      reasons.push("Цель defeat_boss требует наличие boss на этапе");
+    } else {
+      const bossDist = tileDist(stage.boss.x, stage.boss.y);
+      if (bossDist < 0) {
+        reasons.push("Босс недостижим от точки старта по BFS");
+      }
+      estimatedMinSeconds = Math.max(
+        8,
+        (bossDist * 1.2) / tilesPerSec + stage.boss.hp * 1.8
+      );
+    }
   } else if (win.type === "defeat_n") {
     const matching = stage.instances.filter(
       (i) =>
@@ -467,6 +505,23 @@ class AStarBuffers {
       const nty = Math.floor((proj.y + proj.vy * 0.18) / FREE_TILE_SIZE);
       addSplash(ntx, nty, 8, 2);
     }
+
+    if (state.boss && state.boss.alive) {
+      const btx = Math.floor((state.boss.x + state.boss.w / 2) / FREE_TILE_SIZE);
+      const bty = Math.floor((state.boss.y + state.boss.h / 2) / FREE_TILE_SIZE);
+      const urgentBoss =
+        state.boss.aiState === "telegraph" || state.boss.aiState === "attack";
+      addSplash(btx, bty, urgentBoss ? 18 : 12, urgentBoss ? 7 : 4);
+    }
+
+    for (const crate of state.crates) {
+      if (crate.broken) continue;
+      const ctx = Math.floor((crate.x + crate.w / 2) / FREE_TILE_SIZE);
+      const cty = Math.floor((crate.y + crate.h / 2) / FREE_TILE_SIZE);
+      if (ctx >= 0 && cty >= 0 && ctx < w && cty < h) {
+        danger[cty * w + ctx] += 18;
+      }
+    }
   }
 
   findPath(
@@ -739,7 +794,7 @@ export function runFreeBotSimulation(
   let path: number[] = [];
   let pathCursor = 0;
   let replanCountdown = 0;
-  let lastObjective: "collect" | "exit" | "defeat" | "survive" | "" = "";
+  let lastObjective: "collect" | "deliver" | "exit" | "defeat" | "boss" | "survive" | "" = "";
   let lastHeroX = state.hero.x;
   let lastHeroY = state.hero.y;
   let stuckTicks = 0;
@@ -788,13 +843,17 @@ export function runFreeBotSimulation(
 
     // Determine primary objective mode
     const win = stage.win;
-    let activeObjective: "collect" | "exit" | "defeat" | "survive" = "survive";
+    let activeObjective: "collect" | "deliver" | "exit" | "defeat" | "boss" | "survive" = "survive";
     let targetEntityId: string | undefined = win.target;
 
     if (win.type === "collect_n") {
       activeObjective = "collect";
+    } else if (win.type === "deliver_n") {
+      activeObjective = state.hero.carryingEntityId !== null ? "deliver" : "collect";
     } else if (win.type === "defeat_n") {
       activeObjective = "defeat";
+    } else if (win.type === "defeat_boss") {
+      activeObjective = "boss";
     } else if (win.type === "survive_seconds") {
       activeObjective = "survive";
     } else if (win.type === "reach_exit") {
@@ -884,26 +943,87 @@ export function runFreeBotSimulation(
       input.actionA = true;
     }
 
-    // Special engagement logic for defeat_n when in shooting range with LOS
-    let engagedShooterTarget: FreeEntityRuntime | null = null;
-    if (activeObjective === "defeat" && shootSuppressTicks <= 0) {
-      const targetEnemy = findNearestEntity(
-        state.entities,
-        hx,
-        hy,
-        (e) =>
-          e.alive &&
-          !e.collected &&
-          e.role === "enemy" &&
-          e.behavior !== "collectible" &&
-          (targetEntityId === undefined || e.entityId === targetEntityId)
-      );
-      if (targetEnemy) {
-        const ex = targetEnemy.x + targetEnemy.w / 2;
-        const ey = targetEnemy.y + targetEnemy.h / 2;
-        const dist = Math.hypot(ex - hx, ey - hy);
-        if (dist <= 132 && hasFreeLineOfSight(stage, hx, hy, ex, ey)) {
-          const curHpSum = computeTargetEnemyHpSum(state.entities, targetEntityId);
+    // Slash deflects incoming enemy bullets in melee range
+    if (state.hero.action === "slash" && state.hero.actionCooldown <= 0 && !state.passiveThreats) {
+      for (const proj of state.projectiles) {
+        if (proj.fromHero) continue;
+        const pd = Math.hypot(proj.x - hx, proj.y - hy);
+        if (pd <= 23) {
+          input.dx = (proj.x - hx) / (pd || 1);
+          input.dy = (proj.y - hy) / (pd || 1);
+          input.actionA = true;
+          break;
+        }
+      }
+    }
+
+    // Special engagement logic for defeat_n and defeat_boss (supports shoot and slash)
+    let engagedCombatTarget = false;
+    if ((activeObjective === "defeat" || activeObjective === "boss") && shootSuppressTicks <= 0) {
+      let targetX = 0;
+      let targetY = 0;
+      let targetBehavior: string = "patrol";
+      let hasTarget = false;
+      let bossTelegraph = false;
+
+      if (activeObjective === "boss") {
+        if (state.boss && state.boss.alive) {
+          targetX = state.boss.x + state.boss.w / 2;
+          targetY = state.boss.y + state.boss.h / 2;
+          targetBehavior = "chase";
+          hasTarget = true;
+          bossTelegraph =
+            state.boss.aiState === "telegraph" || state.boss.aiState === "attack";
+        }
+      } else {
+        const targetEnemy = findNearestEntity(
+          state.entities,
+          hx,
+          hy,
+          (e) =>
+            e.alive &&
+            !e.collected &&
+            e.role === "enemy" &&
+            e.behavior !== "collectible" &&
+            (targetEntityId === undefined || e.entityId === targetEntityId)
+        );
+        if (targetEnemy) {
+          targetX = targetEnemy.x + targetEnemy.w / 2;
+          targetY = targetEnemy.y + targetEnemy.h / 2;
+          targetBehavior = targetEnemy.behavior;
+          hasTarget = true;
+        }
+      }
+
+      if (hasTarget) {
+        const dist = Math.hypot(targetX - hx, targetY - hy);
+        const nx = (targetX - hx) / (dist || 1);
+        const ny = (targetY - hy) / (dist || 1);
+
+        if (state.hero.action === "slash") {
+          const meleeRange = activeObjective === "boss" ? 28 : 24;
+          if (dist <= meleeRange) {
+            engagedCombatTarget = true;
+            if (bossTelegraph && !state.passiveThreats) {
+              input.dx = -ny;
+              input.dy = nx;
+              if (dist < 22 && state.hero.dashCooldown <= 0) {
+                input.actionB = true;
+              }
+            } else if (state.hero.actionCooldown <= 0) {
+              input.dx = nx;
+              input.dy = ny;
+              input.actionA = true;
+            } else {
+              input.dx = -ny;
+              input.dy = nx;
+            }
+          }
+        } else if (dist <= 134 && hasFreeLineOfSight(stage, hx, hy, targetX, targetY)) {
+          const curHpSum =
+            activeObjective === "boss"
+              ? (state.boss?.hp ?? 0)
+              : computeTargetEnemyHpSum(state.entities, targetEntityId);
           if (lastTrackedEnemyHp === -1 || curHpSum < lastTrackedEnemyHp) {
             lastTrackedEnemyHp = curHpSum;
             engagedNoProgressTicks = 0;
@@ -912,16 +1032,11 @@ export function runFreeBotSimulation(
           }
 
           if (engagedNoProgressTicks >= 45) {
-            // Shots are clipping a corner or blocked — yield to A* to close in cleanly
             shootSuppressTicks = 30;
             engagedNoProgressTicks = 0;
             replanCountdown = 0;
           } else {
-            engagedShooterTarget = targetEnemy;
-            const nx = (ex - hx) / (dist || 1);
-            const ny = (ey - hy) / (dist || 1);
-
-            // Check incoming enemy projectile for perpendicular dodge
+            engagedCombatTarget = true;
             let dodgeX = 0;
             let dodgeY = 0;
             let urgentBullet = false;
@@ -942,8 +1057,8 @@ export function runFreeBotSimulation(
 
             const shouldKeepDistance =
               !state.passiveThreats &&
-              targetEnemy.behavior !== "turret" &&
-              targetEnemy.behavior !== "flee";
+              targetBehavior !== "turret" &&
+              targetBehavior !== "flee";
 
             if (state.hero.actionCooldown <= 0 && !urgentBullet) {
               input.dx = nx;
@@ -955,10 +1070,10 @@ export function runFreeBotSimulation(
               if (urgentBullet && state.hero.dashCooldown <= 0) {
                 input.actionB = true;
               }
-            } else if (shouldKeepDistance && dist < 38) {
+            } else if (shouldKeepDistance && dist < (activeObjective === "boss" ? 44 : 38)) {
               input.dx = -nx;
               input.dy = -ny;
-              if (dist < 22 && state.hero.dashCooldown <= 0) {
+              if (dist < 24 && state.hero.dashCooldown <= 0) {
                 input.actionB = true;
               }
             } else if (dist > 84 || (state.passiveThreats && dist > 28)) {
@@ -976,7 +1091,7 @@ export function runFreeBotSimulation(
       }
     }
 
-    if (!engagedShooterTarget) {
+    if (!engagedCombatTarget) {
       // Replan A* periodically or when path exhausted / stuck / objective changed / threat close
       replanCountdown -= 1;
       const urgentThreatReplan =
@@ -1013,9 +1128,16 @@ export function runFreeBotSimulation(
             goalTx = Math.floor((item.x + item.w / 2) / FREE_TILE_SIZE);
             goalTy = Math.floor((item.y + item.h / 2) / FREE_TILE_SIZE);
           }
+        } else if (activeObjective === "deliver") {
+          const base = stage.base ?? stage.spawn;
+          goalTx = base.x;
+          goalTy = base.y;
         } else if (activeObjective === "exit" && stage.exit) {
           goalTx = stage.exit.x;
           goalTy = stage.exit.y;
+        } else if (activeObjective === "boss" && state.boss && state.boss.alive) {
+          goalTx = Math.floor((state.boss.x + state.boss.w / 2) / FREE_TILE_SIZE);
+          goalTy = Math.floor((state.boss.y + state.boss.h / 2) / FREE_TILE_SIZE);
         } else if (activeObjective === "defeat") {
           const heroBfsDist = buffers.computeBfsDistancesInPlace(heroTx, heroTy);
           const foe = findNearestEntity(
@@ -1078,6 +1200,26 @@ export function runFreeBotSimulation(
           const mag = Math.hypot(ddx, ddy) || 1;
           input.dx = ddx / mag;
           input.dy = ddy / mag;
+        }
+      }
+
+      // If stuck against a breakable crate, smash through it
+      if (stuckTicks >= 10) {
+        for (const crate of state.crates) {
+          if (crate.broken) continue;
+          const cdx = crate.x + crate.w / 2 - hx;
+          const cdy = crate.y + crate.h / 2 - hy;
+          const cd = Math.hypot(cdx, cdy);
+          if (cd <= 20) {
+            input.dx = cdx / (cd || 1);
+            input.dy = cdy / (cd || 1);
+            if (state.hero.actionCooldown <= 0) {
+              input.actionA = true;
+            } else if (state.hero.dashCooldown <= 0) {
+              input.actionB = true;
+            }
+            break;
+          }
         }
       }
 

@@ -18,6 +18,13 @@ import { FREE_ARCHETYPES, selectAndThemeFreeArchetype } from "../services/freeAr
 import { validateFreeGame } from "../services/freeValidator.js";
 import { generateGame } from "../services/gameGenerator.js";
 import { reviseGame } from "../services/gameReviser.js";
+import {
+  applyFreeV2Policies,
+  buildStarterIdeasHint,
+  enforceThemeAppropriateFirstLayout,
+  freeGenreHandler,
+  generateFreeGameWithPipeline,
+} from "../services/genres/freeGenre.js";
 import { GENRE_REGISTRY } from "../services/genres/index.js";
 import { LlmClient } from "../services/llmClient.js";
 import { createModerationService } from "../services/moderationService.js";
@@ -275,7 +282,7 @@ describe("Phase 3: Free mode backend pipeline (builder, validator, archetypes, g
     expect(repairedGame.mode).toBe("free");
     expect(repairedGame.free?.stages).toHaveLength(3);
     expect(seenRetryBodies[0].temperature).toBe(0.7);
-    expect(seenRetryBodies[0].max_tokens).toBe(2500);
+    expect(seenRetryBodies[0].max_tokens).toBe(2800);
     // Retry prompt contains lint codes, NOT the full previous JSON
     const retryUserMsg = seenRetryBodies[1].messages[seenRetryBodies[1].messages.length - 1].content;
     expect(retryUserMsg).toContain("CHASER_TOO_FAST");
@@ -705,5 +712,122 @@ describe("Phase 3: Free mode backend pipeline (builder, validator, archetypes, g
     expect((revBlocked.json() as { error: { code: string } }).error.code).toBe(
       "FREE_MODE_DISABLED"
     );
+  });
+
+  it("prevents islands-first monotony on non-island prompts and produces varied BFS-valid arena/islands grids", async () => {
+    // 1. Starter hints never put islands on Stage 1 for non-island ideas
+    for (let i = 0; i < 25; i += 1) {
+      const hintSpace = buildStarterIdeasHint({ freeIdea: "Робот на космической станции" });
+      expect(hintSpace).not.toContain('Этап 1: карта "islands"');
+      const hintNeutral = buildStarterIdeasHint({ freeIdea: "Кот собирает пиццу" });
+      expect(hintNeutral).not.toContain('Этап 1: карта "islands"');
+      const hintPirate = buildStarterIdeasHint({ freeIdea: "Пират ищет клад на островах" });
+      expect(hintPirate).toContain('Этап 1: карта "islands"');
+    }
+
+    // 2. Pipeline safeguard rewrites islands on Stage 1 for non-island prompt, keeps it for island prompt
+    const islandsFirstBp = makeSampleFreeBlueprint();
+    islandsFirstBp.stages[0].layout = "islands";
+    islandsFirstBp.stages[1].layout = "rooms";
+    islandsFirstBp.stages[2].layout = "maze";
+
+    const rewritten = enforceThemeAppropriateFirstLayout(islandsFirstBp, {
+      freeIdea: "Робот зачищает комнаты на космической станции",
+    });
+    expect(rewritten.stages[0].layout).toBe("rooms");
+
+    const kept = enforceThemeAppropriateFirstLayout(islandsFirstBp, {
+      freeIdea: "Пират ищет сокровища на островах",
+    });
+    expect(kept.stages[0].layout).toBe("islands");
+
+    // 3. freeBuilder arena & islands produce multiple distinct structural variants, all 100% BFS-valid
+    const bp = makeSampleFreeBlueprint();
+    for (const layout of ["arena", "islands"] as const) {
+      const tileSets = new Set<string>();
+      for (let s = 1; s <= 15; s += 1) {
+        const testBp = structuredClone(bp);
+        testBp.stages[0].layout = layout;
+        testBp.stages[0].layoutParams = { size: "M", density: "mid" };
+        testBp.stages[0].win = { type: "reach_exit" };
+        const st = buildFreeStageFromBlueprint(testBp, 0, s * 137);
+        const bfs = checkFreeStageBfs(st);
+        expect(bfs.ok, `${layout} seed ${s} BFS failed: ${bfs.reasons.join("; ")}`).toBe(true);
+        tileSets.add(st.tiles.join("\n"));
+      }
+      expect(tileSets.size).toBeGreaterThanOrEqual(2);
+    }
+
+    // 4. Smoke check freeGenreHandler still builds valid prompt
+    const gPrompt = freeGenreHandler.buildGeneratorPrompts({ freeIdea: "Сыщик в музее" });
+    expect(gPrompt.userPrompt).toContain("Сыщик в музее");
+    void generateFreeGameWithPipeline;
+  });
+
+  it("V2: builds interactive elements, enforces boss/darkness policies, passes 3-seed validator <= 150ms, and moderates boss name", () => {
+    const bp = makeSampleFreeBlueprint();
+    bp.hero.freeAction = "slash";
+    bp.stages[0].win = { type: "deliver_n", target: "star_gem", n: 2 };
+    bp.stages[0].features = ["crates", "plates", "boosts"];
+    bp.stages[0].lighting = "dark";
+    bp.stages[1].lighting = "dark";
+    bp.stages[2].win = { type: "defeat_boss" };
+    bp.stages[2].boss = {
+      name: "Король Слизней",
+      sprite: "golem",
+      pattern: "burst",
+      hp: 4,
+    };
+
+    const withPolicy = applyFreeV2Policies(bp, { freeIdea: "Рыцарь с боссом" });
+    expect(withPolicy.stages.filter((s) => s.lighting === "dark")).toHaveLength(1);
+    expect(withPolicy.stages[2].boss?.name).toBe("Король Слизней");
+
+    const noBossPolicy = applyFreeV2Policies(withPolicy, { freeIdea: "Прогулка без босса" });
+    expect(noBossPolicy.stages.every((s) => s.boss === undefined)).toBe(true);
+    expect(noBossPolicy.stages[2].win.type).not.toBe("defeat_boss");
+
+    const built = buildFreeFromBlueprint(withPolicy, 5151);
+    expect(built.free?.stages[0].base).toBeDefined();
+    expect(built.free?.stages[0].crates?.length).toBeGreaterThanOrEqual(1);
+    expect(built.free?.stages[0].plates?.length).toBeGreaterThanOrEqual(1);
+    expect(built.free?.stages[0].pickups?.length).toBeGreaterThanOrEqual(1);
+    expect(built.free?.stages[2].boss?.name).toBe("Король Слизней");
+
+    const report = validateFreeGame(built, withPolicy);
+    expect(report.ok, report.reasons.join("; ")).toBe(true);
+    for (const sr of report.stages) {
+      expect(sr.durationMs).toBeLessThanOrEqual(150);
+    }
+
+    const mod = createModerationService();
+    expect(mod.moderateGameDefinition(built).ok).toBe(true);
+  });
+
+  it("never places crates adjacent or 3-in-a-row across 20 seeds and all 4 layouts while preserving BFS connectivity", () => {
+    const bp = makeSampleFreeBlueprint();
+    for (const layout of ["rooms", "arena", "maze", "islands"] as const) {
+      for (let s = 1; s <= 5; s += 1) {
+        const testBp = structuredClone(bp);
+        testBp.stages[0].layout = layout;
+        testBp.stages[0].features = ["crates"];
+        testBp.stages[0].win = { type: "reach_exit" };
+        const st = buildFreeStageFromBlueprint(testBp, 0, s * 211);
+        expect(checkFreeStageBfs(st).ok).toBe(true);
+        const crates = st.crates ?? [];
+        for (let i = 0; i < crates.length; i += 1) {
+          for (let j = i + 1; j < crates.length; j += 1) {
+            const manhattan =
+              Math.abs(crates[i].x - crates[j].x) + Math.abs(crates[i].y - crates[j].y);
+            const chebyshev = Math.max(
+              Math.abs(crates[i].x - crates[j].x),
+              Math.abs(crates[i].y - crates[j].y)
+            );
+            expect(manhattan).toBeGreaterThanOrEqual(3);
+            expect(chebyshev).toBeGreaterThanOrEqual(2);
+          }
+        }
+      }
+    }
   });
 });

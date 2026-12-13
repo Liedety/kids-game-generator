@@ -377,7 +377,7 @@ function normalizeHorizontalBlocks(
   }
 
   const endBlock: HorizontalBlockType =
-    isFinalLevel && includeBoss ? "boss_goal" : "goal";
+    subgenre !== "runner" && isFinalLevel && includeBoss ? "boss_goal" : "goal";
 
   return ["start", ...trimmedMiddle, endBlock];
 }
@@ -429,6 +429,7 @@ function buildHorizontalLevel(
 ): LevelDef {
   const isFinal = levelIndex === totalLevels - 1;
   const wantsBoss =
+    subgenre !== "runner" &&
     isFinal &&
     (bp.blocks.includes("boss_goal") ||
       Boolean(bp.bossSprite || bp.bossPattern || bp.bossHp));
@@ -1564,7 +1565,7 @@ function buildHorizontalLevel(
       continue;
     }
 
-    if (block === "boss_goal" && isFinal) {
+    if (block === "boss_goal" && isFinal && subgenre !== "runner") {
       // Smooth step down if arriving from higher bands so boss arena has headroom
       const arenaY = ELEVATION_BANDS[0];
       const arenaW = 158;
@@ -1856,6 +1857,17 @@ export function buildPlatformerFromBlueprint(
 
   const tunedHero = tuneHeroPhysicsByWorld(blueprint);
 
+  const sanitizedLevelsBp =
+    blueprint.subgenre === "runner"
+      ? blueprint.levels.map((lvl) => {
+          const { bossSprite: _bs, bossPattern: _bp, bossHp: _bh, ...rest } = lvl;
+          return {
+            ...rest,
+            blocks: rest.blocks.map((b) => (b === "boss_goal" ? "goal" : b)),
+          };
+        })
+      : blueprint.levels;
+
   return {
     mode: "platformer",
     subgenre: blueprint.subgenre,
@@ -1873,6 +1885,6 @@ export function buildPlatformerFromBlueprint(
     hero: tunedHero,
     level: builtLevels[0],
     levels: builtLevels,
-    blueprint: { ...blueprint, seed },
+    blueprint: { ...blueprint, levels: sanitizedLevelsBp, seed },
   };
 }

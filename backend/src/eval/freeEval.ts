@@ -203,24 +203,33 @@ function hashText(text: string): number {
 function buildMockBlueprintForPrompt(userText: string, seq: number): FreeBlueprint {
   const h = hashText(userText) + seq * 31;
   const layouts: FreeLayoutType[] = [...FREE_LAYOUT_TYPES];
-  const wins: FreeWinType[] = [...FREE_WIN_TYPES];
+  const stage12Wins: FreeWinType[] = [
+    "collect_n",
+    "reach_exit",
+    "survive_seconds",
+    "defeat_n",
+    "deliver_n",
+  ];
   const enemyBehaviors: FreeEntityBehavior[] = ["patrol", "chase", "flee", "turret"];
 
   const l1 = layouts[h % layouts.length];
   const l2 = layouts[(h + 1) % layouts.length];
   const l3 = layouts[(h + 2) % layouts.length];
 
-  const w1 = wins[h % wins.length];
-  const w2 = wins[(h + 1 + Math.floor(h / 4)) % wins.length];
-  const w3 = wins[(h + 2 + Math.floor(h / 7)) % wins.length];
+  const w1 = stage12Wins[h % stage12Wins.length];
+  const w2 = stage12Wins[(h + 1 + Math.floor(h / 4)) % stage12Wins.length];
+  const w3: FreeWinType =
+    h % 3 === 0 ? "defeat_boss" : stage12Wins[(h + 2 + Math.floor(h / 7)) % stage12Wins.length];
 
   const extraBehavior = enemyBehaviors[h % enemyBehaviors.length];
   const secondEnemyBehavior = enemyBehaviors[(h + 1) % enemyBehaviors.length];
   const useTimedHazard = h % 3 === 0;
   const heroAction =
-    w1 === "defeat_n" || w2 === "defeat_n" || w3 === "defeat_n" || h % 2 === 0
-      ? "shoot"
-      : "pulse";
+    w1 === "defeat_n" || w2 === "defeat_n" || w3 === "defeat_n" || w3 === "defeat_boss"
+      ? h % 2 === 0
+        ? "shoot"
+        : "slash"
+      : (["shoot", "slash", "pulse"] as const)[h % 3];
 
   const biome1 = BIOME_TYPES[h % BIOME_TYPES.length];
   const biome2 = BIOME_TYPES[(h + 2) % BIOME_TYPES.length];
@@ -233,7 +242,9 @@ function buildMockBlueprintForPrompt(userText: string, seq: number): FreeBluepri
 
   const makeStageWin = (w: FreeWinType) => {
     if (w === "collect_n") return { type: "collect_n" as const, target: "star_item", n: 4 };
+    if (w === "deliver_n") return { type: "deliver_n" as const, target: "star_item", n: 2 };
     if (w === "defeat_n") return { type: "defeat_n" as const, target: "guard_bot", n: 2 };
+    if (w === "defeat_boss") return { type: "defeat_boss" as const };
     if (w === "survive_seconds") return { type: "survive_seconds" as const, seconds: 12 };
     return { type: "reach_exit" as const };
   };
@@ -304,7 +315,7 @@ function buildMockBlueprintForPrompt(userText: string, seq: number): FreeBluepri
     genre: "Приключение",
     themeId: "custom",
     accentColor: "#E5B24C",
-    controlsHint: `Крестовина — движение, A — ${heroAction === "shoot" ? "огонь" : "импульс"}, B — рывок`,
+    controlsHint: `Крестовина — движение, A — ${heroAction === "shoot" ? "огонь" : heroAction === "slash" ? "удар" : "импульс"}, B — рывок`,
     difficulty: "normal",
     palette: {
       sky: "#14243B",
@@ -331,6 +342,7 @@ function buildMockBlueprintForPrompt(userText: string, seq: number): FreeBluepri
         name: "Этап 1",
         biome: biome1,
         weather: "none",
+        features: ["crates"],
         layout: l1,
         layoutParams: { size: "S", density: "low" },
         win: makeStageWin(w1),
@@ -342,6 +354,8 @@ function buildMockBlueprintForPrompt(userText: string, seq: number): FreeBluepri
         name: "Этап 2",
         biome: biome2,
         weather: "clouds",
+        lighting: h % 4 === 0 ? "dark" : "normal",
+        features: ["plates", "boosts"],
         layout: l2,
         layoutParams: { size: "M", density: "mid" },
         win: makeStageWin(w2),
@@ -353,9 +367,20 @@ function buildMockBlueprintForPrompt(userText: string, seq: number): FreeBluepri
         name: "Этап 3",
         biome: biome3,
         weather: "stars",
+        features: ["crates", "boosts"],
         layout: l3,
         layoutParams: { size: "S", density: "mid" },
         win: makeStageWin(w3),
+        ...(w3 === "defeat_boss"
+          ? {
+              boss: {
+                name: "Главарь",
+                sprite: enemySprite1,
+                pattern: (["charge", "burst", "orbit"] as const)[h % 3],
+                hp: 5,
+              },
+            }
+          : {}),
         lose: [{ type: "hp_zero" }],
         triggers: makeTriggers(w3),
         difficulty: 1.1,

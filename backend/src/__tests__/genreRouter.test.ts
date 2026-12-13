@@ -331,4 +331,43 @@ describe("Phase 1: FREE_MODE_ENABLED config & genreRouter", () => {
       await app.close();
     }
   });
+
+  it("routes Free Mode V2 action/ice/crate/lantern prompts to 'free' and never misfires 'рубит ящики' as puzzle", async () => {
+    const highConfWrongClient = (wrongMode: "platformer" | "shooter" | "puzzle") =>
+      new LlmClient({
+        baseUrl: "http://localhost:11434/v1",
+        fetchImpl: vi.fn(async () =>
+          makeOpenAiResponse(
+            JSON.stringify({
+              mode: wrongMode,
+              confidence: 0.92,
+              reason: "Ошибочный жанр",
+            })
+          )
+        ) as typeof fetch,
+      });
+
+    const knightPrompt =
+      "Рыцарь-лис с мечом проходит древний замок, рубит ящики с бонусами, отражает выстрелы турелей и сражается с главным боссом-драконом в финале.";
+    const penguinPrompt =
+      "Робот-пингвин на ледяной станции скользит по льду, разгоняется на ускорителях под снегопадом, собирает батарейки и отстреливается от дронов.";
+
+    expect(detectModeByKeywords({ freeIdea: knightPrompt }, false)).not.toBe("puzzle");
+    expect(detectModeByKeywords({ freeIdea: knightPrompt }, true)).toBe("free");
+    expect(detectModeByKeywords({ freeIdea: "двигай ящики на плиты" }, false)).toBe("puzzle");
+
+    const r1 = await routeGameMode(
+      { freeIdea: knightPrompt },
+      highConfWrongClient("platformer"),
+      { freeModeEnabled: true }
+    );
+    expect(r1.mode).toBe("free");
+
+    const r2 = await routeGameMode(
+      { freeIdea: penguinPrompt },
+      highConfWrongClient("shooter"),
+      { freeModeEnabled: true }
+    );
+    expect(r2.mode).toBe("free");
+  });
 });

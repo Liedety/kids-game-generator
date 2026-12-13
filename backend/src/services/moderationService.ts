@@ -35,7 +35,7 @@ const ZERO_WIDTH_REGEX = /[\u200B-\u200D\uFEFF]/g;
 const HEX_COLOR_REGEX = /^#[0-9a-fA-F]{6}$/;
 const GRID_ROW_REGEX = /^[.#~]{5,}$/;
 const PUZZLE_GRID_ROW_REGEX = /^[#.TICKDX~]{5,}$/;
-const FREE_TILE_ROW_REGEX = /^[#.~=ES]{5,}$/;
+const FREE_TILE_ROW_REGEX = /^[#.~=ESBIP+]{5,}$/;
 const CUSTOM_SPRITE_HALF_ROW_REGEX = /^[.1234]{6}$/;
 
 const RU_HOMOGLYPH_MAP: Record<string, string> = {
@@ -484,10 +484,20 @@ export function createModerationService(
       definition.freeBlueprint.customSprites.forEach((cs, i) => {
         topFields[`freeBlueprint.customSprites[${i}].name`] = cs.name;
       });
+      definition.freeBlueprint.stages.forEach((st, i) => {
+        if (st.boss?.name) {
+          topFields[`freeBlueprint.stages[${i}].boss.name`] = st.boss.name;
+        }
+      });
     }
     if (definition.free) {
       definition.free.customSprites.forEach((cs, i) => {
         topFields[`free.customSprites[${i}].name`] = cs.name;
+      });
+      definition.free.stages.forEach((st, i) => {
+        if (st.boss?.name) {
+          topFields[`free.stages[${i}].boss.name`] = st.boss.name;
+        }
       });
     }
     pushAll(moderateFields(topFields).violations);

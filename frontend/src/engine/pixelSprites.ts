@@ -1188,10 +1188,10 @@ export const SWITCH_ON_MATRIX: string[] = [
 
 export const PROJECTILE_MATRICES: Record<ProjectileKind, string[]> = {
   snowball: [
-    ".WW.",
-    "W##W",
-    "W##W",
-    ".WW.",
+    ".AA.",
+    "AWWA",
+    "A##A",
+    ".AA.",
   ],
   laser: [
     "....",
@@ -1206,10 +1206,11 @@ export const PROJECTILE_MATRICES: Record<ProjectileKind, string[]> = {
     ".AA.",
   ],
   star: [
-    ".W..",
-    "W#W.",
-    ".W..",
-    "....",
+    "..A..",
+    ".AWA.",
+    "AW#WA",
+    ".AWA.",
+    "..A..",
   ],
 };
 

@@ -1027,5 +1027,220 @@ describe("Phase 2: Free mode schemas, linter, core, diff, BFS, and headless bot"
       expect(fixed6.blueprint.hero.freeAction).toBe("shoot");
       expect(fixed6.blueprint.stages[2].triggers[0].value).toBe(2);
     });
+
+    it("V2: supports slash combat, bullet deflection, crates, plates, boosts, ice, 4 power-ups, deliver_n, and defeat_boss", () => {
+      // 1. V2 schema & lint/autofix: slash satisfies WIN_NEEDS_SHOOT, MISSING_BOSS & TOO_MANY_DARK_STAGES autofix
+      const v2Bp = makeValidBlueprint();
+      v2Bp.hero.freeAction = "slash";
+      v2Bp.stages[0].win = { type: "deliver_n", target: "gem_star", n: 2 };
+      v2Bp.stages[0].lighting = "dark";
+      v2Bp.stages[1].lighting = "dark";
+      v2Bp.stages[2].win = { type: "defeat_boss" };
+      delete v2Bp.stages[2].boss;
+      expect(FreeBlueprintSchema.safeParse(v2Bp).success).toBe(true);
+
+      const lintIssues = lintFreeBlueprint(v2Bp);
+      expect(lintIssues.some((i) => i.code === "MISSING_BOSS")).toBe(true);
+      expect(lintIssues.some((i) => i.code === "TOO_MANY_DARK_STAGES")).toBe(true);
+      expect(lintIssues.some((i) => i.code === "WIN_NEEDS_SHOOT")).toBe(false);
+
+      const fixedV2 = autofixFreeBlueprint(v2Bp);
+      expect(fixedV2.remainingIssues).toEqual([]);
+      expect(fixedV2.blueprint.stages[2].boss).toBeDefined();
+      expect(fixedV2.blueprint.stages.filter((s) => s.lighting === "dark").length).toBe(1);
+
+      // 2. freeCore: slash damages enemy, smashes crate, deflects enemy projectile
+      const slashTiles = [
+        "##########",
+        "#S.......#",
+        "#.I+P....#",
+        "#........#",
+        "#........#",
+        "#........#",
+        "#........#",
+        "##########",
+      ];
+      const slashStage = FreeDefSchema.shape.stages.element.parse({
+        name: "Тест V2",
+        biome: "forest",
+        weather: "none",
+        layout: "arena",
+        width: 10,
+        height: 8,
+        tiles: slashTiles,
+        spawn: { x: 1, y: 1 },
+        crates: [{ id: "c0", x: 2, y: 1, drop: "shield" }],
+        plates: [{ id: "p0", x: 4, y: 2, effect: "speed_up" }],
+        pickups: [{ id: "pk0", x: 5, y: 1, kind: "heart" }],
+        instances: [
+          { id: "foe0", entityId: "foe", name: "Слизень", x: 2, y: 2, role: "enemy", behavior: "patrol", sprite: "slime", speed: 0.2, hp: 1 },
+        ],
+        win: { type: "survive_seconds", seconds: 30 },
+        lose: [{ type: "hp_zero" }],
+        triggers: [],
+        difficulty: 1,
+        seed: 77,
+      });
+      const st = createFreeStageState(slashStage, 77, { heroAction: "slash" });
+      st.projectiles.push({ id: 99, fromHero: false, x: st.hero.x + 14, y: st.hero.y + 5, vx: -60, vy: 0, ttl: 1.5 });
+      const evSlash = stepFreeStage(st, { dx: 1, dy: 0, actionA: true, actionB: false });
+      expect(evSlash.slashFired).toBe(true);
+      expect(evSlash.defeated).toBe(1);
+      expect(evSlash.crateBroken.length).toBe(1);
+      expect(evSlash.deflectedBullets).toBe(1);
+      expect(st.projectiles.some((p) => p.fromHero)).toBe(true);
+
+      // Stepping onto '+' boost pad & 'P' plate triggers boost & plate effect
+      st.hero.x = 3 * FREE_TILE_SIZE + 3;
+      st.hero.y = 2 * FREE_TILE_SIZE + 3;
+      const evBoost = stepFreeStage(st, { dx: 1, dy: 0, actionA: false, actionB: false });
+      expect(evBoost.boostTriggered).toBe(true);
+      st.hero.x = 4 * FREE_TILE_SIZE + 3;
+      st.hero.y = 2 * FREE_TILE_SIZE + 3;
+      const evPlate = stepFreeStage(st, { dx: 0, dy: 0, actionA: false, actionB: false });
+      expect(evPlate.plateActivated).toEqual(["speed_up"]);
+
+      // Heart pickup heals hero
+      st.hero.hp = 2;
+      st.hero.x = 5 * FREE_TILE_SIZE + 3;
+      st.hero.y = 1 * FREE_TILE_SIZE + 3;
+      const evHeart = stepFreeStage(st, { dx: 0, dy: 0, actionA: false, actionB: false });
+      expect(evHeart.pickupTaken.some((p) => p.kind === "heart")).toBe(true);
+      expect(st.hero.hp).toBe(3);
+
+      // 3. Shield absorbs 1 hit without losing HP
+      st.hero.shieldActive = true;
+      st.hero.invulnTimer = 0;
+      const prevHp = st.hero.hp;
+      st.projectiles.push({ id: 100, fromHero: false, x: st.hero.x + 5, y: st.hero.y + 5, vx: 0, vy: 0, ttl: 1 });
+      const evShield = stepFreeStage(st, { dx: 0, dy: 0, actionA: false, actionB: false });
+      expect(evShield.shieldBroken).toBe(true);
+      expect(evShield.heroDamaged).toBe(false);
+      expect(st.hero.hp).toBe(prevHp);
+      expect(st.hero.shieldActive).toBe(false);
+
+      // 4. Bot wins deliver_n stage within CPU budget
+      const deliverTiles = [
+        "############",
+        "#SB........#",
+        "#..........#",
+        "#..........#",
+        "#..........#",
+        "#..........#",
+        "############",
+      ];
+      const deliverStage: FreeStageDef = {
+        name: "Доставка",
+        biome: "forest",
+        weather: "none",
+        layout: "arena",
+        width: 12,
+        height: 7,
+        tiles: deliverTiles,
+        spawn: { x: 1, y: 1 },
+        base: { x: 2, y: 1 },
+        instances: [
+          { id: "g0", entityId: "gem", name: "Кристалл", x: 9, y: 2, role: "item", behavior: "collectible", sprite: "gem", speed: 0.2, hp: 1 },
+          { id: "g1", entityId: "gem", name: "Кристалл", x: 9, y: 4, role: "item", behavior: "collectible", sprite: "gem", speed: 0.2, hp: 1 },
+        ],
+        win: { type: "deliver_n", target: "gem", n: 2 },
+        lose: [{ type: "hp_zero" }],
+        triggers: [],
+        difficulty: 1,
+        seed: 88,
+      };
+      const deliverRes = runFreeBotSimulation(deliverStage, 88, {
+        heroAction: "pulse",
+        cpuBudgetMs: 150,
+      });
+      expect(deliverRes.status).toBe("won");
+
+      // 5. Bot wins defeat_boss with both shoot and slash within CPU budget
+      const bossStage: FreeStageDef = {
+        name: "Босс-арена",
+        biome: "lava",
+        weather: "embers",
+        layout: "arena",
+        width: 14,
+        height: 10,
+        tiles: Array.from({ length: 10 }, (_, y) =>
+          y === 0 || y === 9
+            ? "#".repeat(14)
+            : y === 1
+              ? `#S${".".repeat(11)}#`
+              : `#${".".repeat(12)}#`
+        ),
+        spawn: { x: 1, y: 1 },
+        boss: {
+          name: "Магма-Голем",
+          sprite: "golem",
+          x: 10,
+          y: 6,
+          hp: 4,
+          pattern: "burst",
+          speed: 0.45,
+        },
+        instances: [],
+        win: { type: "defeat_boss" },
+        lose: [{ type: "hp_zero" }],
+        triggers: [],
+        difficulty: 1,
+        seed: 99,
+      };
+      expect(checkFreeStageBfs(bossStage).ok).toBe(true);
+      expect(
+        runFreeBotSimulation(bossStage, 99, { heroAction: "shoot", cpuBudgetMs: 150 }).status
+      ).toBe("won");
+      expect(
+        runFreeBotSimulation(bossStage, 99, { heroAction: "slash", cpuBudgetMs: 150 }).status
+      ).toBe("won");
+
+      // 6. Patrol enemy collides with unbroken crate and reverses instead of overlapping inside it
+      const enemyCrateStage = FreeDefSchema.shape.stages.element.parse({
+        name: "Враг и ящик",
+        biome: "forest",
+        weather: "none",
+        layout: "arena",
+        width: 10,
+        height: 8,
+        tiles: Array.from({ length: 8 }, (_, y) =>
+          y === 0 || y === 7 ? "##########" : y === 1 ? "#S.......#" : "#........#"
+        ),
+        spawn: { x: 1, y: 1 },
+        crates: [{ id: "c0", x: 5, y: 4, drop: "coin" }],
+        instances: [
+          {
+            id: "pat0",
+            entityId: "pat",
+            name: "Патруль",
+            x: 4,
+            y: 4,
+            role: "enemy",
+            behavior: "patrol",
+            sprite: "slime",
+            speed: 0.6,
+            hp: 2,
+          },
+        ],
+        win: { type: "survive_seconds", seconds: 20 },
+        lose: [{ type: "hp_zero" }],
+        triggers: [],
+        difficulty: 1,
+        seed: 101,
+      });
+      const ecState = createFreeStageState(enemyCrateStage, 101, { passiveThreats: true });
+      const pat = ecState.entities[0];
+      const crate = ecState.crates[0];
+      pat.dirX = 1;
+      pat.dirY = 0;
+      pat.aiTimer = 5;
+      for (let t = 0; t < 40; t += 1) {
+        stepFreeStage(ecState, { dx: 0, dy: 0, actionA: false, actionB: false });
+        const overlapX = Math.min(pat.x + pat.w, crate.x + crate.w) - Math.max(pat.x, crate.x);
+        const overlapY = Math.min(pat.y + pat.h, crate.y + crate.h) - Math.max(pat.y, crate.y);
+        expect(overlapX > 0.01 && overlapY > 0.01).toBe(false);
+      }
+      expect(pat.dirX).toBe(-1);
+    });
   });
 });

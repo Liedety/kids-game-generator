@@ -2,6 +2,7 @@ import {
   FREE_MAP_DIMENSIONS,
   type FreeBlueprint,
   type FreeEntityBlueprint,
+  type FreeHeroAction,
   type FreeStageBlueprint,
 } from "../schemas/free.js";
 
@@ -15,7 +16,13 @@ export type FreeLintCode =
   | "TIMER_CONFLICT"
   | "TRIGGER_DEAD"
   | "MISSING_TARGET_ENTITY"
-  | "SAME_WIN_ALL";
+  | "SAME_WIN_ALL"
+  | "MISSING_BOSS"
+  | "TOO_MANY_DARK_STAGES";
+
+function isCombatAction(action: FreeHeroAction): boolean {
+  return action === "shoot" || action === "slash";
+}
 
 export interface FreeLintIssue {
   code: FreeLintCode;
@@ -56,8 +63,14 @@ function estimateStageMinSeconds(
   if (stage.win.type === "collect_n") {
     return baseTraverseSec + (stage.win.n ?? 3) * 1.8;
   }
+  if (stage.win.type === "deliver_n") {
+    return baseTraverseSec * 1.35 + (stage.win.n ?? 3) * 3.4;
+  }
   if (stage.win.type === "defeat_n") {
     return baseTraverseSec + (stage.win.n ?? 3) * 2.4;
+  }
+  if (stage.win.type === "defeat_boss") {
+    return baseTraverseSec + (stage.boss?.hp ?? 5) * 2.2;
   }
   return baseTraverseSec * 1.2;
 }
@@ -115,15 +128,17 @@ export function lintFreeBlueprint(
         : undefined;
 
     if (
-      (win.type === "defeat_n" || Boolean(openExitDefeatTrig)) &&
-      bp.hero.freeAction !== "shoot" &&
+      (win.type === "defeat_n" ||
+        win.type === "defeat_boss" ||
+        Boolean(openExitDefeatTrig)) &&
+      !isCombatAction(bp.hero.freeAction) &&
       !needsShootFlagged
     ) {
       needsShootFlagged = true;
       issues.push({
         code: "WIN_NEEDS_SHOOT",
         stageIndex: sIdx,
-        message: `Этап ${sIdx + 1} требует победу над врагами, но hero.freeAction="${bp.hero.freeAction}" вместо "shoot".`,
+        message: `Этап ${sIdx + 1} требует победу в бою, но hero.freeAction="${bp.hero.freeAction}" вместо "shoot" или "slash".`,
         canAutofix: true,
       });
     }
@@ -182,13 +197,13 @@ export function lintFreeBlueprint(
       }
     }
 
-    if (win.type === "collect_n") {
+    if (win.type === "collect_n" || win.type === "deliver_n") {
       const target = win.target ? entityMap.get(win.target) : undefined;
       if (!target || target.behavior !== "collectible") {
         issues.push({
           code: "MISSING_TARGET_ENTITY",
           stageIndex: sIdx,
-          message: `Этап ${sIdx + 1}: цель collect_n требует сущность с behavior="collectible".`,
+          message: `Этап ${sIdx + 1}: цель ${win.type} требует сущность с behavior="collectible".`,
           canAutofix: true,
         });
       } else if ((win.n ?? 1) > target.count) {
@@ -196,10 +211,19 @@ export function lintFreeBlueprint(
           code: "COLLECT_NOT_ENOUGH",
           stageIndex: sIdx,
           entityId: target.id,
-          message: `Этап ${sIdx + 1}: нужно собрать ${win.n}, но сущностей "${target.id}" только ${target.count}.`,
+          message: `Этап ${sIdx + 1}: нужно ${win.type === "deliver_n" ? "доставить" : "собрать"} ${win.n}, но сущностей "${target.id}" только ${target.count}.`,
           canAutofix: true,
         });
       }
+    }
+
+    if (win.type === "defeat_boss" && !stage.boss) {
+      issues.push({
+        code: "MISSING_BOSS",
+        stageIndex: sIdx,
+        message: `Этап ${sIdx + 1}: цель defeat_boss требует stage.boss.`,
+        canAutofix: true,
+      });
     }
 
     if (win.type === "defeat_n") {
@@ -273,6 +297,15 @@ export function lintFreeBlueprint(
     issues.push({
       code: "SAME_WIN_ALL",
       message: `У всех 3 этапов одинаковый тип победы "${bp.stages[0]?.win.type}".`,
+      canAutofix: true,
+    });
+  }
+
+  const darkCount = bp.stages.filter((s) => s.lighting === "dark").length;
+  if (darkCount > 1) {
+    issues.push({
+      code: "TOO_MANY_DARK_STAGES",
+      message: `Тёмных этапов с фонарём (${darkCount}) больше 1.`,
       canAutofix: true,
     });
   }
@@ -364,7 +397,7 @@ export function autofixFreeBlueprint(
     const stage = fixed.stages[sIdx];
     const win = stage.win;
 
-    if (win.type === "collect_n") {
+    if (win.type === "collect_n" || win.type === "deliver_n") {
       let target = win.target
         ? fixed.entities.find((e) => e.id === win.target && e.behavior === "collectible")
         : undefined;
@@ -386,11 +419,24 @@ export function autofixFreeBlueprint(
         win.target = target.id;
         applied.add("MISSING_TARGET_ENTITY");
       }
-      const needed = win.n ?? Math.min(3, target.count);
+      const needed = win.n ?? Math.min(target.count, win.type === "deliver_n" ? 3 : 4);
       if (needed > target.count || win.n === undefined) {
-        win.n = Math.max(1, target.count);
+        win.n = Math.max(1, win.type === "deliver_n" ? Math.min(target.count, 5) : target.count);
         applied.add("COLLECT_NOT_ENOUGH");
       }
+    }
+
+    if (win.type === "defeat_boss" && !stage.boss) {
+      const firstEnemy = fixed.entities.find(
+        (e) => e.role === "enemy" && !e.sprite.startsWith("custom:")
+      );
+      stage.boss = {
+        name: "Главарь",
+        sprite: (firstEnemy?.sprite as "golem") ?? "golem",
+        pattern: "charge",
+        hp: 5,
+      };
+      applied.add("MISSING_BOSS");
     }
 
     if (win.type === "defeat_n") {
@@ -540,15 +586,33 @@ export function autofixFreeBlueprint(
   }
 
   // 5. WIN_NEEDS_SHOOT (check after SAME_WIN_ALL in case win changed)
-  const needsShoot = fixed.stages.some(
+  const needsCombat = fixed.stages.some(
     (s) =>
       s.win.type === "defeat_n" ||
+      s.win.type === "defeat_boss" ||
       (s.win.type === "reach_exit" &&
         s.triggers.some((t) => t.then === "open_exit" && t.when === "defeated_n"))
   );
-  if (needsShoot && fixed.hero.freeAction !== "shoot") {
+  if (needsCombat && !isCombatAction(fixed.hero.freeAction)) {
     fixed.hero.freeAction = "shoot";
     applied.add("WIN_NEEDS_SHOOT");
+  }
+
+  // 5b. TOO_MANY_DARK_STAGES: keep at most 1 dark stage (prefer Stage 2 or Stage 3)
+  const darkIndices: number[] = [];
+  for (let i = 0; i < fixed.stages.length; i += 1) {
+    if (fixed.stages[i].lighting === "dark") darkIndices.push(i);
+  }
+  if (darkIndices.length > 1) {
+    const keepIdx = darkIndices.includes(1)
+      ? 1
+      : darkIndices[darkIndices.length - 1];
+    for (const idx of darkIndices) {
+      if (idx !== keepIdx) {
+        fixed.stages[idx].lighting = "normal";
+      }
+    }
+    applied.add("TOO_MANY_DARK_STAGES");
   }
 
   // 6. TIMER_CONFLICT (check ALL timer_out rules after win seconds/types finalized)

@@ -859,8 +859,8 @@ function sanitizeLevel(
     }
   }
 
-  // Snap boss (if patrol or hop) onto supporting platform
-  let boss: BossDef | undefined = level.boss;
+  // Snap boss (if patrol or hop) onto supporting platform; runners never have bosses
+  let boss: BossDef | undefined = subgenre === "runner" ? undefined : level.boss;
   if (boss) {
     const bx = clamp(boss.x, 12, width - 22);
     const by = clamp(boss.y, 10, height - 22);
@@ -918,7 +918,7 @@ function sanitizeLevel(
     subgenre
   );
 
-  const { name: origName, keys: _origKeys, ...restLevel } = level;
+  const { name: origName, keys: _origKeys, boss: _origBoss, ...restLevel } = level;
   const cleanName = origName ? stripEmojis(origName) || undefined : undefined;
 
   return {

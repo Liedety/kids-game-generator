@@ -1964,7 +1964,10 @@ export function renderHudAndOverlays16Bit(
     def.levels && def.levels.length > 0 ? def.levels : def.level ? [def.level] : [];
   renderLevelTransition16Bit(ctx, {
     state,
-    nodes: activeLevels.map((l) => ({ name: l.name, hasBoss: Boolean(l.boss) })),
+    nodes: activeLevels.map((l) => ({
+      name: l.name,
+      hasBoss: def.subgenre !== "runner" && Boolean(l.boss),
+    })),
     heroSprite: def.hero.sprite,
     vp,
     score: state.score,

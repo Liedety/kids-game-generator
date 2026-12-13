@@ -11,6 +11,7 @@ import { generateGame, resolveTargetLevelCount } from "../services/gameGenerator
 import {
   buildGameGeneratorSystemPrompt,
   pickSuggestedBlockRhythms,
+  platformerGenreHandler,
   resolveIncludeBoss,
 } from "../services/genres/platformerGenre.js";
 import { reviseGame } from "../services/gameReviser.js";
@@ -1098,5 +1099,79 @@ describe("Platformer Block Builder", () => {
     const cleaned = validateAndSanitizePlatformerGame(dirty);
     const nearbyCoins = cleaned.levels![0].coins.filter((c) => Math.hypot(c.x - 80, c.y - 100) < 10);
     expect(nearbyCoins.length).toBeLessThanOrEqual(1);
+  });
+
+  it("completely excludes bosses from runner subgenre across prompt, builder, handler, and validator", () => {
+    const runnerBp = makeBaseBlueprint({
+      subgenre: "runner",
+      seed: 9876,
+      levels: [
+        {
+          name: "Старт гонки",
+          biome: "forest",
+          weather: "clouds",
+          itemSprite: "coin",
+          enemySprite: "slime",
+          goalSprite: "flag",
+          blocks: ["start", "gap", "goal"],
+        },
+        {
+          name: "Финал гонки",
+          biome: "lava",
+          weather: "embers",
+          itemSprite: "coin",
+          enemySprite: "dragon",
+          goalSprite: "trophy",
+          bossSprite: "dragon",
+          bossPattern: "hop",
+          bossHp: 5,
+          blocks: ["start", "bounce", "boss_goal"],
+        },
+      ],
+    });
+
+    const built = buildPlatformerFromBlueprint(runnerBp);
+    expect(built.levels![1].boss).toBeUndefined();
+    expect(built.blueprint!.levels[1].bossSprite).toBeUndefined();
+    expect(built.blueprint!.levels[1].blocks).not.toContain("boss_goal");
+
+    // Even if a legacy game has level.boss, validator strips it for runner
+    const dirtyRunner = structuredClone(built);
+    dirtyRunner.levels![1].boss = {
+      x: 300,
+      y: 100,
+      sprite: "dragon",
+      hp: 4,
+      pattern: "hop",
+      speed: 30,
+      range: 30,
+    };
+    const sanitized = validateAndSanitizePlatformerGame(dirtyRunner);
+    expect(sanitized.levels![1].boss).toBeUndefined();
+
+    // Prompt for runner requests ordinary goal without boss
+    const prompts = platformerGenreHandler.buildGeneratorPrompts({
+      freeIdea: "Бесконечный раннер с котом и боссом",
+    });
+    expect(prompts.userPrompt).toContain("без мини-босса");
+
+    // Handler generate & revise strip boss_goal/bossSprite from runner blueprints
+    const genRes = platformerGenreHandler.parseAndBuildGenerateBlueprint(
+      structuredClone(runnerBp),
+      { freeIdea: "Раннер с боссом" }
+    );
+    expect(genRes.ok).toBe(true);
+    if (genRes.ok) {
+      expect(genRes.definition.levels![1].boss).toBeUndefined();
+    }
+
+    const revRes = platformerGenreHandler.parseAndBuildReviseBlueprint(
+      structuredClone(runnerBp),
+      built
+    );
+    expect(revRes.ok).toBe(true);
+    if (revRes.ok) {
+      expect(revRes.definition.levels![1].boss).toBeUndefined();
+    }
   });
 });

@@ -1,11 +1,16 @@
 import type {
+  FreeBossPattern,
+  FreeCrateDrop,
   FreeEntityBehavior,
   FreeEntityRole,
   FreeEntitySprite,
   FreeHeroAction,
   FreeLoseType,
+  FreePlateEffect,
+  FreePowerUpType,
   FreeStageDef,
 } from "../schemas/free.js";
+import type { EnemySpriteId } from "../schemas/sprites.js";
 
 export const FREE_TILE_SIZE = 16;
 export const FREE_FIXED_DT = 1 / 60;
@@ -22,9 +27,18 @@ export const FREE_SHOOT_COOLDOWN = 0.28;
 export const FREE_PULSE_COOLDOWN = 0.85;
 export const FREE_PULSE_RADIUS = 38;
 export const FREE_PULSE_STUN_SEC = 1.2;
+export const FREE_SLASH_COOLDOWN = 0.32;
+export const FREE_SLASH_DURATION = 0.16;
+export const FREE_SLASH_RANGE = 24;
+export const FREE_ICE_ACCEL = 6.5;
+export const FREE_BOOST_PAD_SEC = 1.6;
+export const FREE_MAGNET_DURATION = 8.0;
+export const FREE_MAGNET_RADIUS = 56;
+export const FREE_BOSS_SIZE = 18;
 
 export type FreeStageStatus = "playing" | "won" | "lost";
 export type FreeHazardPhase = "inactive" | "telegraph" | "active";
+export type FreeBossStateKind = "move" | "telegraph" | "attack" | "recover";
 
 export interface FreeInputState {
   dx: number;
@@ -38,6 +52,8 @@ export interface FreeHeroRuntime {
   y: number;
   w: number;
   h: number;
+  vx: number;
+  vy: number;
   facingX: number;
   facingY: number;
   hp: number;
@@ -51,7 +67,60 @@ export interface FreeHeroRuntime {
   dashDirY: number;
   invulnTimer: number;
   pulseTimer: number;
+  slashTimer: number;
+  slashDirX: number;
+  slashDirY: number;
   speedBoostTimer: number;
+  shieldActive: boolean;
+  magnetTimer: number;
+  carryingEntityId: string | null;
+  carryingSprite: FreeEntitySprite | null;
+}
+
+export interface FreeCrateRuntime {
+  id: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  drop: FreeCrateDrop;
+  broken: boolean;
+}
+
+export interface FreePlateRuntime {
+  id: string;
+  tx: number;
+  ty: number;
+  effect: FreePlateEffect;
+  activated: boolean;
+}
+
+export interface FreePickupRuntime {
+  id: string;
+  x: number;
+  y: number;
+  kind: FreePowerUpType;
+  taken: boolean;
+}
+
+export interface FreeBossRuntime {
+  name: string;
+  sprite: EnemySpriteId;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  hp: number;
+  maxHp: number;
+  pattern: FreeBossPattern;
+  speed: number;
+  aiState: FreeBossStateKind;
+  stateTimer: number;
+  dirX: number;
+  dirY: number;
+  hitFlashT: number;
+  alive: boolean;
+  stunTimer: number;
 }
 
 export interface FreeEntityRuntime {
@@ -107,8 +176,15 @@ export interface FreeStageState {
   enemySpeedBoost: Record<string, number>;
   collectedCount: number;
   collectedByEntityId: Record<string, number>;
+  deliveredCount: number;
+  deliveredByEntityId: Record<string, number>;
   defeatedCount: number;
   defeatedByEntityId: Record<string, number>;
+  crates: FreeCrateRuntime[];
+  plates: FreePlateRuntime[];
+  pickups: FreePickupRuntime[];
+  boss: FreeBossRuntime | null;
+  nextPickupIndex: number;
   firedTriggers: boolean[];
   passiveThreats: boolean;
   timeLimitSec?: number;
@@ -127,11 +203,23 @@ export interface CreateFreeStageOptions {
 export interface FreeStepEvents {
   collected: number;
   defeated: number;
+  defeatedList: Array<{ x: number; y: number; sprite: FreeEntitySprite }>;
   heroDamaged: boolean;
   shotFired: boolean;
   pulseFired: boolean;
+  slashFired: boolean;
   dashStarted: boolean;
   triggersFired: number[];
+  crateBroken: Array<{ x: number; y: number; drop: FreeCrateDrop }>;
+  plateActivated: FreePlateEffect[];
+  pickupTaken: Array<{ x: number; y: number; kind: FreePowerUpType }>;
+  deflectedBullets: number;
+  pickedUpCarry: boolean;
+  delivered: number;
+  bossDamaged: boolean;
+  bossDefeated: boolean;
+  shieldBroken: boolean;
+  boostTriggered: boolean;
 }
 
 function nextRand(state: FreeStageState): number {
@@ -399,6 +487,8 @@ export function createFreeStageState(
       y: stage.spawn.y * FREE_TILE_SIZE + pad,
       w: FREE_HERO_SIZE,
       h: FREE_HERO_SIZE,
+      vx: 0,
+      vy: 0,
       facingX: 1,
       facingY: 0,
       hp: maxHp,
@@ -407,6 +497,7 @@ export function createFreeStageState(
       action:
         options?.heroAction ??
         (stage.win.type === "defeat_n" ||
+        stage.win.type === "defeat_boss" ||
         stage.triggers.some((t) => t.when === "defeated_n" && t.then === "open_exit")
           ? "shoot"
           : "pulse"),
@@ -417,7 +508,14 @@ export function createFreeStageState(
       dashDirY: 0,
       invulnTimer: 0,
       pulseTimer: 0,
+      slashTimer: 0,
+      slashDirX: 1,
+      slashDirY: 0,
       speedBoostTimer: 0,
+      shieldActive: false,
+      magnetTimer: 0,
+      carryingEntityId: null,
+      carryingSprite: null,
     },
     entities: [],
     projectiles: [],
@@ -428,8 +526,55 @@ export function createFreeStageState(
     enemySpeedBoost: {},
     collectedCount: 0,
     collectedByEntityId: {},
+    deliveredCount: 0,
+    deliveredByEntityId: {},
     defeatedCount: 0,
     defeatedByEntityId: {},
+    crates: (stage.crates ?? []).map((c) => ({
+      id: c.id,
+      x: c.x * FREE_TILE_SIZE + 2,
+      y: c.y * FREE_TILE_SIZE + 2,
+      w: 12,
+      h: 12,
+      drop: c.drop,
+      broken: false,
+    })),
+    plates: (stage.plates ?? []).map((p) => ({
+      id: p.id,
+      tx: p.x,
+      ty: p.y,
+      effect: p.effect,
+      activated: false,
+    })),
+    pickups: (stage.pickups ?? []).map((pk) => ({
+      id: pk.id,
+      x: pk.x * FREE_TILE_SIZE + 3,
+      y: pk.y * FREE_TILE_SIZE + 3,
+      kind: pk.kind,
+      taken: false,
+    })),
+    boss: stage.boss
+      ? {
+          name: stage.boss.name,
+          sprite: stage.boss.sprite,
+          x: stage.boss.x * FREE_TILE_SIZE + FREE_TILE_SIZE / 2 - FREE_BOSS_SIZE / 2,
+          y: stage.boss.y * FREE_TILE_SIZE + FREE_TILE_SIZE / 2 - FREE_BOSS_SIZE / 2,
+          w: FREE_BOSS_SIZE,
+          h: FREE_BOSS_SIZE,
+          hp: stage.boss.hp,
+          maxHp: stage.boss.hp,
+          pattern: stage.boss.pattern,
+          speed: stage.boss.speed,
+          aiState: "move",
+          stateTimer: 1.3,
+          dirX: -1,
+          dirY: 0,
+          hitFlashT: 0,
+          alive: true,
+          stunTimer: 0,
+        }
+      : null,
+    nextPickupIndex: 1,
     firedTriggers: stage.triggers.map(() => false),
     passiveThreats: Boolean(options?.passiveThreats),
     ...(timeLimitSec !== undefined ? { timeLimitSec } : {}),
@@ -487,6 +632,13 @@ function applyHeroThreatHit(
   if (state.passiveThreats || state.status !== "playing") return;
   if (state.hero.invulnTimer > 0 || state.hero.dashTimer > 0) return;
 
+  if (state.hero.shieldActive) {
+    state.hero.shieldActive = false;
+    state.hero.invulnTimer = 1.0;
+    events.shieldBroken = true;
+    return;
+  }
+
   events.heroDamaged = true;
 
   if (state.hasCaughtLose && fromEnemyTouch) {
@@ -512,6 +664,49 @@ function applyHeroThreatHit(
   state.timePenaltySec += 2.0;
 }
 
+function smashCrate(
+  state: FreeStageState,
+  crate: FreeCrateRuntime,
+  events: FreeStepEvents
+): void {
+  if (crate.broken) return;
+  crate.broken = true;
+  events.crateBroken.push({
+    x: crate.x + crate.w / 2,
+    y: crate.y + crate.h / 2,
+    drop: crate.drop,
+  });
+  if (crate.drop !== "coin") {
+    state.pickups.push({
+      id: `drop_${state.nextPickupIndex++}`,
+      x: crate.x + 1,
+      y: crate.y + 1,
+      kind: crate.drop,
+      taken: false,
+    });
+  }
+}
+
+function damageBoss(
+  state: FreeStageState,
+  amount: number,
+  pushX: number,
+  pushY: number,
+  events: FreeStepEvents
+): void {
+  const boss = state.boss;
+  if (!boss || !boss.alive) return;
+  boss.hp = Math.max(0, boss.hp - amount);
+  boss.hitFlashT = 0.16;
+  events.bossDamaged = true;
+  if (boss.hp <= 0) {
+    boss.alive = false;
+    events.bossDefeated = true;
+  } else {
+    moveBodyWithCollision(state.stage, boss, pushX * 4, pushY * 4, false);
+  }
+}
+
 function fireHeroShoot(state: FreeStageState, events: FreeStepEvents): void {
   const { cx, cy } = heroCenter(state.hero);
   let aimX = state.hero.facingX;
@@ -520,7 +715,7 @@ function fireHeroShoot(state: FreeStageState, events: FreeStepEvents): void {
   aimX /= aimLen;
   aimY /= aimLen;
 
-  // Soft auto-aim within ~35 deg cone toward nearest alive enemy
+  // Soft auto-aim within ~35 deg cone toward nearest alive enemy or boss
   let bestDist = FREE_AUTO_AIM_RANGE;
   let bestDirX = aimX;
   let bestDirY = aimY;
@@ -538,6 +733,23 @@ function fireHeroShoot(state: FreeStageState, events: FreeStepEvents): void {
       bestDist = dist;
       bestDirX = nx;
       bestDirY = ny;
+    }
+  }
+  if (state.boss && state.boss.alive) {
+    const bcx = state.boss.x + state.boss.w / 2;
+    const bcy = state.boss.y + state.boss.h / 2;
+    const dx = bcx - cx;
+    const dy = bcy - cy;
+    const dist = Math.hypot(dx, dy);
+    if (dist >= 1 && dist <= bestDist) {
+      const nx = dx / dist;
+      const ny = dy / dist;
+      const dot = nx * aimX + ny * aimY;
+      if (dot >= FREE_AUTO_AIM_COS && hasFreeLineOfSight(state.stage, cx, cy, bcx, bcy)) {
+        bestDist = dist;
+        bestDirX = nx;
+        bestDirY = ny;
+      }
     }
   }
 
@@ -575,12 +787,121 @@ function fireHeroPulse(state: FreeStageState, events: FreeStepEvents): void {
     }
   }
 
+  for (const crate of state.crates) {
+    if (crate.broken) continue;
+    const ccx = crate.x + crate.w / 2;
+    const ccy = crate.y + crate.h / 2;
+    if (Math.hypot(ccx - cx, ccy - cy) <= FREE_PULSE_RADIUS) {
+      smashCrate(state, crate, events);
+    }
+  }
+
+  if (state.boss && state.boss.alive) {
+    const bcx = state.boss.x + state.boss.w / 2;
+    const bcy = state.boss.y + state.boss.h / 2;
+    const dx = bcx - cx;
+    const dy = bcy - cy;
+    const dist = Math.hypot(dx, dy);
+    if (dist <= FREE_PULSE_RADIUS + 4) {
+      state.boss.stunTimer = Math.max(state.boss.stunTimer, 0.35);
+      const nx = dist > 0.1 ? dx / dist : state.hero.facingX;
+      const ny = dist > 0.1 ? dy / dist : state.hero.facingY;
+      moveBodyWithCollision(state.stage, state.boss, nx * 8, ny * 8, false);
+    }
+  }
+
   // Clear nearby enemy projectiles
   const clearRadius = FREE_PULSE_RADIUS + 4;
   state.projectiles = state.projectiles.filter((p) => {
     if (p.fromHero) return true;
     return Math.hypot(p.x - cx, p.y - cy) > clearRadius;
   });
+}
+
+function fireHeroSlash(state: FreeStageState, events: FreeStepEvents): void {
+  const hero = state.hero;
+  const { cx, cy } = heroCenter(hero);
+  const fLen = Math.hypot(hero.facingX, hero.facingY) || 1;
+  const fx = hero.facingX / fLen;
+  const fy = hero.facingY / fLen;
+
+  hero.actionCooldown = FREE_SLASH_COOLDOWN;
+  hero.slashTimer = FREE_SLASH_DURATION;
+  hero.slashDirX = fx;
+  hero.slashDirY = fy;
+  events.slashFired = true;
+
+  for (const ent of state.entities) {
+    if (!ent.alive || ent.collected || ent.role !== "enemy") continue;
+    const ec = entityCenter(ent);
+    const dx = ec.cx - cx;
+    const dy = ec.cy - cy;
+    const dist = Math.hypot(dx, dy);
+    if (dist > FREE_SLASH_RANGE + 5) continue;
+    const nx = dist > 0.1 ? dx / dist : fx;
+    const ny = dist > 0.1 ? dy / dist : fy;
+    const dot = nx * fx + ny * fy;
+    if (dist <= 14 || dot >= 0.25) {
+      ent.hp -= 1;
+      if (ent.hp <= 0) {
+        ent.alive = false;
+        state.defeatedCount += 1;
+        state.defeatedByEntityId[ent.entityId] =
+          (state.defeatedByEntityId[ent.entityId] ?? 0) + 1;
+        events.defeated += 1;
+        events.defeatedList.push({ x: ent.x, y: ent.y, sprite: ent.sprite });
+      } else {
+        moveBodyWithCollision(state.stage, ent, nx * 12, ny * 12, false);
+      }
+    }
+  }
+
+  for (const crate of state.crates) {
+    if (crate.broken) continue;
+    const ccx = crate.x + crate.w / 2;
+    const ccy = crate.y + crate.h / 2;
+    const dx = ccx - cx;
+    const dy = ccy - cy;
+    const dist = Math.hypot(dx, dy);
+    if (dist > FREE_SLASH_RANGE + 4) continue;
+    const nx = dist > 0.1 ? dx / dist : fx;
+    const ny = dist > 0.1 ? dy / dist : fy;
+    if (dist <= 15 || nx * fx + ny * fy >= 0.2) {
+      smashCrate(state, crate, events);
+    }
+  }
+
+  if (state.boss && state.boss.alive) {
+    const bcx = state.boss.x + state.boss.w / 2;
+    const bcy = state.boss.y + state.boss.h / 2;
+    const dx = bcx - cx;
+    const dy = bcy - cy;
+    const dist = Math.hypot(dx, dy);
+    if (dist <= FREE_SLASH_RANGE + 8) {
+      const nx = dist > 0.1 ? dx / dist : fx;
+      const ny = dist > 0.1 ? dy / dist : fy;
+      if (dist <= 17 || nx * fx + ny * fy >= 0.2) {
+        damageBoss(state, 1, nx, ny, events);
+      }
+    }
+  }
+
+  for (const proj of state.projectiles) {
+    if (proj.fromHero) continue;
+    const dx = proj.x - cx;
+    const dy = proj.y - cy;
+    const dist = Math.hypot(dx, dy);
+    if (dist > FREE_SLASH_RANGE + 4) continue;
+    const nx = dist > 0.1 ? dx / dist : fx;
+    const ny = dist > 0.1 ? dy / dist : fy;
+    if (dist <= 15 || nx * fx + ny * fy >= 0.15) {
+      proj.fromHero = true;
+      proj.vx = -proj.vx * 1.45;
+      proj.vy = -proj.vy * 1.45;
+      proj.ttl = 1.0;
+      events.deflectedBullets += 1;
+    }
+  }
 }
 
 function spawnEntityForTrigger(
@@ -724,12 +1045,22 @@ function checkWinCondition(state: FreeStageState): boolean {
         : state.collectedCount;
     return count >= (win.n ?? 1);
   }
+  if (win.type === "deliver_n") {
+    const count =
+      win.target !== undefined
+        ? (state.deliveredByEntityId[win.target] ?? 0)
+        : state.deliveredCount;
+    return count >= (win.n ?? 1);
+  }
   if (win.type === "defeat_n") {
     const count =
       win.target !== undefined
         ? (state.defeatedByEntityId[win.target] ?? 0)
         : state.defeatedCount;
     return count >= (win.n ?? 1);
+  }
+  if (win.type === "defeat_boss") {
+    return state.boss !== null && !state.boss.alive;
   }
   if (win.type === "survive_seconds") {
     return state.elapsed + 1e-6 >= (win.seconds ?? 20);
@@ -744,6 +1075,175 @@ function checkWinCondition(state: FreeStageState): boolean {
   return false;
 }
 
+function resolveBodyCrateCollision(
+  state: FreeStageState,
+  body: { x: number; y: number; w: number; h: number },
+  smashOnTouch: boolean,
+  events: FreeStepEvents
+): boolean {
+  let hitAny = false;
+  for (let i = 0; i < state.crates.length; i += 1) {
+    const crate = state.crates[i];
+    if (crate.broken) continue;
+    const overlapX =
+      Math.min(body.x + body.w, crate.x + crate.w) - Math.max(body.x, crate.x);
+    const overlapY =
+      Math.min(body.y + body.h, crate.y + crate.h) - Math.max(body.y, crate.y);
+    if (overlapX <= 0 || overlapY <= 0) continue;
+
+    hitAny = true;
+    if (smashOnTouch) {
+      smashCrate(state, crate, events);
+      continue;
+    }
+
+    if (overlapX < overlapY) {
+      const pushX = body.x + body.w / 2 < crate.x + crate.w / 2 ? -overlapX : overlapX;
+      moveBodyWithCollision(state.stage, body, pushX, 0, false);
+    } else {
+      const pushY = body.y + body.h / 2 < crate.y + crate.h / 2 ? -overlapY : overlapY;
+      moveBodyWithCollision(state.stage, body, 0, pushY, false);
+    }
+  }
+  return hitAny;
+}
+
+function stepFreeBoss(
+  state: FreeStageState,
+  dt: number,
+  events: FreeStepEvents
+): void {
+  const boss = state.boss;
+  if (!boss || !boss.alive) return;
+
+  boss.hitFlashT = Math.max(0, boss.hitFlashT - dt);
+  if (boss.stunTimer > 0) {
+    boss.stunTimer = Math.max(0, boss.stunTimer - dt);
+    return;
+  }
+
+  const hc = heroCenter(state.hero);
+  const bcx = boss.x + boss.w / 2;
+  const bcy = boss.y + boss.h / 2;
+  const dx = hc.cx - bcx;
+  const dy = hc.cy - bcy;
+  const dist = Math.hypot(dx, dy);
+
+  if (!state.passiveThreats) {
+    boss.stateTimer -= dt;
+    if (boss.aiState === "move") {
+      if (dist > 1) {
+        boss.dirX = dx / dist;
+        boss.dirY = dy / dist;
+        const moveSpd = boss.speed * state.hero.baseSpeed * 0.72;
+        moveBodyWithCollision(
+          state.stage,
+          boss,
+          boss.dirX * moveSpd * dt,
+          boss.dirY * moveSpd * dt,
+          true
+        );
+      }
+      if (boss.stateTimer <= 0) {
+        boss.aiState = "telegraph";
+        boss.stateTimer = 0.55;
+        if (dist > 1) {
+          boss.dirX = dx / dist;
+          boss.dirY = dy / dist;
+        }
+      }
+    } else if (boss.aiState === "telegraph") {
+      if (dist > 1) {
+        boss.dirX = dx / dist;
+        boss.dirY = dy / dist;
+      }
+      if (boss.stateTimer <= 0) {
+        boss.aiState = "attack";
+        boss.stateTimer = 0.5;
+        if (boss.pattern === "burst") {
+          const baseAng = Math.atan2(boss.dirY, boss.dirX);
+          const offsets = [-0.35, 0, 0.35];
+          for (const off of offsets) {
+            const ang = baseAng + off;
+            state.projectiles.push({
+              id: state.nextProjectileId++,
+              fromHero: false,
+              x: bcx,
+              y: bcy,
+              vx: Math.cos(ang) * 96,
+              vy: Math.sin(ang) * 96,
+              ttl: 2.0,
+            });
+          }
+        } else if (boss.pattern === "orbit") {
+          const dirs: ReadonlyArray<readonly [number, number]> = [
+            [1, 0],
+            [-1, 0],
+            [0, 1],
+            [0, -1],
+          ];
+          for (const [ox, oy] of dirs) {
+            state.projectiles.push({
+              id: state.nextProjectileId++,
+              fromHero: false,
+              x: bcx,
+              y: bcy,
+              vx: ox * 84,
+              vy: oy * 84,
+              ttl: 2.0,
+            });
+          }
+        }
+      }
+    } else if (boss.aiState === "attack") {
+      if (boss.pattern === "charge") {
+        const chargeSpd = boss.speed * state.hero.baseSpeed * 2.0;
+        moveBodyWithCollision(
+          state.stage,
+          boss,
+          boss.dirX * chargeSpd * dt,
+          boss.dirY * chargeSpd * dt,
+          true
+        );
+      } else if (boss.pattern === "orbit") {
+        const perpX = -boss.dirY;
+        const perpY = boss.dirX;
+        const orbSpd = boss.speed * state.hero.baseSpeed * 1.1;
+        moveBodyWithCollision(
+          state.stage,
+          boss,
+          perpX * orbSpd * dt,
+          perpY * orbSpd * dt,
+          true
+        );
+      }
+      if (boss.stateTimer <= 0) {
+        boss.aiState = "recover";
+        boss.stateTimer = 0.65;
+      }
+    } else {
+      if (boss.stateTimer <= 0) {
+        boss.aiState = "move";
+        boss.stateTimer = 1.35;
+      }
+    }
+  }
+
+  const bcxAfter = boss.x + boss.w / 2;
+  const bcyAfter = boss.y + boss.h / 2;
+  if (state.crates.length > 0) {
+    resolveBodyCrateCollision(
+      state,
+      boss,
+      boss.aiState === "attack" && boss.pattern === "charge",
+      events
+    );
+  }
+  if (Math.hypot(hc.cx - bcxAfter, hc.cy - bcyAfter) <= 13) {
+    applyHeroThreatHit(state, true, events);
+  }
+}
+
 export function stepFreeStage(
   state: FreeStageState,
   input: FreeInputState,
@@ -752,11 +1252,23 @@ export function stepFreeStage(
   const events: FreeStepEvents = {
     collected: 0,
     defeated: 0,
+    defeatedList: [],
     heroDamaged: false,
     shotFired: false,
     pulseFired: false,
+    slashFired: false,
     dashStarted: false,
     triggersFired: [],
+    crateBroken: [],
+    plateActivated: [],
+    pickupTaken: [],
+    deflectedBullets: 0,
+    pickedUpCarry: false,
+    delivered: 0,
+    bossDamaged: false,
+    bossDefeated: false,
+    shieldBroken: false,
+    boostTriggered: false,
   };
 
   if (state.status !== "playing") {
@@ -772,7 +1284,9 @@ export function stepFreeStage(
   hero.dashTimer = Math.max(0, hero.dashTimer - dt);
   hero.invulnTimer = Math.max(0, hero.invulnTimer - dt);
   hero.pulseTimer = Math.max(0, hero.pulseTimer - dt);
+  hero.slashTimer = Math.max(0, hero.slashTimer - dt);
   hero.speedBoostTimer = Math.max(0, hero.speedBoostTimer - dt);
+  hero.magnetTimer = Math.max(0, hero.magnetTimer - dt);
   state.enemiesFleeTimer = Math.max(0, state.enemiesFleeTimer - dt);
 
   // Normalize movement vector
@@ -801,35 +1315,110 @@ export function stepFreeStage(
     events.dashStarted = true;
   }
 
-  // Action A: Shoot or Pulse
+  // Action A: Shoot, Slash, or Pulse
   if (input.actionA && hero.actionCooldown <= 0) {
     if (hero.action === "shoot") {
       fireHeroShoot(state, events);
+    } else if (hero.action === "slash") {
+      fireHeroSlash(state, events);
     } else {
       fireHeroPulse(state, events);
     }
   }
 
-  // Move hero
-  const speedMult = hero.speedBoostTimer > 0 ? 1.25 : 1.0;
+  // Tile under hero center (boost pad '+' and ice 'I')
+  const preCenter = heroCenter(hero);
+  const preTx = Math.floor(preCenter.cx / FREE_TILE_SIZE);
+  const preTy = Math.floor(preCenter.cy / FREE_TILE_SIZE);
+  const underTile = getFreeTile(state.stage, preTx, preTy);
+  if (underTile === "+" && hero.speedBoostTimer < FREE_BOOST_PAD_SEC) {
+    hero.speedBoostTimer = FREE_BOOST_PAD_SEC;
+    events.boostTriggered = true;
+  }
+
+  // Move hero (smooth ice inertia on 'I', crisp response otherwise)
+  const speedMult = hero.speedBoostTimer > 0 ? 1.32 : 1.0;
   if (hero.dashTimer > 0) {
     const dashSpeed = hero.baseSpeed * FREE_DASH_SPEED_MULT * speedMult;
+    hero.vx = hero.dashDirX * dashSpeed;
+    hero.vy = hero.dashDirY * dashSpeed;
     moveBodyWithCollision(
       state.stage,
       hero,
-      hero.dashDirX * dashSpeed * dt,
-      hero.dashDirY * dashSpeed * dt,
+      hero.vx * dt,
+      hero.vy * dt,
       true
     );
-  } else if (inMag > 0.001) {
+  } else {
     const moveSpeed = hero.baseSpeed * speedMult;
-    moveBodyWithCollision(
-      state.stage,
-      hero,
-      inX * moveSpeed * dt,
-      inY * moveSpeed * dt,
-      true
-    );
+    const targetVx = inMag > 0.001 ? inX * moveSpeed : 0;
+    const targetVy = inMag > 0.001 ? inY * moveSpeed : 0;
+    if (underTile === "I") {
+      const lerpAlpha = Math.min(1, FREE_ICE_ACCEL * dt);
+      hero.vx += (targetVx - hero.vx) * lerpAlpha;
+      hero.vy += (targetVy - hero.vy) * lerpAlpha;
+    } else {
+      hero.vx = targetVx;
+      hero.vy = targetVy;
+    }
+    if (Math.abs(hero.vx) > 0.01 || Math.abs(hero.vy) > 0.01) {
+      moveBodyWithCollision(
+        state.stage,
+        hero,
+        hero.vx * dt,
+        hero.vy * dt,
+        true
+      );
+    }
+  }
+
+  if (state.crates.length > 0) {
+    resolveBodyCrateCollision(state, hero, hero.dashTimer > 0, events);
+  }
+
+  // Pressure plates check
+  if (state.plates.length > 0) {
+    const hcPlate = heroCenter(hero);
+    const ptx = Math.floor(hcPlate.cx / FREE_TILE_SIZE);
+    const pty = Math.floor(hcPlate.cy / FREE_TILE_SIZE);
+    for (let i = 0; i < state.plates.length; i += 1) {
+      const plate = state.plates[i];
+      if (!plate.activated && plate.tx === ptx && plate.ty === pty) {
+        plate.activated = true;
+        events.plateActivated.push(plate.effect);
+        if (plate.effect === "enemies_flee") {
+          state.enemiesFleeTimer = Math.max(state.enemiesFleeTimer, 7);
+        } else if (plate.effect === "speed_up") {
+          hero.speedBoostTimer = Math.max(hero.speedBoostTimer, 6);
+        } else if (plate.effect === "open_exit") {
+          state.exitLocked = false;
+        } else if (plate.effect === "spawn_bonus") {
+          const kinds: readonly FreePowerUpType[] = ["shield", "speed", "heart", "magnet"];
+          const kind = kinds[Math.floor(nextRand(state) * kinds.length)];
+          const offsets = [
+            [1, 0],
+            [-1, 0],
+            [0, 1],
+            [0, -1],
+            [0, 0],
+          ];
+          for (const [ox, oy] of offsets) {
+            const stx = plate.tx + ox;
+            const sty = plate.ty + oy;
+            if (isFreeTileWalkable(state.stage, stx, sty)) {
+              state.pickups.push({
+                id: `plate_bonus_${state.nextPickupIndex++}`,
+                x: stx * FREE_TILE_SIZE + 3,
+                y: sty * FREE_TILE_SIZE + 3,
+                kind,
+                taken: false,
+              });
+              break;
+            }
+          }
+        }
+      }
+    }
   }
 
   // Update projectiles
@@ -848,30 +1437,55 @@ export function stepFreeStage(
 
     let consumed = false;
     if (proj.fromHero) {
-      for (const ent of state.entities) {
-        if (!ent.alive || ent.collected || ent.role !== "enemy") continue;
-        const ec = entityCenter(ent);
-        if (Math.hypot(proj.x - ec.cx, proj.y - ec.cy) <= 9) {
-          ent.hp -= 1;
+      for (const crate of state.crates) {
+        if (crate.broken) continue;
+        if (
+          proj.x >= crate.x &&
+          proj.x <= crate.x + crate.w &&
+          proj.y >= crate.y &&
+          proj.y <= crate.y + crate.h
+        ) {
+          smashCrate(state, crate, events);
           consumed = true;
-          if (ent.hp <= 0) {
-            ent.alive = false;
-            state.defeatedCount += 1;
-            state.defeatedByEntityId[ent.entityId] =
-              (state.defeatedByEntityId[ent.entityId] ?? 0) + 1;
-            events.defeated += 1;
-          } else {
-            // Light knockback
-            const len = Math.hypot(proj.vx, proj.vy) || 1;
-            moveBodyWithCollision(
-              state.stage,
-              ent,
-              (proj.vx / len) * 6,
-              (proj.vy / len) * 6,
-              false
-            );
-          }
           break;
+        }
+      }
+      if (!consumed && state.boss && state.boss.alive) {
+        const bcx = state.boss.x + state.boss.w / 2;
+        const bcy = state.boss.y + state.boss.h / 2;
+        if (Math.hypot(proj.x - bcx, proj.y - bcy) <= 13) {
+          const len = Math.hypot(proj.vx, proj.vy) || 1;
+          damageBoss(state, 1, proj.vx / len, proj.vy / len, events);
+          consumed = true;
+        }
+      }
+      if (!consumed) {
+        for (const ent of state.entities) {
+          if (!ent.alive || ent.collected || ent.role !== "enemy") continue;
+          const ec = entityCenter(ent);
+          if (Math.hypot(proj.x - ec.cx, proj.y - ec.cy) <= 9) {
+            ent.hp -= 1;
+            consumed = true;
+            if (ent.hp <= 0) {
+              ent.alive = false;
+              state.defeatedCount += 1;
+              state.defeatedByEntityId[ent.entityId] =
+                (state.defeatedByEntityId[ent.entityId] ?? 0) + 1;
+              events.defeated += 1;
+              events.defeatedList.push({ x: ent.x, y: ent.y, sprite: ent.sprite });
+            } else {
+              // Light knockback
+              const len = Math.hypot(proj.vx, proj.vy) || 1;
+              moveBodyWithCollision(
+                state.stage,
+                ent,
+                (proj.vx / len) * 6,
+                (proj.vy / len) * 6,
+                false
+              );
+            }
+            break;
+          }
         }
       }
     } else if (Math.hypot(proj.x - hc.cx, proj.y - hc.cy) <= 8) {
@@ -885,19 +1499,71 @@ export function stepFreeStage(
   }
   state.projectiles = nextProjectiles;
 
-  // Update entities
+  // Update collectibles (with magnet & deliver_n support), pickups, and entities
   const hcNow = heroCenter(hero);
+  const isDeliverMode = state.stage.win.type === "deliver_n";
+
+  for (let i = 0; i < state.pickups.length; i += 1) {
+    const pk = state.pickups[i];
+    if (pk.taken) continue;
+    const pcx = pk.x + 5;
+    const pcy = pk.y + 5;
+    if (Math.hypot(hcNow.cx - pcx, hcNow.cy - pcy) <= 11) {
+      pk.taken = true;
+      events.pickupTaken.push({ x: pk.x, y: pk.y, kind: pk.kind });
+      if (pk.kind === "shield") {
+        hero.shieldActive = true;
+      } else if (pk.kind === "magnet") {
+        hero.magnetTimer = Math.max(hero.magnetTimer, FREE_MAGNET_DURATION);
+      } else if (pk.kind === "speed") {
+        hero.speedBoostTimer = Math.max(hero.speedBoostTimer, 6.0);
+      } else if (pk.kind === "heart") {
+        hero.hp = Math.min(hero.maxHp, hero.hp + 1);
+      }
+    }
+  }
+
   for (const ent of state.entities) {
     if (!ent.alive || ent.collected) continue;
 
     if (ent.behavior === "collectible") {
+      if (hero.magnetTimer > 0 && (!isDeliverMode || hero.carryingEntityId === null)) {
+        const ecMag = entityCenter(ent);
+        const mdx = hcNow.cx - ecMag.cx;
+        const mdy = hcNow.cy - ecMag.cy;
+        const mDist = Math.hypot(mdx, mdy);
+        if (mDist > 2 && mDist <= FREE_MAGNET_RADIUS) {
+          moveBodyWithCollision(
+            state.stage,
+            ent,
+            (mdx / mDist) * 95 * dt,
+            (mdy / mDist) * 95 * dt,
+            true
+          );
+        }
+      }
       const ec = entityCenter(ent);
       if (Math.hypot(hcNow.cx - ec.cx, hcNow.cy - ec.cy) <= 11) {
-        ent.collected = true;
-        state.collectedCount += 1;
-        state.collectedByEntityId[ent.entityId] =
-          (state.collectedByEntityId[ent.entityId] ?? 0) + 1;
-        events.collected += 1;
+        if (
+          isDeliverMode &&
+          (state.stage.win.target === undefined || ent.entityId === state.stage.win.target)
+        ) {
+          if (hero.carryingEntityId === null) {
+            ent.collected = true;
+            state.collectedCount += 1;
+            state.collectedByEntityId[ent.entityId] =
+              (state.collectedByEntityId[ent.entityId] ?? 0) + 1;
+            hero.carryingEntityId = ent.entityId;
+            hero.carryingSprite = ent.sprite;
+            events.pickedUpCarry = true;
+          }
+        } else {
+          ent.collected = true;
+          state.collectedCount += 1;
+          state.collectedByEntityId[ent.entityId] =
+            (state.collectedByEntityId[ent.entityId] ?? 0) + 1;
+          events.collected += 1;
+        }
       }
       continue;
     }
@@ -1071,6 +1737,19 @@ export function stepFreeStage(
       }
     }
 
+    // Prevent mobile enemies from clipping behind or overlapping unbroken crates
+    if (
+      state.crates.length > 0 &&
+      (ent.behavior === "patrol" || ent.behavior === "chase" || ent.behavior === "flee")
+    ) {
+      const hitCrate = resolveBodyCrateCollision(state, ent, false, events);
+      if (hitCrate && ent.behavior === "patrol") {
+        ent.dirX = -ent.dirX;
+        ent.dirY = -ent.dirY;
+        ent.aiTimer = 0.6;
+      }
+    }
+
     // Contact check with hero (only enemies and hazards hurt the hero)
     if (ent.role === "enemy" || ent.role === "hazard") {
       const ecAfter = entityCenter(ent);
@@ -1079,6 +1758,26 @@ export function stepFreeStage(
         if (state.status !== "playing") break;
       }
     }
+  }
+
+  // Delivery base deposit check
+  if (state.status === "playing" && isDeliverMode && hero.carryingEntityId !== null) {
+    const base = state.stage.base ?? state.stage.spawn;
+    const bx = base.x * FREE_TILE_SIZE + FREE_TILE_SIZE / 2;
+    const by = base.y * FREE_TILE_SIZE + FREE_TILE_SIZE / 2;
+    if (Math.hypot(hcNow.cx - bx, hcNow.cy - by) <= 14) {
+      state.deliveredCount += 1;
+      state.deliveredByEntityId[hero.carryingEntityId] =
+        (state.deliveredByEntityId[hero.carryingEntityId] ?? 0) + 1;
+      hero.carryingEntityId = null;
+      hero.carryingSprite = null;
+      events.delivered += 1;
+    }
+  }
+
+  // Update Stage-3 mini-boss
+  if (state.status === "playing") {
+    stepFreeBoss(state, dt, events);
   }
 
   // Evaluate triggers

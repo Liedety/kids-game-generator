@@ -36,6 +36,10 @@ function describeWin(win: FreeWinRule): string {
       return `продержаться ${win.seconds ?? 20} с`;
     case "defeat_n":
       return `победить ${win.n ?? 1}`;
+    case "deliver_n":
+      return `доставить ${win.n ?? 1} на базу`;
+    case "defeat_boss":
+      return "победить босса";
   }
 }
 
@@ -62,9 +66,13 @@ export function diffFreeBlueprints(
 
   // Hero mechanics / appearance
   if (prev.hero.freeAction !== next.hero.freeAction) {
-    structuralChanges.push(
-      `Действие героя: ${next.hero.freeAction === "shoot" ? "стрельба" : "импульс"}`
-    );
+    const actionLabel =
+      next.hero.freeAction === "shoot"
+        ? "стрельба"
+        : next.hero.freeAction === "slash"
+          ? "ближний удар"
+          : "импульс";
+    structuralChanges.push(`Действие героя: ${actionLabel}`);
   }
   if (prev.hero.sprite !== next.hero.sprite) {
     structuralChanges.push(`Спрайт героя: ${next.hero.sprite}`);
@@ -163,6 +171,18 @@ export function diffFreeBlueprints(
     if (Math.abs(ps.difficulty - ns.difficulty) > 0.05) {
       structuralChanges.push(`этап ${i + 1}: изменена сложность`);
     }
+    if ((ps.lighting ?? "normal") !== (ns.lighting ?? "normal")) {
+      structuralChanges.push(
+        `этап ${i + 1}: освещение ${ns.lighting === "dark" ? "тёмное (фонарь)" : "обычное"}`
+      );
+    }
+    if (stableJson(ps.features ?? []) !== stableJson(ns.features ?? [])) {
+      stageLayoutChanged[i] = true;
+      structuralChanges.push(`этап ${i + 1}: обновлены интерактивные объекты`);
+    }
+    if (stableJson(ps.boss ?? null) !== stableJson(ns.boss ?? null)) {
+      structuralChanges.push(`этап ${i + 1}: изменён мини-босс`);
+    }
   }
 
   const allChanges = [...structuralChanges, ...textChanges];
@@ -186,7 +206,7 @@ export function diffFreeBlueprints(
 }
 
 const MECHANIC_REQUEST_RE =
-  /добав|убер|удал|враг|монстр|босс|турел|ловуш|предмет|монет|кристалл|ключ|лабиринт|арен|комнат|остров|выход|стрел|импульс|быстр|медлен|сложн|легч|прощ|таймер|выжив|побед|собир|биом|космос|лава|снег|лес|вода|мост|триггер|спрайт|героя?\s+на\s+/i;
+  /добав|убер|удал|враг|монстр|босс|турел|ловуш|предмет|монет|кристалл|ключ|лабиринт|арен|комнат|остров|выход|стрел|импульс|быстр|медлен|сложн|легч|прощ|таймер|выжив|побед|собир|биом|космос|лава|снег|лес|вода|мост|триггер|спрайт|меч|удар|ближн|ящик|плит|кнопк|ускор|лед|лёд|фонар|темно|мрак|доста|принес|щит|магнит|бонус|героя?\s+на\s+/i;
 
 const TEXT_ONLY_REQUEST_RE =
   /переимену|смен\w*\s+назван|назови|поменя\w*\s+имя|измени\s+текст|описани/i;

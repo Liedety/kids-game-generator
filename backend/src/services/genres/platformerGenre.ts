@@ -22,6 +22,7 @@ import {
   WEATHER_TYPES,
   type GameDefinition,
   type GenerateGameRequest,
+  type PlatformerBlueprint,
   type ReviseGameRequest,
   type ThemeConfig,
 } from "@kids-game/shared";
@@ -76,7 +77,7 @@ export function buildGameGeneratorSystemPrompt(themeConfig?: ThemeConfig): strin
     "",
     "СТРОИТЕЛЬНЫЕ БЛОКИ УРОВНЕЙ (levels[].blocks, 6–8 блоков на уровень: start + 4–6 средних блоков + goal/boss_goal):",
     `- Горизонтальные (classic, obby, runner): ${HORIZONTAL_BLOCK_TYPES.join(", ")}`,
-    "  * Начинай с start, в середине чередуй разные испытания (gap, stairs, bridge_chasm, key_high, hazard_moving, bounce, teleport_shortcut, split_path, tiny_islands, high_drop, mystery_boxes, wind_geyser), на последнем уровне заканчивай boss_goal, на остальных — goal. Для subgenre=runner НЕ используй key_high (в раннере нет ключей). Не ставь mystery_boxes на каждом уровне подряд — чередуй разные блоки.",
+    "  * Начинай с start, в середине чередуй разные испытания (gap, stairs, bridge_chasm, key_high, hazard_moving, bounce, teleport_shortcut, split_path, tiny_islands, high_drop, mystery_boxes, wind_geyser), на последнем уровне заканчивай boss_goal, на остальных — goal. Для subgenre=runner НЕ используй key_high, boss_goal, bossSprite, bossPattern и bossHp (в раннере нет ключей и нет босса, финальный уровень всегда заканчивай обычной целью goal). Не ставь mystery_boxes на каждом уровне подряд — чередуй разные блоки.",
     `- Вертикальные (только для subgenre=jumper): ${VERTICAL_BLOCK_TYPES.join(", ")}`,
     "  * Начинай с v_start, в середине чередуй v_climb и v_bounce, заканчивай v_boss_top.",
     "",
@@ -278,8 +279,8 @@ export function pickSuggestedBlockRhythms(
 function buildPlatformerUserPrompt(input: GenerateGameRequest): string {
   const targetLevels = resolveTargetLevelCount(input);
   const text = `${input.freeIdea ?? ""} ${input.goal ?? ""} ${input.customTheme ?? ""}`;
-  const isRunner = /раннер|runner|автобег|бесконечн/i.test(text);
-  const includeBoss = resolveIncludeBoss(input);
+  const isRunner = /раннер|runner|автобег|бесконечн|гонк|погон/i.test(text);
+  const includeBoss = isRunner ? false : resolveIncludeBoss(input);
   const rhythms = pickSuggestedBlockRhythms(targetLevels, Math.random, isRunner, includeBoss);
   const subgenreHint = detectSuggestedSubgenreHint(text);
   const parts: string[] = [
@@ -312,7 +313,7 @@ export function buildBlueprintReviserSystemPrompt(): string {
     '{ "blueprint": <PlatformerBlueprint>, "changeSummary": "<1 короткое предложение на русском о том, что изменилось>" }',
     "",
     "КАТАЛОГ БЛОКОВ И ЗНАЧЕНИЙ:",
-    `- Горизонтальные блоки (classic, obby, runner): ${HORIZONTAL_BLOCK_TYPES.join(", ")}`,
+    `- Горизонтальные блоки (classic, obby, runner): ${HORIZONTAL_BLOCK_TYPES.join(", ")} (для subgenre=runner не используй key_high и boss_goal, босса в раннере нет)`,
     `- Вертикальные блоки (jumper): ${VERTICAL_BLOCK_TYPES.join(", ")}`,
     `- hero.sprite: ${HERO_SPRITES.join(", ")}`,
     `- hero.hat: ${HERO_HAT_TYPES.join(", ")}`,
@@ -364,9 +365,19 @@ export function buildReviserSystemPrompt(): string {
     "ПРАВИЛА:",
     "1. Возраст 6–13 лет: никакой жестокости, контактов или ссылок.",
     "2. СТРОГИЙ ЗАПРЕТ ЭМОДЗИ (ZERO EMOJIS): никаких эмодзи ни в тексте, ни в полях.",
-    "3. Сохраняй mode: 'platformer' и используй только валидные спрайты, биомы, погоду, пауэр-апы и виды платформ из каталога выше.",
+    "3. Сохраняй mode: 'platformer' и используй только валидные спрайты, биомы, погоду, пауэр-апы и виды платформ из каталога выше. Для subgenre='runner' не добавляй boss и keys.",
     "4. Поля introLine и victoryLine (до 70 символов каждое): обновляй их, если меняется герой, цель или сюжет.",
   ].join("\n");
+}
+
+function stripBossFromRunnerBlueprint(bp: PlatformerBlueprint): void {
+  if (bp.subgenre !== "runner") return;
+  for (const lvl of bp.levels) {
+    delete lvl.bossSprite;
+    delete lvl.bossPattern;
+    delete lvl.bossHp;
+    lvl.blocks = lvl.blocks.map((b) => (b === "boss_goal" ? "goal" : b));
+  }
 }
 
 export const platformerGenreHandler: GenreHandler = {
@@ -452,23 +463,27 @@ export const platformerGenreHandler: GenreHandler = {
     const parsedBp = PlatformerBlueprintSchema.safeParse(sanitized);
     if (parsedBp.success) {
       const bp = structuredClone(parsedBp.data);
-      const explicitBoss = hasExplicitBossRequest(input);
-      if (explicitBoss === true && bp.levels.length > 0) {
-        const finalLvl = bp.levels[bp.levels.length - 1];
-        if (bp.subgenre === "jumper") {
-          if (!finalLvl.bossSprite) finalLvl.bossSprite = finalLvl.enemySprite;
-        } else if (!finalLvl.blocks.includes("boss_goal")) {
-          const withoutEnd = finalLvl.blocks.filter((b) => b !== "goal" && b !== "boss_goal");
-          finalLvl.blocks = [...withoutEnd, "boss_goal"];
-        }
-      } else if (explicitBoss === false && bp.levels.length > 0) {
-        const finalLvl = bp.levels[bp.levels.length - 1];
-        delete finalLvl.bossSprite;
-        delete finalLvl.bossPattern;
-        delete finalLvl.bossHp;
-        if (bp.subgenre !== "jumper") {
-          const withoutEnd = finalLvl.blocks.filter((b) => b !== "goal" && b !== "boss_goal");
-          finalLvl.blocks = [...withoutEnd, "goal"];
+      if (bp.subgenre === "runner") {
+        stripBossFromRunnerBlueprint(bp);
+      } else {
+        const explicitBoss = hasExplicitBossRequest(input);
+        if (explicitBoss === true && bp.levels.length > 0) {
+          const finalLvl = bp.levels[bp.levels.length - 1];
+          if (bp.subgenre === "jumper") {
+            if (!finalLvl.bossSprite) finalLvl.bossSprite = finalLvl.enemySprite;
+          } else if (!finalLvl.blocks.includes("boss_goal")) {
+            const withoutEnd = finalLvl.blocks.filter((b) => b !== "goal" && b !== "boss_goal");
+            finalLvl.blocks = [...withoutEnd, "boss_goal"];
+          }
+        } else if (explicitBoss === false && bp.levels.length > 0) {
+          const finalLvl = bp.levels[bp.levels.length - 1];
+          delete finalLvl.bossSprite;
+          delete finalLvl.bossPattern;
+          delete finalLvl.bossHp;
+          if (bp.subgenre !== "jumper") {
+            const withoutEnd = finalLvl.blocks.filter((b) => b !== "goal" && b !== "boss_goal");
+            finalLvl.blocks = [...withoutEnd, "goal"];
+          }
         }
       }
       const built = buildPlatformerFromBlueprint({
@@ -503,7 +518,9 @@ export const platformerGenreHandler: GenreHandler = {
     }
     const parsedBp = PlatformerBlueprintSchema.safeParse(sanitized);
     if (parsedBp.success) {
-      const built = buildPlatformerFromBlueprint(parsedBp.data);
+      const bp = structuredClone(parsedBp.data);
+      stripBossFromRunnerBlueprint(bp);
+      const built = buildPlatformerFromBlueprint(bp);
       return {
         ok: true,
         definition: validateAndSanitizePlatformerGame(built),

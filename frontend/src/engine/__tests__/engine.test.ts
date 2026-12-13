@@ -2270,4 +2270,181 @@ describe("Modular 2D Pixel-Art Platformer Engine", () => {
       expect(restoreCount).toBe(1);
     }
   });
+
+  it("ignores legacy level.boss on subgenre=runner so runners play straight to goal", () => {
+    const platBase = structuredClone(SAMPLE_GAMES.find((g) => g.mode === "platformer" && g.levels?.[2]?.boss)!);
+    platBase.subgenre = "runner";
+    platBase.levels![2].keys = undefined;
+    platBase.levels![2].goalCoinsRequired = undefined;
+    const runnerSt = createPlatformerState(platBase, 2);
+    expect(runnerSt.boss).toBeNull();
+    expect(runnerSt.bossGhostHp).toBe(0);
+
+    // Reaching goal immediately wins without requiring boss defeat
+    runnerSt.introCardActive = false;
+    runnerSt.px = platBase.levels![2].goal.x;
+    runnerSt.py = platBase.levels![2].goal.y;
+    stepPlatformer(runnerSt, platBase, IDLE_INPUT, 1 / 60);
+    expect(runnerSt.won).toBe(true);
+  });
+
+  it("renders high-contrast dark-outlined projectiles with white cores across platformer and shooter without breaking save/restore = 1", () => {
+    const platGame = structuredClone(SAMPLE_GAMES.find((g) => g.mode === "platformer")!);
+    const shooterBase = structuredClone(SAMPLE_GAMES.find((g) => g.mode === "shooter")!);
+
+    for (const kind of ["star", "laser", "fireball", "snowball"] as const) {
+      const platSt = createPlatformerState(platGame, 0);
+      platSt.introCardActive = false;
+      platSt.grounded = true;
+      platSt.vy = 0;
+      platSt.squashX = 1;
+      platSt.squashY = 1;
+      platSt.projectiles = [
+        {
+          x: platSt.px + 12,
+          y: platSt.py + 2,
+          vx: 140,
+          vy: 0,
+          life: 0.8,
+          kind,
+          trail: [
+            { x: platSt.px + 4, y: platSt.py + 2 },
+            { x: platSt.px + 8, y: platSt.py + 2 },
+          ],
+        },
+      ];
+
+      let saveCount = 0;
+      let restoreCount = 0;
+      const fills: string[] = [];
+      const mockCtx = {
+        canvas: { width: 640, height: 480 },
+        fillStyle: "#000000",
+        strokeStyle: "#000000",
+        lineWidth: 1,
+        globalAlpha: 1,
+        font: "10px monospace",
+        textAlign: "left",
+        textBaseline: "alphabetic",
+        fillRect: () => {
+          fills.push(String(mockCtx.fillStyle).toUpperCase());
+        },
+        strokeRect: () => {},
+        fillText: () => {},
+        beginPath: () => {},
+        moveTo: () => {},
+        lineTo: () => {},
+        stroke: () => {},
+        arc: () => {},
+        fill: () => {},
+        save: () => { saveCount += 1; },
+        restore: () => { restoreCount += 1; },
+        scale: () => {},
+        translate: () => {},
+        clearRect: () => {},
+      } as unknown as CanvasRenderingContext2D;
+
+      renderPlatformerFrame(mockCtx, platSt, platGame, 1000);
+      expect(saveCount).toBe(1);
+      expect(restoreCount).toBe(1);
+      expect(fills).toContain("#090D16");
+      expect(fills).toContain("#FFFFFF");
+
+      const shGame = structuredClone(shooterBase);
+      shGame.shooter!.projectileKind = kind;
+      const shSt = createShooterState(shGame, { showIntroCard: false });
+      shSt.bullets = [
+        {
+          x: 80,
+          y: 60,
+          vx: 0,
+          vy: -160,
+          fromPlayer: true,
+          heavy: true,
+          life: 1,
+          trail: [
+            { x: 80, y: 68 },
+            { x: 80, y: 64 },
+          ],
+        },
+        {
+          x: 80,
+          y: 32,
+          vx: 10,
+          vy: 70,
+          fromPlayer: false,
+          life: 1,
+        },
+      ];
+
+      saveCount = 0;
+      restoreCount = 0;
+      fills.length = 0;
+      renderShooterFrame(mockCtx, shSt, shGame, 1000);
+      expect(saveCount).toBe(1);
+      expect(restoreCount).toBe(1);
+      expect(fills).toContain("#090D16");
+      expect(fills).toContain("#FFFFFF");
+    }
+  });
+
+  it("renders puzzle rooms with theme-specific walls/floors, zero #000000 fills, and exact save/restore = 1", () => {
+    const puzzleBase = structuredClone(SAMPLE_GAMES.find((g) => g.mode === "puzzle")!);
+    const variants: Array<{
+      biome: "castle" | "space" | "forest";
+      tileStyle: "wood_desk" | "metal" | "grass";
+      bgMotif: "bookshelves" | "lab_monitors" | "trees";
+    }> = [
+      { biome: "castle", tileStyle: "wood_desk", bgMotif: "bookshelves" },
+      { biome: "space", tileStyle: "metal", bgMotif: "lab_monitors" },
+      { biome: "forest", tileStyle: "grass", bgMotif: "trees" },
+    ];
+
+    const paletteSets: Set<string>[] = [];
+    for (const v of variants) {
+      const g = structuredClone(puzzleBase);
+      g.puzzle!.rooms[0].biome = v.biome;
+      g.puzzle!.rooms[0].visualStyle = {
+        backdrop: "indoor_wall",
+        bgMotif: v.bgMotif,
+        tileStyle: v.tileStyle,
+        propStyle: "books_chalk",
+        hazardStyle: "spikes",
+      };
+      const st = createPuzzleState(g, 0, { showIntroCard: false });
+
+      let saveCount = 0;
+      let restoreCount = 0;
+      const fills = new Set<string>();
+      const ctx = {
+        canvas: { width: 640, height: 480 },
+        fillStyle: "#FFFFFF",
+        strokeStyle: "#FFFFFF",
+        lineWidth: 1,
+        globalAlpha: 1,
+        font: "10px monospace",
+        textAlign: "left",
+        textBaseline: "alphabetic",
+        save: () => { saveCount += 1; },
+        restore: () => { restoreCount += 1; },
+        scale: () => {},
+        translate: () => {},
+        fillRect: () => {
+          fills.add(String(ctx.fillStyle).toUpperCase());
+        },
+        strokeRect: () => {},
+        fillText: () => {},
+        measureText: (t: string) => ({ width: t.length * 6 }),
+      } as unknown as CanvasRenderingContext2D;
+
+      renderPuzzleFrame(ctx, st, g, 1000);
+      expect(saveCount).toBe(1);
+      expect(restoreCount).toBe(1);
+      expect(fills.has("#000000")).toBe(false);
+      paletteSets.push(fills);
+    }
+
+    expect(paletteSets[0]).not.toEqual(paletteSets[1]);
+    expect(paletteSets[1]).not.toEqual(paletteSets[2]);
+  });
 });
