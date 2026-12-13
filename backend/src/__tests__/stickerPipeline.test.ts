@@ -12,6 +12,7 @@ import { LlmClient } from "../services/llmClient.js";
 import {
   composeStickerFromRecipe,
   inferStickerRecipeFromText,
+  SAMPLE_GAMES,
   sanitizeStickerSvg,
   STICKER_HERO_SVGS,
   StickerPlatformerBlueprintSchema,
@@ -456,5 +457,269 @@ describe("Sticker Platformer Pipeline & Trends", () => {
     expect(sp2.heroScale).toBeGreaterThanOrEqual(1.4);
     expect(sp2.acts[0]?.twist).toBe("dark_lantern");
     expect(sp2.acts[0]?.enemies.length).toBe(0);
+  });
+
+  it("P0-1: seedSampleGames preserves user-published Tung-Tung Sahur games across server restarts", () => {
+    const db = createDbClient(":memory:");
+    try {
+      seedSampleGames(db);
+      const now = new Date().toISOString();
+      db.prepare("INSERT INTO users (id, nickname, created_at) VALUES (?, ?, ?)").run(
+        "user-sahur-1",
+        "АвторСахура",
+        now
+      );
+      const userGame = structuredClone(SAMPLE_GAMES[1]!);
+      userGame.title = "Тун-Тун Сахур: Мой Уровень";
+      userGame.stickerPlatformer!.sprites.heroSvg = STICKER_HERO_SVGS.tung_sahur;
+      userGame.stickerPlatformer!.sprites.visualBrief =
+        "Забавный мультяшный деревянный цилиндр-полено с битой";
+
+      db.prepare(
+        `INSERT INTO games (
+          id, author_id, status, version, theme_id, mode, title, summary,
+          definition_json, last_change_summary, plays_count, likes_count,
+          created_at, updated_at, published_at
+        ) VALUES (?, ?, 'published', 1, 'forest', 'platformer', ?, ?, ?, NULL, 0, 0, ?, ?, ?)`
+      ).run(
+        "user-sahur-game",
+        "user-sahur-1",
+        userGame.title,
+        userGame.summary,
+        JSON.stringify(userGame),
+        now,
+        now,
+        now
+      );
+
+      // Simulate server restart
+      seedSampleGames(db);
+
+      const row = db
+        .prepare<[string], { id: string }>("SELECT id FROM games WHERE id = ?")
+        .get("user-sahur-game");
+      expect(row?.id).toBe("user-sahur-game");
+    } finally {
+      db.close();
+    }
+  });
+
+  it("P0-6: does not hijack ordinary kids ideas with unrelated trend presets while keeping real trend hits", () => {
+    const nonMemeIdeas = [
+      "синий кот собирает звёзды",
+      "добрый рыцарь идёт в замок",
+      "герой в замке спасает друга",
+      "зелёный динозавр ищет кристаллы",
+      "рыжий лис бежит по лесу",
+      "весёлый щенок прыгает по облакам",
+      "красная машинка мчится к финишу",
+      "пушистый зайчик собирает морковки",
+      "капитан на фестивале в меховой шапке",
+      "обби про котёнка",
+    ];
+    for (const idea of nonMemeIdeas) {
+      expect(findMatchingTrend(idea)).toBeNull();
+    }
+
+    expect(findMatchingTrend("Тралалеро")?.id).toBe("shark_sneakers");
+    expect(findMatchingTrend("Тун тун сахур")?.id).toBe("tung_sahur");
+    expect(findMatchingTrend("балерино капучино")?.id).toBe("ballerina_cappuccina");
+    expect(findMatchingTrend("Хагги Вагги")?.id).toBe("huggy_wuggy");
+    expect(findMatchingTrend("Крипер")?.id).toBe("creeper");
+    expect(findMatchingTrend("Соник")?.id).toBe("sonic");
+    expect(findMatchingTrend("Капибара")?.id).toBe("capybara");
+  });
+
+  it("P0-4 & P1-6: respects Cyrillic word boundaries, negations, night-in-forest palette, and wantsRedraw", async () => {
+    const bp1 = buildOfflineStickerBlueprint({ freeIdea: "бегемот прыгает по полянке" }, 11);
+    expect(bp1.acts[0]?.twist).toBe("classic");
+    expect(bp1.acts[2]?.archetype).toBe("boss");
+
+    const bp2 = buildOfflineStickerBlueprint({ freeIdea: "фиолетовый котик на лугу" }, 12);
+    expect(bp2.acts[0]?.enemyBehavior).toBe("patrol");
+
+    const bp3 = buildOfflineStickerBlueprint({ freeIdea: "большое приключение в огороде" }, 13);
+    expect(bp3.heroScale).toBeUndefined();
+
+    const bp4 = buildOfflineStickerBlueprint({ freeIdea: "главный приз на последнем уровне" }, 14);
+    expect(bp4.acts[0]?.twist).toBe("classic");
+
+    // Revise checks
+    const db = createDbClient(":memory:");
+    try {
+      const current = structuredClone(SAMPLE_GAMES[0]!);
+      const noopLlm = {
+        config: { baseUrl: "", apiKey: "", model: "test", timeoutMs: 5000, maxRetries: 0, allowTestHeaders: false },
+        chatJson: async () => ({
+          changeSummary: "Обновлено",
+          blueprint: buildOfflineStickerBlueprint({ freeIdea: "акула в кроссовках" }, 1),
+        }),
+      } as unknown as LlmClient;
+
+      // "главный уровень" must NOT add lava
+      const revMain = await reviseGame(current, { instruction: "Сделай главный уровень ярче" }, noopLlm, { db });
+      expect(revMain.definition.stickerPlatformer?.acts[0]?.twist).not.toBe("floor_is_lava");
+
+      // "добавь ночь в лесу" must keep forest biome AND dark night sky
+      const revNightForest = await reviseGame(
+        current,
+        { instruction: "Добавь ночь в лесу" },
+        noopLlm,
+        { db }
+      );
+      expect(revNightForest.definition.stickerPlatformer?.acts[0]?.biome).toBe("forest");
+      expect(revNightForest.definition.stickerPlatformer?.acts[0]?.twist).toBe("dark_lantern");
+      expect(revNightForest.definition.stickerPlatformer?.acts[0]?.skyTop).toBe("#0B1120");
+
+      // "убери лаву" must remove lava
+      const lavaGame = structuredClone(revMain.definition);
+      lavaGame.stickerPlatformer!.acts[0]!.twist = "floor_is_lava";
+      const revNoLava = await reviseGame(lavaGame, { instruction: "Убери лаву с уровня" }, noopLlm, { db });
+      expect(revNoLava.definition.stickerPlatformer?.acts[0]?.twist).toBe("classic");
+
+      // P1-6: wantsRedraw bypasses preset/cache and produces a different SVG in requested red color
+      const beforeSvg = current.stickerPlatformer!.sprites.heroSvg;
+      const revRedraw = await reviseGame(
+        current,
+        { instruction: "Перерисуй героя в красный костюм" },
+        noopLlm,
+        { db }
+      );
+      const afterSvg = revRedraw.definition.stickerPlatformer!.sprites.heroSvg;
+      expect(afterSvg).not.toBe(beforeSvg);
+      expect(afterSvg).toContain("#EF4444");
+    } finally {
+      db.close();
+    }
+  });
+
+  it("P1-7: repairs valid low-jump / high-gravity games to ok=true within platform limit", () => {
+    const bp = buildOfflineStickerBlueprint({ freeIdea: "башня в замке" }, 55);
+    bp.jumpPower = 450;
+    bp.gravity = 1650;
+    bp.acts[0]!.archetype = "tower";
+    bp.acts[1]!.archetype = "tower";
+
+    const built = buildStickerPlatformer(
+      bp,
+      {
+        heroSvg: STICKER_HERO_SVGS.cat_ninja,
+        enemySvg: STICKER_HERO_SVGS.creeper_block,
+        itemSvg: STICKER_HERO_SVGS.electric_mouse,
+        goalSvg: STICKER_HERO_SVGS.ballerina_cappuccina,
+        heroLabel: bp.heroName,
+        enemyLabel: bp.enemyName,
+        itemLabel: bp.itemName,
+        goalLabel: bp.goalName,
+      },
+      55
+    );
+
+    const { definition, report } = validateAndRepairStickerPlatformer(built);
+    expect(report.ok).toBe(true);
+    expect(report.actReachable).toEqual([true, true, true]);
+    for (const act of definition.acts) {
+      expect(act.platforms.length).toBeLessThanOrEqual(80);
+    }
+  });
+
+  it("30-idea generation engine benchmark: 100% passable, 0 OOB enemies, 0 bounce-pad enemies, grounded checkpoints, high diversity", () => {
+    const ideas = [
+      "синий кот собирает звёзды на облаках",
+      "добрый рыцарь идёт в замок спасать принцессу",
+      "зелёный динозавр ищет кристаллы в джунглях",
+      "рыжий лис бежит по лесу от волков",
+      "весёлый щенок прыгает по конфетному миру",
+      "робот в космосе чинит ракету с лазером",
+      "побег от лавы в вулкане со стреляющими дронами",
+      "ночной детектив с фонариком в тёмном замке",
+      "подводная медуза в океане с пузырьками",
+      "зимний пингвин скользит по льду",
+      "батутный цирк с пружинами и клоунами",
+      "погоня на высокой скорости по пустыне",
+      "Тун-Тун Сахур спасает Балерину Капучино",
+      "Акула Тралалеро в кроссовках на пляже",
+      "Капибара с мандарином в тропическом саду",
+      "гигантский медведь прыгает по башне",
+      "микро-робот в неоновом кибер-городе",
+      "пират ищет сундук сокровищ на острове",
+      "звёздный дождь и метеоры на луне",
+      "битва с мега-боссом в огненной крепости",
+      "единорог собирает пончики на радуге",
+      "ниндзя-лягушка на лесной полянке",
+      "снежный кролик в арктике ищет морковки",
+      "летающий дракон над облачной башней",
+      "кристальный голем в подземной пещере",
+      "космонавт в невесомости собирает батарейки",
+      "весёлый краб на коралловом рифе",
+      "призрак-сладкоежка в шоколадном королевстве",
+      "скоростной ёжик на золотом стадионе",
+      "дружелюбный скелетик в древнем замке",
+    ];
+
+    const twistSet = new Set<string>();
+    const biomeSet = new Set<string>();
+    const layoutSignatures = new Set<string>();
+
+    ideas.forEach((idea, idx) => {
+      const seed = 1000 + idx * 137;
+      const bp = buildOfflineStickerBlueprint({ freeIdea: idea }, seed);
+      const built = buildStickerPlatformer(
+        bp,
+        {
+          heroSvg: STICKER_HERO_SVGS.cat_ninja,
+          enemySvg: STICKER_HERO_SVGS.creeper_block,
+          itemSvg: STICKER_HERO_SVGS.electric_mouse,
+          goalSvg: STICKER_HERO_SVGS.ballerina_cappuccina,
+          heroLabel: bp.heroName,
+          enemyLabel: bp.enemyName,
+          itemLabel: bp.itemName,
+          goalLabel: bp.goalName,
+        },
+        seed
+      );
+      const { definition, report } = validateAndRepairStickerPlatformer(built);
+      expect(report.ok).toBe(true);
+      expect(report.actReachable).toEqual([true, true, true]);
+
+      for (const act of definition.acts) {
+        if (act.twist) twistSet.add(act.twist);
+        biomeSet.add(act.biome);
+
+        for (const en of act.enemies) {
+          expect(en.x).toBeGreaterThanOrEqual(0);
+          expect(en.x + en.w).toBeLessThanOrEqual(act.worldWidth);
+          if (!en.fly) {
+            const host = act.platforms.find(
+              (p) =>
+                p.kind === "solid" &&
+                Math.abs(p.y - (en.y + en.h)) <= 2 &&
+                en.x - en.range >= p.x &&
+                en.x + en.range + en.w <= p.x + p.w
+            );
+            expect(host).toBeDefined();
+          }
+        }
+
+        for (const cp of act.checkpoints) {
+          const host = act.platforms.find(
+            (p) =>
+              p.kind === "solid" &&
+              cp.x >= p.x - 16 &&
+              cp.x <= p.x + p.w + 16 &&
+              Math.abs(cp.y - p.y) <= 2
+          );
+          expect(host).toBeDefined();
+        }
+      }
+
+      layoutSignatures.add(
+        definition.acts.map((a) => `${a.archetype}:${a.biome}:${a.platforms.length}`).join("|")
+      );
+    });
+
+    expect(biomeSet.size).toBeGreaterThanOrEqual(7);
+    expect(twistSet.size).toBeGreaterThanOrEqual(6);
+    expect(layoutSignatures.size).toBeGreaterThanOrEqual(20);
   });
 });

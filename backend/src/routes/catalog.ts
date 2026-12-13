@@ -71,7 +71,7 @@ export const catalogRoutes: FastifyPluginAsync = async (app) => {
 
       const whereClauses: string[] = [
         "g.status = 'published'",
-        "(json_valid(g.definition_json) = 0 OR json_extract(g.definition_json, '$.stickerPlatformer') IS NOT NULL)",
+        "json_valid(g.definition_json) = 1 AND json_extract(g.definition_json, '$.stickerPlatformer') IS NOT NULL",
       ];
       const filterParams: unknown[] = [];
 

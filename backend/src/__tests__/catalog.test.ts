@@ -659,4 +659,37 @@ describe("seed, publish platformer moderation, and catalog API (T4)", () => {
       await app.close();
     }
   });
+
+  it("keeps catalog.total equal to catalog.items.length even when a corrupted row exists in DB", async () => {
+    const app = await buildApp({
+      config: { databasePath: ":memory:" },
+    });
+
+    try {
+      const reg = await app.inject({
+        method: "POST",
+        url: "/api/auth/register-nickname",
+        payload: { nickname: "КаталогТестер" },
+      });
+      const session = AuthSessionResponseSchema.parse(reg.json());
+      const now = new Date().toISOString();
+
+      app.ctx.db
+        .prepare(
+          `INSERT INTO games (
+            id, author_id, status, version, theme_id, mode, title, summary,
+            definition_json, last_change_summary, plays_count, likes_count,
+            created_at, updated_at, published_at
+          ) VALUES (?, ?, 'published', 1, 'space', 'platformer', 'Broken', 'Broken', '{not-json', NULL, 0, 0, ?, ?, ?)`
+        )
+        .run("corrupt-total-check", session.user.id, now, now, now);
+
+      const res = await app.inject({ method: "GET", url: "/api/catalog" });
+      expect(res.statusCode).toBe(200);
+      const body = CatalogResponseSchema.parse(res.json());
+      expect(body.total).toBe(body.items.length);
+    } finally {
+      await app.close();
+    }
+  });
 });

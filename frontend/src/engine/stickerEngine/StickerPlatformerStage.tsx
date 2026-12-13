@@ -118,8 +118,11 @@ export function StickerPlatformerStage({
   );
   const [allowPortraitPlay, setAllowPortraitPlay] = useState(false);
   const [paused, setPaused] = useState(false);
+  const portraitBlocked = !Capacitor.isNativePlatform() && isPortrait && !allowPortraitPlay;
+  const effectivelyPaused = paused || portraitBlocked;
   const pausedRef = useRef(false);
-  pausedRef.current = paused;
+  pausedRef.current = effectivelyPaused;
+  const victorySignaledRef = useRef(false);
 
   useEffect(() => {
     const checkOrientation = () => {
@@ -142,6 +145,7 @@ export function StickerPlatformerStage({
   const initWorld = useCallback(() => {
     if (!stickerDef) return;
     setPaused(false);
+    victorySignaledRef.current = false;
     const w = createStickerWorld(stickerDef);
     worldRef.current = w;
     setHud({
@@ -160,7 +164,7 @@ export function StickerPlatformerStage({
 
   useEffect(() => {
     setAmbientMuted(muted);
-    if (!stickerDef || muted || paused || hud.status !== "playing") {
+    if (!stickerDef || muted || effectivelyPaused || hud.status !== "playing") {
       stopAmbient();
       return;
     }
@@ -169,7 +173,7 @@ export function StickerPlatformerStage({
       Boolean(stickerDef.acts[hud.actIndex]?.boss);
     const kind = actHasBoss ? "boss" : (stickerDef.ambient ?? "adventure");
     startAmbient(kind, muted);
-  }, [stickerDef, hud.actIndex, hud.status, paused, muted]);
+  }, [stickerDef, hud.actIndex, hud.status, effectivelyPaused, muted]);
 
   useEffect(() => {
     return () => {
@@ -196,7 +200,12 @@ export function StickerPlatformerStage({
         jumpHeldRef.current = true;
       }
       if (e.code === "ShiftLeft" || e.code === "ShiftRight" || e.code === "KeyE" || e.code === "KeyK") {
-        abilityPressedRef.current = true;
+        if (!e.repeat) {
+          abilityPressedRef.current = true;
+        }
+      }
+      if (e.code === "Escape" || e.code === "KeyP") {
+        setPaused((p) => !p);
       }
       if (e.code === "KeyR") {
         initWorld();
@@ -223,7 +232,6 @@ export function StickerPlatformerStage({
   useEffect(() => {
     let rafId = 0;
     let lastTs = performance.now();
-    let victorySignaled = false;
     let hudAccumulator = 0;
 
     const tick = (now: number) => {
@@ -255,8 +263,8 @@ export function StickerPlatformerStage({
             playRetroSfx(sfx, mutedRef.current);
           }
 
-          if (world.status === "victory" && !victorySignaled) {
-            victorySignaled = true;
+          if (world.status === "victory" && !victorySignaledRef.current) {
+            victorySignaledRef.current = true;
             onVictory?.();
           }
         } else {
@@ -485,6 +493,11 @@ export function StickerPlatformerStage({
             className="sticker-r1-jump"
             onPointerDown={(e) => {
               e.preventDefault();
+              try {
+                e.currentTarget.setPointerCapture(e.pointerId);
+              } catch {
+                // Ignore synthetic pointer capture error
+              }
               jumpPressedRef.current = true;
               jumpHeldRef.current = true;
             }}
@@ -492,6 +505,9 @@ export function StickerPlatformerStage({
               jumpHeldRef.current = false;
             }}
             onPointerCancel={() => {
+              jumpHeldRef.current = false;
+            }}
+            onPointerLeave={() => {
               jumpHeldRef.current = false;
             }}
             aria-label="Прыжок"

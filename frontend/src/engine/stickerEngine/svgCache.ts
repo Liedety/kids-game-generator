@@ -35,13 +35,25 @@ export function svgMarkupToDataUrl(rawSvg: string): string {
  * Returns a cached `HTMLImageElement` ready to draw onto Canvas 2D, or `null` if still loading
  * or executing outside a browser DOM environment (e.g. Vitest Node runtime).
  */
+const MAX_SVG_CACHE = 150;
+
 export function getStickerImage(rawSvg: string): HTMLImageElement | null {
   if (!rawSvg || typeof Image === "undefined") {
     return null;
   }
   const existing = svgImageCache.get(rawSvg);
   if (existing) {
+    // Refresh LRU order
+    svgImageCache.delete(rawSvg);
+    svgImageCache.set(rawSvg, existing);
     return existing.loaded && !existing.failed ? existing.img : null;
+  }
+
+  if (svgImageCache.size >= MAX_SVG_CACHE) {
+    const oldestKey = svgImageCache.keys().next().value;
+    if (oldestKey !== undefined) {
+      svgImageCache.delete(oldestKey);
+    }
   }
 
   const img = new Image();

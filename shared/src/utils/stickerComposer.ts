@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { extractRuColorHex, hasWordPrefix, normalizeRu } from "./cyrillicMatch.js";
 
 export const STICKER_BODY_SHAPES = [
   "log",
@@ -303,7 +304,7 @@ export function inferStickerRecipeFromText(
   role: "hero" | "enemy" | "item" | "goal",
   seed = 1
 ): StickerRecipe {
-  const t = text.toLowerCase().replace(/ё/g, "е");
+  const t = normalizeRu(text);
   const pal = FALLBACK_PALETTES[Math.abs(Math.floor(seed)) % FALLBACK_PALETTES.length]!;
 
   let body: StickerRecipe["body"] =
@@ -315,83 +316,94 @@ export function inferStickerRecipeFromText(
   let primaryColor = pal.primary;
   let secondaryColor = pal.secondary;
   let accentColor = pal.accent;
+  let hasIconicTrend = false;
 
-  if (/полен|бревн|дерев|сахур|барабан|палк/.test(t)) {
+  if (hasWordPrefix(t, ["полен", "бревн", "деревян", "сахур", "барабан", "палк"])) {
     body = "log";
     primaryColor = "#C68642";
     secondaryColor = "#E6B17A";
     accentColor = "#EF4444";
     outfit = "sneakers";
     prop = "bat";
-  } else if (/капучин|чашк|кофе|кружк|латте|чай/.test(t)) {
+    hasIconicTrend = hasWordPrefix(t, ["сахур"]);
+  } else if (hasWordPrefix(t, ["капучин", "чашк", "кофе", "кружк", "латте", "чай"])) {
     body = "cup";
     primaryColor = "#FFFFFF";
     secondaryColor = "#D97706";
     hat = "foam_heart";
-  } else if (/акул/.test(t)) {
+  } else if (hasWordPrefix(t, ["акул"])) {
     body = "shark";
     primaryColor = "#38BDF8";
     secondaryColor = "#F8FAFC";
     outfit = "sneakers";
-  } else if (/кот|кош|кис/.test(t)) {
+  } else if (hasWordPrefix(t, ["кот", "кош", "кис"])) {
     body = "cat";
     primaryColor = "#A5B4FC";
     secondaryColor = "#6366F1";
-  } else if (/робот|дрон|тостер|киборг|камер/.test(t)) {
+  } else if (hasWordPrefix(t, ["робот", "дрон", "киборг", "камер", "тостер"])) {
     body = "robot";
     eyes = "cool_visor";
     hat = "antenna";
     primaryColor = "#94A3B8";
-  } else if (/призрак|тень|скрип|монстр/.test(t)) {
+  } else if (hasWordPrefix(t, ["призрак", "тень", "привид", "монстр"])) {
     body = "ghost";
     primaryColor = "#A855F7";
-  } else if (/дракон|дино|крокодил/.test(t)) {
+  } else if (hasWordPrefix(t, ["дракон", "дино", "крокодил"])) {
     body = "dino";
     primaryColor = "#22C55E";
     secondaryColor = "#FACC15";
-  } else if (/блок|куб|майнкрафт|крипер|роблокс/.test(t)) {
+  } else if (hasWordPrefix(t, ["блок", "куб", "майнкрафт", "крипер", "роблокс"])) {
     body = "cube";
     eyes = "pixel";
-    primaryColor = /зелен|крипер/.test(t) ? "#22C55E" : "#38BDF8";
-  } else if (/пончик|торт|пирож|конфет|слад/.test(t)) {
+    primaryColor = hasWordPrefix(t, ["зелен", "крипер"]) ? "#22C55E" : "#38BDF8";
+  } else if (hasWordPrefix(t, ["пончик", "торт", "пирож", "конфет", "слад"])) {
     body = "donut";
     primaryColor = "#F59E0B";
     secondaryColor = "#F472B6";
-  } else if (/ракет|космо/.test(t)) {
+  } else if (hasWordPrefix(t, ["ракет", "космо", "звездолет"])) {
     body = "rocket";
     primaryColor = "#F8FAFC";
     secondaryColor = "#EF4444";
-  } else if (/облак|неб/.test(t)) {
+  } else if (hasWordPrefix(t, ["облак", "неб", "туч"])) {
     body = "cloud";
     primaryColor = "#FFFFFF";
-  } else if (/кристалл|алмаз|клад|сундук/.test(t)) {
+  } else if (hasWordPrefix(t, ["кристалл", "алмаз", "клад", "сундук"])) {
     body = "crystal";
     primaryColor = "#22D3EE";
-  } else if (/звезд|монет|трофе|флаг/.test(t)) {
+  } else if (hasWordPrefix(t, ["звезд", "монет", "трофе", "флаг"])) {
     body = "star";
     primaryColor = "#FACC15";
   }
 
-  if (/балерин|принцес|фея|пачк|танц/.test(t)) {
+  if (hasWordPrefix(t, ["балерин", "принцес", "фея", "пачк", "танц"])) {
     outfit = "tutu";
     eyes = "lashes";
     accentColor = "#F472B6";
-  } else if (/пират|корсар/.test(t)) {
+  } else if (hasWordPrefix(t, ["пират", "корсар"])) {
     hat = "pirate_hat";
     prop = prop === "none" ? "sword" : prop;
-  } else if (/корол|корон/.test(t)) {
+  } else if (hasWordPrefix(t, ["корол", "корон"])) {
     hat = "crown";
-  } else if (/ниндз/.test(t)) {
+  } else if (hasWordPrefix(t, ["ниндз", "шиноби"])) {
     hat = "ninja_band";
     prop = prop === "none" ? "sword" : prop;
-  } else if (/рыцар|шлем/.test(t)) {
+  } else if (hasWordPrefix(t, ["рыцар", "шлем"])) {
     hat = "helmet";
     outfit = "armor";
     prop = "sword";
-  } else if (/зайк|кролик|уш|лабубу/.test(t)) {
+  } else if (hasWordPrefix(t, ["зайк", "зайч", "кролик", "ушаст", "ушки", "ушек", "лабубу"])) {
     hat = "bunny_ears";
-  } else if (/лазер|бластер|стрел/.test(t)) {
+  } else if (hasWordPrefix(t, ["лазер", "бластер", "стрел", "пушк"])) {
     prop = "blaster";
+  } else if (hasWordPrefix(t, ["плащ", "супер", "костюм"])) {
+    outfit = "cape";
+  }
+
+  const explicitColor = extractRuColorHex(t);
+  if (explicitColor && (!hasIconicTrend || hasWordPrefix(t, ["перерис", "перекрас", "цвет", "костюм"]))) {
+    primaryColor = explicitColor.primary;
+    secondaryColor = explicitColor.secondary;
+    accentColor = explicitColor.accent;
   }
 
   return StickerRecipeSchema.parse({

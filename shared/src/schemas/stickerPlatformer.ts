@@ -227,6 +227,7 @@ export const StickerGameDefSchema = z.object({
   jumpPower: z.number().min(420).max(680).default(535),
   gravity: z.number().min(700).max(1750).default(1320),
   heroScale: z.number().min(0.75).max(1.6).optional(),
+  levelSeed: z.number().int().min(0).optional(),
   twist: StickerTwistSchema.optional(),
   ambient: StickerAmbientSchema.optional(),
   lives: z.number().int().min(2).max(5).default(3),
@@ -243,6 +244,7 @@ export const StickerActBlueprintSchema = z.object({
   biome: StickerBiomeSchema,
   twist: StickerTwistSchema.optional(),
   enemyBehavior: StickerEnemyBehaviorSchema.optional(),
+  secondaryEnemyBehavior: StickerEnemyBehaviorSchema.optional(),
   storyBubble: z.string().trim().min(2).max(90).optional(),
   meteors: z.boolean().optional(),
   skyTop: HexColorSchema.optional(),
@@ -260,6 +262,15 @@ export const StickerActBlueprintSchema = z.object({
 });
 export type StickerActBlueprint = z.infer<typeof StickerActBlueprintSchema>;
 
+export const StickerBlueprintRecipesSchema = z.object({
+  visualBrief: z.string().trim().min(2).max(220).optional(),
+  heroRecipe: z.unknown().optional(),
+  enemyRecipe: z.unknown().optional(),
+  itemRecipe: z.unknown().optional(),
+  goalRecipe: z.unknown().optional(),
+});
+export type StickerBlueprintRecipes = z.infer<typeof StickerBlueprintRecipesSchema>;
+
 export const StickerPlatformerBlueprintSchema = z.object({
   title: z.string().trim().min(2).max(80),
   summary: z.string().trim().min(4).max(220),
@@ -276,6 +287,7 @@ export const StickerPlatformerBlueprintSchema = z.object({
   speed: z.number().min(180).max(360).optional(),
   jumpPower: z.number().min(420).max(680).optional(),
   gravity: z.number().min(700).max(1750).optional(),
+  recipes: StickerBlueprintRecipesSchema.optional(),
   acts: z.array(StickerActBlueprintSchema).min(3).max(3),
 });
 export type StickerPlatformerBlueprint = z.infer<

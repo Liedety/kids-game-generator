@@ -469,21 +469,27 @@ export function renderStickerWorld(
     }
   }
 
-  // Checkpoints
+  // Checkpoints (grounded at cp.y, flagpole extending upward)
   for (const cp of world.checkpoints) {
     ctx.save();
+    ctx.fillStyle = cp.activated ? "#00A896" : "#94A3B8";
     ctx.strokeStyle = INK_COLOR;
+    ctx.lineWidth = 2;
+    drawRoundedRect(ctx, cp.x - 4, cp.y - 6, 16, 6, 3);
+    ctx.fill();
+    ctx.stroke();
+
     ctx.lineWidth = 3;
     ctx.beginPath();
-    ctx.moveTo(cp.x + 4, cp.y + 4);
-    ctx.lineTo(cp.x + 4, cp.y - 38);
+    ctx.moveTo(cp.x + 4, cp.y - 4);
+    ctx.lineTo(cp.x + 4, cp.y - 44);
     ctx.stroke();
 
     ctx.fillStyle = cp.activated ? "#00A896" : "#CBD5E1";
     ctx.beginPath();
-    ctx.moveTo(cp.x + 6, cp.y - 38);
-    ctx.lineTo(cp.x + 28, cp.y - 28);
-    ctx.lineTo(cp.x + 6, cp.y - 18);
+    ctx.moveTo(cp.x + 6, cp.y - 44);
+    ctx.lineTo(cp.x + 28, cp.y - 34);
+    ctx.lineTo(cp.x + 6, cp.y - 24);
     ctx.closePath();
     ctx.fill();
     ctx.lineWidth = 2;
@@ -898,6 +904,55 @@ export function renderStickerWorld(
     ctx.font = "800 11px Nunito, sans-serif";
     ctx.textAlign = "center";
     ctx.fillText(b.name, viewW / 2, by + 34);
+  } else {
+    // Compact top-center Act Progress Strip (horizontal for run/obby, altitude for tower)
+    const rawPct =
+      act.archetype === "tower"
+        ? (act.spawn.y - world.player.y) / Math.max(80, act.spawn.y - act.goal.y)
+        : (world.player.x - act.spawn.x) / Math.max(120, act.goal.x - act.spawn.x);
+    const pct = Math.max(0.04, Math.min(1, rawPct));
+    const barW = 144;
+    const bx = viewW / 2 - barW / 2;
+    const by = 14;
+    drawRoundedRect(ctx, bx, by, barW, 10, 5);
+    ctx.fillStyle = "rgba(255, 255, 255, 0.88)";
+    ctx.fill();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = INK_COLOR;
+    ctx.stroke();
+
+    drawRoundedRect(ctx, bx + 2, by + 2, Math.max(6, (barW - 4) * pct), 6, 3);
+    ctx.fillStyle = "#00A896";
+    ctx.fill();
+  }
+
+  // Off-screen uncollected key pointer
+  const nextKey = world.keys.find((k) => !k.collected);
+  if (nextKey) {
+    const kScreenX = nextKey.x - world.cameraX;
+    const kScreenY = nextKey.y - world.cameraY;
+    const offscreen =
+      kScreenX < 18 || kScreenX > viewW - 18 || kScreenY < 18 || kScreenY > viewH - 18;
+    if (offscreen) {
+      const indX = Math.max(26, Math.min(viewW - 26, kScreenX));
+      const indY = Math.max(62, Math.min(viewH - 36, kScreenY));
+      const ang = Math.atan2(kScreenY - indY, kScreenX - indX);
+      ctx.save();
+      ctx.translate(indX, indY);
+      ctx.rotate(ang);
+      ctx.fillStyle = "#FACC15";
+      ctx.strokeStyle = INK_COLOR;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(10, 0);
+      ctx.lineTo(-6, -7);
+      ctx.lineTo(-3, 0);
+      ctx.lineTo(-6, 7);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
   }
 
   // Smooth in-canvas Curtain Transition between Act 1 -> 2 -> 3

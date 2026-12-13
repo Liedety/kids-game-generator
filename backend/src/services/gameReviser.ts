@@ -1,5 +1,8 @@
 import {
-  GameDefinitionSchema,
+  extractRuColorHex,
+  hasNegatedConcept,
+  hasWordPrefix,
+  normalizeRu,
   StickerPlatformerBlueprintSchema,
   stripEmojis,
   stripEmojisDeep,
@@ -20,7 +23,7 @@ import {
 import { LlmClient, LlmError, type LlmMessage } from "./llmClient.js";
 import { buildStickerPlatformer } from "./stickerPlatformerBuilder.js";
 import { validateAndRepairStickerPlatformer } from "./stickerPlatformerValidator.js";
-import { generateStickerSprites } from "./svgSpriteGenerator.js";
+import { generateStickerSprites, type StickerSpriteRole } from "./svgSpriteGenerator.js";
 
 export {
   buildBlueprintReviserSystemPrompt,
@@ -181,12 +184,20 @@ ${JSON.stringify(currentBp)}
   ];
 }
 
+function clearCustomActColors(act: StickerPlatformerBlueprint["acts"][number]) {
+  delete act.skyTop;
+  delete act.skyBottom;
+  delete act.groundTop;
+  delete act.groundBody;
+  delete act.platColor;
+}
+
 function applyDeterministicReviseAdjustments(
   bp: StickerPlatformerBlueprint,
   input: ReviseGameRequest
 ): { bp: StickerPlatformerBlueprint; summary: string; notes: string[] } {
   const next = structuredClone(bp);
-  const instr = input.instruction.toLowerCase();
+  const instr = normalizeRu(input.instruction);
   const notes: string[] = [];
 
   if (input.hero?.trim()) {
@@ -202,18 +213,22 @@ function applyDeterministicReviseAdjustments(
     notes.push(`сложность ${input.difficulty}`);
   }
 
-  if (/убер.*враг|без враг|0 враг|никто не мешал/.test(instr)) {
+  // 1. Enemies & Difficulty
+  if (
+    hasNegatedConcept(instr, ["враг", "монстр", "противник"]) ||
+    /0\s*враг|никто не мешал/.test(instr)
+  ) {
     next.acts.forEach((a) => {
       a.enemyCount = 0;
     });
     notes.push("враги убраны");
-  } else if (/полегче|проще|легч/.test(instr)) {
+  } else if (hasWordPrefix(instr, ["полегч", "прощ", "легч"])) {
     next.difficulty = "easy";
     next.acts.forEach((a) => {
       a.enemyCount = Math.max(0, a.enemyCount - 1);
     });
     notes.push("уровни стали легче");
-  } else if (/сложн|больше враг|хард/.test(instr)) {
+  } else if (hasWordPrefix(instr, ["сложн", "хард"]) || /больш[а-я]*\s+враг/.test(instr)) {
     next.difficulty = "hard";
     next.acts.forEach((a) => {
       a.enemyCount = Math.min(7, a.enemyCount + 2);
@@ -221,19 +236,62 @@ function applyDeterministicReviseAdjustments(
     notes.push("больше врагов и выше сложность");
   }
 
-  if (/быстр|турбо|ускор|скорост/.test(instr)) {
+  // 2. Hero speed & scale
+  if (hasWordPrefix(instr, ["быстр", "турбо", "ускор", "скорост"]) && !hasWordPrefix(instr, ["босс"])) {
     next.speed = 325;
     notes.push("герой стал быстрее");
   }
-  if (/гигант|больш.*геро|огромн.*геро|увелич/.test(instr)) {
+  if (hasWordPrefix(instr, ["гигант", "огромн", "великан", "увелич"]) || /больш[а-я]*\s+геро/.test(instr)) {
     next.heroScale = 1.45;
     notes.push("герой стал гигантским");
-  } else if (/маленьк.*геро|крошеч|уменьш/.test(instr)) {
-    next.heroScale = 0.8;
-    notes.push("герой стал миниатюрным");
+  } else if (
+    hasWordPrefix(instr, ["крошеч", "уменьш", "миниатюр"]) ||
+    /маленьк[а-я]*\s+геро|обычн[а-я]*\s+размер/.test(instr)
+  ) {
+    next.heroScale = /обычн[а-я]*\s+размер/.test(instr) ? 1.0 : 0.8;
+    notes.push(/обычн[а-я]*\s+размер/.test(instr) ? "обычный размер героя" : "герой стал миниатюрным");
   }
 
-  if (/лав|вулкан|огон|огн/.test(instr)) {
+  // 3. Biome switches FIRST so twist / explicit color palettes layer cleanly on top!
+  const biomeMap: Array<[string[], StickerBiome]> = [
+    [["космос", "космич", "ракет", "планет"], "space"],
+    [["конфет", "слад", "торт", "пончик"], "candy"],
+    [["снег", "снеж", "зим"], "snow"],
+    [["лес", "трав", "джунгл", "полян"], "forest"],
+    [["пустын", "песок", "песчан"], "desert"],
+    [["замок", "замк", "подзем", "темниц", "крепост"], "castle"],
+    [["подвод", "океан", "море", "морск"], "underwater"],
+  ];
+  for (const [prefixes, biome] of biomeMap) {
+    if (hasWordPrefix(instr, prefixes)) {
+      next.acts.forEach((a) => {
+        a.biome = biome;
+        clearCustomActColors(a);
+      });
+      notes.push("сменён мир");
+      break;
+    }
+  }
+
+  // 4. Twists (with explicit negation support!)
+  const removeLava = hasNegatedConcept(instr, ["лав", "вулкан", "магм"]);
+  const removeNight =
+    hasNegatedConcept(instr, ["ноч", "темн", "фонар"]) ||
+    hasWordPrefix(instr, ["дневн", "светл", "включи свет", "сделай день"]);
+  const removeIce = hasNegatedConcept(instr, ["лед", "льдин", "скольз"]);
+  const removeLowGrav =
+    hasNegatedConcept(instr, ["невесом", "гравитац"]) || /обычн[а-я]*\s+гравитац/.test(instr);
+
+  if (removeLava) {
+    next.ambient = "adventure";
+    next.acts.forEach((a) => {
+      if (a.twist === "floor_is_lava") {
+        a.twist = "classic";
+        clearCustomActColors(a);
+      }
+    });
+    notes.push("лава убрана");
+  } else if (hasWordPrefix(instr, ["лав", "вулкан", "магм"])) {
     next.ambient = "volcano";
     next.acts[0] = {
       ...next.acts[0]!,
@@ -246,11 +304,22 @@ function applyDeterministicReviseAdjustments(
       platColor: "#FB923C",
       storyBubble: "Лава поднимается!",
     };
-    next.acts.forEach((a) => {
-      a.twist = "floor_is_lava";
+    next.acts.forEach((a, idx) => {
+      a.twist = idx === 2 && a.archetype === "boss" ? "boss_rush" : "floor_is_lava";
     });
     notes.push("добавлена поднимающаяся лава");
-  } else if (/ноч|темн|фонар|тень/.test(instr)) {
+  }
+
+  if (removeNight) {
+    next.ambient = "adventure";
+    next.acts.forEach((a) => {
+      if (a.twist === "dark_lantern") {
+        a.twist = "classic";
+        clearCustomActColors(a);
+      }
+    });
+    notes.push("включён дневной свет");
+  } else if (hasWordPrefix(instr, ["ноч", "темн", "фонар", "тень", "сумерк"])) {
     next.ambient = "night";
     next.acts.forEach((a) => {
       a.twist = "dark_lantern";
@@ -260,7 +329,18 @@ function applyDeterministicReviseAdjustments(
     });
     next.acts[0]!.storyBubble = "Фонарь включён";
     notes.push("включён ночной режим с фонариком");
-  } else if (/невесом|лунн|низк.*гравит|парен/.test(instr)) {
+  }
+
+  if (removeLowGrav) {
+    next.gravity = 1280;
+    next.acts.forEach((a) => {
+      if (a.twist === "low_gravity") a.twist = "classic";
+    });
+    notes.push("включена обычная гравитация");
+  } else if (
+    hasWordPrefix(instr, ["невесом", "лунн"]) ||
+    /низк[а-я]*\s+гравитац/.test(instr)
+  ) {
     next.ambient = "space";
     next.gravity = 790;
     next.acts.forEach((a) => {
@@ -268,20 +348,36 @@ function applyDeterministicReviseAdjustments(
     });
     next.acts[0]!.storyBubble = "Режим невесомости";
     notes.push("включена низкая гравитация");
-  } else if (/погон|догон|убег|преслед/.test(instr)) {
+  }
+
+  if (
+    hasWordPrefix(instr, ["погон", "догон", "убег", "преслед"]) &&
+    !hasNegatedConcept(instr, ["погон", "догон", "преслед"])
+  ) {
     next.ambient = "boss";
-    next.acts.forEach((a) => {
-      a.twist = "speed_chase";
+    next.acts.forEach((a, idx) => {
+      if (idx < 2 || a.archetype !== "boss") {
+        a.twist = "speed_chase";
+      }
     });
     next.acts[0]!.storyBubble = "Уходим от погони!";
     notes.push("добавлена волна-преследователь");
-  } else if (/скольз|лед|лёд|каток/.test(instr)) {
+  }
+
+  if (removeIce) {
+    next.acts.forEach((a) => {
+      if (a.twist === "ice_slip") a.twist = "classic";
+    });
+    notes.push("лёд убран");
+  } else if (hasWordPrefix(instr, ["скольз", "лед", "льдин", "ледян", "каток"])) {
     next.acts.forEach((a) => {
       a.twist = "ice_slip";
       a.biome = "snow";
     });
     notes.push("добавлен скользкий лёд");
-  } else if (/батут|пружин/.test(instr)) {
+  }
+
+  if (hasWordPrefix(instr, ["батут", "пружин"]) && !hasNegatedConcept(instr, ["батут", "пружин"])) {
     next.acts.forEach((a) => {
       a.hasBounce = true;
       a.twist = "trampoline_chaos";
@@ -289,47 +385,55 @@ function applyDeterministicReviseAdjustments(
     notes.push("добавлено много батутов");
   }
 
-  if (/летающ/.test(instr)) {
+  // 5. Enemy behaviors & Meteors & Moving platforms
+  if (hasWordPrefix(instr, ["летающ", "лета"])) {
     next.acts.forEach((a) => {
       a.enemyBehavior = "fly";
       a.enemyCount = Math.max(2, a.enemyCount);
     });
     notes.push("враги теперь летают");
-  } else if (/стреляющ|пушк|турел|враг.*стрел/.test(instr)) {
+  } else if (hasWordPrefix(instr, ["стреляющ", "пушк", "турел"]) || /враг[а-я]*\s+стрел/.test(instr)) {
     next.acts.forEach((a) => {
       a.enemyBehavior = "shooter";
       a.enemyCount = Math.max(2, a.enemyCount);
     });
     notes.push("враги теперь стреляют");
-  } else if (/прыгающ/.test(instr)) {
+  } else if (hasWordPrefix(instr, ["прыгающ"])) {
     next.acts.forEach((a) => {
       a.enemyBehavior = "hop";
     });
     notes.push("враги теперь прыгают");
   }
 
-  if (/метеор|звездопад|с неба|падающ/.test(instr)) {
+  if (hasNegatedConcept(instr, ["метеор", "звездопад"])) {
+    next.acts.forEach((a) => {
+      a.meteors = false;
+    });
+    notes.push("метеоры убраны");
+  } else if (hasWordPrefix(instr, ["метеор", "звездопад", "падающ"]) || /с\s+неба/.test(instr)) {
     next.acts.forEach((a) => {
       a.meteors = true;
     });
     notes.push("добавлен метеоритный дождь");
   }
 
-  if (/подвиж/.test(instr)) {
+  if (hasWordPrefix(instr, ["подвиж"])) {
     next.acts.forEach((a) => {
       a.hasMoving = true;
     });
     notes.push("добавлены подвижные платформы");
   }
 
-  if (/босс/.test(instr)) {
-    const requestedPattern = /босс.*стрел|стрел.*босс/.test(instr)
-      ? "shoot"
-      : /босс.*таран|таран.*босс|быстр.*босс/.test(instr)
-        ? "charge"
-        : /босс.*прыг|прыг.*босс/.test(instr)
-          ? "hop"
-          : (next.acts[2]!.bossPattern || "hop");
+  // 6. Archetypes (Boss / Tower)
+  if (hasWordPrefix(instr, ["босс"])) {
+    const requestedPattern =
+      hasWordPrefix(instr, ["стрел"])
+        ? "shoot"
+        : hasWordPrefix(instr, ["таран", "быстр"])
+          ? "charge"
+          : hasWordPrefix(instr, ["прыг"])
+            ? "hop"
+            : (next.acts[2]!.bossPattern || "hop");
     next.acts[2] = {
       ...next.acts[2]!,
       archetype: "boss" as StickerActArchetype,
@@ -337,7 +441,7 @@ function applyDeterministicReviseAdjustments(
       bossPattern: requestedPattern,
     };
     notes.push("обновлён босс в 3-м акте");
-  } else if (/башн/.test(instr)) {
+  } else if (hasWordPrefix(instr, ["башн"])) {
     next.acts[1] = {
       ...next.acts[1]!,
       archetype: "tower",
@@ -345,31 +449,10 @@ function applyDeterministicReviseAdjustments(
     notes.push("добавлена вертикальная башня");
   }
 
-  const biomeMap: Array<[RegExp, StickerBiome]> = [
-    [/космос|ракет/, "space"],
-    [/конфет|слад/, "candy"],
-    [/снег|зим/, "snow"],
-    [/лес|трав/, "forest"],
-    [/пустын|пес/, "desert"],
-    [/замок|кам/, "castle"],
-    [/подвод|океан|море/, "underwater"],
-  ];
-  for (const [re, biome] of biomeMap) {
-    if (re.test(instr)) {
-      next.acts.forEach((a) => {
-        a.biome = biome;
-        delete a.skyTop;
-        delete a.skyBottom;
-        delete a.groundTop;
-        delete a.groundBody;
-        delete a.platColor;
-      });
-      notes.push(`сменён мир`);
-      break;
-    }
-  }
-
-  if (/неон|кибер/.test(instr)) {
+  // 7. Explicit color/theme palettes (only if NOT talking solely about hero's costume/color)
+  const aboutHeroAppearance = hasWordPrefix(instr, ["геро", "костюм", "одежд", "перерис", "перекрас"]);
+  if (hasWordPrefix(instr, ["неон", "кибер"])) {
+    next.ambient = "cyber";
     next.acts.forEach((a) => {
       a.skyTop = "#0F172A";
       a.skyBottom = "#312E81";
@@ -378,31 +461,31 @@ function applyDeterministicReviseAdjustments(
       a.platColor = "#E879F9";
     });
     notes.push("включена неоновая палитра");
-  } else if (/фиолет/.test(instr)) {
-    next.acts.forEach((a) => {
-      a.skyTop = "#2E1065";
-      a.skyBottom = "#6D28D9";
-      a.platColor = "#F472B6";
-    });
-    notes.push("фиолетовая палитра");
-  } else if (/красн/.test(instr)) {
-    next.acts.forEach((a) => {
-      a.skyTop = "#7F1D1D";
-      a.skyBottom = "#EF4444";
-      a.platColor = "#FCA5A5";
-    });
-    notes.push("красная палитра");
+  } else if (!aboutHeroAppearance) {
+    const color = extractRuColorHex(instr);
+    if (color && hasWordPrefix(instr, ["мир", "уров", "неб", "фон", "палитр", "цвет"])) {
+      next.acts.forEach((a) => {
+        a.skyTop = color.primary;
+        a.skyBottom = color.secondary;
+        a.platColor = color.accent;
+      });
+      notes.push("обновлена палитра мира");
+    }
   }
 
-  if (/выстрел|стрел.*геро|дай.*стрел|лазер|бластер/.test(instr)) {
+  // 8. Hero Abilities
+  if (
+    hasWordPrefix(instr, ["выстрел", "лазер", "бластер"]) ||
+    /дай[а-я]*\s+стрел|геро[а-я]*\s+стрел/.test(instr)
+  ) {
     next.ability = "shoot";
     notes.push("герой получил выстрел");
-  } else if (/рывок/.test(instr)) {
+  } else if (hasWordPrefix(instr, ["рывок"])) {
     next.ability = "dash";
     notes.push("герой получил рывок");
-  } else if (/двойн|высок.*прыж/.test(instr)) {
+  } else if (hasWordPrefix(instr, ["двойн"]) || /высок[а-я]*\s+прыж/.test(instr)) {
     next.ability = "double_jump";
-    if (/высок/.test(instr)) next.jumpPower = 630;
+    if (hasWordPrefix(instr, ["высок"])) next.jumpPower = 630;
     notes.push("усилен прыжок");
   }
 
@@ -418,7 +501,7 @@ function applyDeterministicReviseAdjustments(
 
 /**
  * Revises an existing game definition (v1 -> v2) by updating the 3-act StickerPlatformerBlueprint
- * and regenerating sticker SVGs whenever hero, enemy, item, or goal labels changed.
+ * and regenerating sticker SVGs whenever hero, enemy, item, or goal labels changed or redraw was requested.
  * Throws LlmError on LLM failure so existing v1 state in SQLite is safely preserved.
  */
 export async function reviseGame(
@@ -474,8 +557,7 @@ export async function reviseGame(
       throw lastError;
     }
   } else {
-    // Guarantee explicit requested mechanics (lava, night lantern, giant hero, meteors, 0 enemies)
-    // always materialize cleanly even if the LLM forgot a field.
+    // Guarantee explicit requested mechanics always materialize cleanly even if the LLM forgot a field.
     const reinforced = applyDeterministicReviseAdjustments(revisedBp, input);
     if (reinforced.notes.length > 0) {
       revisedBp = reinforced.bp;
@@ -485,9 +567,22 @@ export async function reviseGame(
     }
   }
 
-  // Keep existing SVGs unless labels changed OR user asked to recolor/redraw characters
+  const instrNorm = normalizeRu(input.instruction);
   const existingSprites = snapshot.stickerPlatformer?.sprites;
-  const wantsRedraw = /перерисуй|поменяй вид|другой цвет|костюм/i.test(input.instruction);
+  const wantsRedraw =
+    hasWordPrefix(instrNorm, ["перерис", "перекрас", "костюм", "одежд", "шляп", "корон", "очк"]) ||
+    /поменяй\s+вид|другой\s+цвет|смени\s+цвет|новый\s+образ/.test(instrNorm);
+
+  const forceRedrawRoles: StickerSpriteRole[] = [];
+  if (wantsRedraw) {
+    if (hasWordPrefix(instrNorm, ["враг", "монстр", "босс"])) forceRedrawRoles.push("enemy");
+    if (hasWordPrefix(instrNorm, ["монет", "звезд", "предмет"])) forceRedrawRoles.push("item");
+    if (hasWordPrefix(instrNorm, ["финиш", "портал", "цел"])) forceRedrawRoles.push("goal");
+    if (forceRedrawRoles.length === 0 || hasWordPrefix(instrNorm, ["геро", "персонаж", "костюм", "перерис", "перекрас"])) {
+      if (!forceRedrawRoles.includes("hero")) forceRedrawRoles.push("hero");
+    }
+  }
+
   const labelsChanged =
     wantsRedraw ||
     !existingSprites ||
@@ -507,6 +602,7 @@ export async function reviseGame(
         db: options?.db,
         simulateError: options?.simulateError,
         headers: options?.headers,
+        ...(forceRedrawRoles.length > 0 ? { forceRedrawRoles } : {}),
       })
     : existingSprites;
 
@@ -518,15 +614,39 @@ export async function reviseGame(
     goalLabel: revisedBp.goalName.slice(0, 40),
   };
 
-  const seed = Date.now() & 0xffffff;
-  const built = buildStickerPlatformer(revisedBp, spritesWithLabels, seed);
-  const { definition: repairedSticker } = validateAndRepairStickerPlatformer(built);
-  const act0 = repairedSticker.acts[0];
+  const needsNewLayout =
+    hasWordPrefix(instrNorm, ["перестрой", "другой уровень", "новые уровн"]) ||
+    currentBp.acts.some(
+      (a, i) =>
+        a.archetype !== revisedBp!.acts[i]?.archetype ||
+        a.twist !== revisedBp!.acts[i]?.twist ||
+        a.biome !== revisedBp!.acts[i]?.biome
+    );
+  const seed =
+    !needsNewLayout && snapshot.stickerPlatformer?.levelSeed
+      ? snapshot.stickerPlatformer.levelSeed
+      : Date.now() & 0xffffff;
+
+  let built = buildStickerPlatformer(revisedBp, spritesWithLabels, seed);
+  let { definition: repairedSticker, report } = validateAndRepairStickerPlatformer(built);
+  if (!report.ok) {
+    const safeBp: StickerPlatformerBlueprint = {
+      ...revisedBp,
+      speed: Math.max(revisedBp.speed ?? 265, 255),
+      jumpPower: Math.max(revisedBp.jumpPower ?? 565, 560),
+      gravity: Math.min(revisedBp.gravity ?? 1280, 1260),
+    };
+    built = buildStickerPlatformer(safeBp, spritesWithLabels, seed);
+    ({ definition: repairedSticker, report } = validateAndRepairStickerPlatformer(built));
+  }
+
+  const act0 = repairedSticker.acts[0]!;
 
   const updatedDef = stripEmojisDeep({
     ...snapshot,
     mode: "platformer",
     subgenre: act0.archetype === "obby" ? "obby" : "classic",
+    themeId: revisedBp.themeId || snapshot.themeId,
     title: stripEmojis(revisedBp.title).slice(0, 78),
     summary: stripEmojis(revisedBp.summary).slice(0, 210),
     introLine: stripEmojis(act0.introLine).slice(0, 108),

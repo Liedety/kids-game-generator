@@ -27,11 +27,11 @@ export const voiceRoutes: FastifyPluginAsync = async (app) => {
   app.post(
     "/api/voice/parse-idea",
     {
-      bodyLimit: 6 * 1024 * 1024,
+      bodyLimit: 8 * 1024 * 1024,
       preHandler: [app.ctx.optionalAuth, enforceVoiceParseIpRateLimit],
       config: {
         rateLimit: {
-          max: 25,
+          max: (request) => (request.user ? 25 : 10),
           timeWindow: "5 minutes",
           keyGenerator: (request) => extractAiRateLimitKey(app, request),
         },

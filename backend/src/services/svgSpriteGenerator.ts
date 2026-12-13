@@ -5,6 +5,7 @@ import {
   sanitizeStickerSvg,
   STICKER_HERO_SVGS,
   StickerRecipeSchema,
+  type StickerBlueprintRecipes,
   type StickerRecipe,
   type StickerSprites,
 } from "@kids-game/shared";
@@ -29,6 +30,8 @@ export interface GenerateStickerSpritesInput {
   db?: SqliteDatabase;
   simulateError?: string;
   headers?: Record<string, string | string[] | undefined>;
+  forceRedrawRoles?: StickerSpriteRole[];
+  prebuiltRecipes?: StickerBlueprintRecipes;
 }
 
 interface LlmSpriteBatchPayload {
@@ -206,9 +209,12 @@ export async function generateStickerSprites(
   const goalLabel = (input.goalName?.trim() || goalTrend?.displayName || "Портал Победы").slice(0, 40);
   const seed = input.seed ?? hashSeed(`${input.idea}:${heroLabel}:${enemyLabel}:${goalLabel}`);
 
+  const forceSet = new Set<StickerSpriteRole>(input.forceRedrawRoles ?? []);
   const pickExactPreset = (
+    role: StickerSpriteRole,
     trend: TrendCharacterEntry | null
   ): { svg: string; visualBrief?: string } | null => {
+    if (forceSet.has(role)) return null;
     if (trend?.exactPresetId && STICKER_HERO_SVGS[trend.exactPresetId]) {
       return {
         svg: STICKER_HERO_SVGS[trend.exactPresetId],
@@ -218,10 +224,38 @@ export async function generateStickerSprites(
     return null;
   };
 
-  const cachedHero = pickExactPreset(heroTrend) ?? readCachedSvg(input.db, "hero", heroLabel);
-  const cachedEnemy = pickExactPreset(enemyTrend) ?? readCachedSvg(input.db, "enemy", enemyLabel);
-  const cachedItem = readCachedSvg(input.db, "item", itemLabel);
-  const cachedGoal = pickExactPreset(goalTrend) ?? readCachedSvg(input.db, "goal", goalLabel);
+  const tryComposePrebuilt = (
+    role: StickerSpriteRole,
+    rawRecipe: unknown,
+    offset: number
+  ): { svg: string; visualBrief?: string } | null => {
+    if (!rawRecipe || typeof rawRecipe !== "object") return null;
+    const parsed = StickerRecipeSchema.safeParse(rawRecipe);
+    if (!parsed.success) return null;
+    const composed = composeStickerFromRecipe(parsed.data as StickerRecipe, seed + offset);
+    const checked = sanitizeStickerSvg(composed);
+    if (!checked.ok) return null;
+    return {
+      svg: checked.svg,
+      visualBrief: role === "hero" ? input.prebuiltRecipes?.visualBrief : undefined,
+    };
+  };
+
+  const cachedHero =
+    pickExactPreset("hero", heroTrend) ??
+    (forceSet.has("hero") ? null : readCachedSvg(input.db, "hero", heroLabel)) ??
+    tryComposePrebuilt("hero", input.prebuiltRecipes?.heroRecipe, 0);
+  const cachedEnemy =
+    pickExactPreset("enemy", enemyTrend) ??
+    (forceSet.has("enemy") ? null : readCachedSvg(input.db, "enemy", enemyLabel)) ??
+    tryComposePrebuilt("enemy", input.prebuiltRecipes?.enemyRecipe, 1);
+  const cachedItem =
+    (forceSet.has("item") ? null : readCachedSvg(input.db, "item", itemLabel)) ??
+    tryComposePrebuilt("item", input.prebuiltRecipes?.itemRecipe, 2);
+  const cachedGoal =
+    pickExactPreset("goal", goalTrend) ??
+    (forceSet.has("goal") ? null : readCachedSvg(input.db, "goal", goalLabel)) ??
+    tryComposePrebuilt("goal", input.prebuiltRecipes?.goalRecipe, 3);
 
   const neededRoles: StickerSpriteRole[] = [];
   if (!cachedHero) neededRoles.push("hero");
@@ -274,13 +308,15 @@ export async function generateStickerSprites(
         const composed = composeStickerFromRecipe(parsedRecipe.data as StickerRecipe, seed + offset);
         const checked = sanitizeStickerSvg(composed);
         if (checked.ok) {
-          writeCachedSvg(
-            input.db,
-            role,
-            label,
-            checked.svg,
-            role === "hero" ? llmPayload?.visualBrief ?? trend?.cartoonSafeBrief : undefined
-          );
+          if (!forceSet.has(role)) {
+            writeCachedSvg(
+              input.db,
+              role,
+              label,
+              checked.svg,
+              role === "hero" ? llmPayload?.visualBrief ?? trend?.cartoonSafeBrief : undefined
+            );
+          }
           return checked.svg;
         }
       }
@@ -290,19 +326,29 @@ export async function generateStickerSprites(
     if (rawSvgFromLlm) {
       const sanitized = sanitizeStickerSvg(rawSvgFromLlm);
       if (sanitized.ok) {
-        writeCachedSvg(
-          input.db,
-          role,
-          label,
-          sanitized.svg,
-          role === "hero" ? llmPayload?.visualBrief ?? trend?.cartoonSafeBrief : undefined
-        );
+        if (!forceSet.has(role)) {
+          writeCachedSvg(
+            input.db,
+            role,
+            label,
+            sanitized.svg,
+            role === "hero" ? llmPayload?.visualBrief ?? trend?.cartoonSafeBrief : undefined
+          );
+        }
         return sanitized.svg;
       }
     }
 
-    // 3. Deterministic Sticker-Lego inference fallback (never generic bear!)
-    return resolveFallbackSvg(role, label, trend, seed + offset);
+    // 3. Deterministic Sticker-Lego inference fallback (include full idea when forced redraw)
+    const fallbackText = forceSet.has(role)
+      ? `${input.idea} ${label}`
+      : `${label} ${trend?.cartoonSafeBrief ?? ""}`;
+    return resolveFallbackSvg(
+      role,
+      fallbackText,
+      forceSet.has(role) ? null : trend,
+      seed + offset
+    );
   };
 
   const heroSvg = pickSvg("hero", heroLabel, heroTrend, cachedHero, llmPayload?.heroRecipe, llmPayload?.heroSvg, 0);

@@ -75,7 +75,7 @@ function makeRunAct(
       { id: "i5", x: 1510, y: 315 },
       { id: "i6", x: 1790, y: 290 },
     ],
-    checkpoints: [{ id: "cp1", x: 880, y: 372 }],
+    checkpoints: [{ id: "cp1", x: 880, y: 420 }],
   };
 }
 
@@ -124,7 +124,7 @@ function makeTowerAct(
       { id: "ti6", x: 620, y: 312 },
     ],
     updrafts: [{ id: "tu1", x: 755, y: 540, w: 74, h: 240, power: 1500 }],
-    checkpoints: [{ id: "tcp1", x: 240, y: 622 }],
+    checkpoints: [{ id: "tcp1", x: 240, y: 670 }],
   };
 }
 
@@ -171,7 +171,7 @@ function makeObbyAct(
       { id: "oi5", x: 1605, y: 255 },
     ],
     keys: [{ id: "ok1", x: 990, y: 175 }],
-    checkpoints: [{ id: "ocp1", x: 740, y: 282 }],
+    checkpoints: [{ id: "ocp1", x: 740, y: 330 }],
   };
 }
 
@@ -211,7 +211,7 @@ function makeBossAct(
       { id: "bi2", x: 525, y: 220 },
       { id: "bi3", x: 850, y: 280 },
     ],
-    checkpoints: [{ id: "bcp1", x: 90, y: 372 }],
+    checkpoints: [{ id: "bcp1", x: 90, y: 420 }],
     boss: {
       name: bossName,
       x: 680,

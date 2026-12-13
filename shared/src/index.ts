@@ -9,6 +9,7 @@ export * from "./schemas/theme.js";
 export * from "./schemas/api.js";
 export * from "./fixtures/sampleGames.js";
 export * from "./utils/emoji.js";
+export * from "./utils/cyrillicMatch.js";
 export * from "./utils/svgSanitizer.js";
 export * from "./utils/stickerFallbacks.js";
 export * from "./utils/stickerComposer.js";

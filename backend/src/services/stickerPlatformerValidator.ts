@@ -34,6 +34,10 @@ function horizGapBetween(a: StickerPlatform, b: StickerPlatform): number {
   return 0;
 }
 
+function getEffectiveGravity(def: StickerGameDef, act: StickerActDef): number {
+  return (act.twist ?? def.twist) === "low_gravity" ? def.gravity * 0.58 : def.gravity;
+}
+
 /**
  * True parabolic jump reachability check with a 22% kid safety margin so mandatory jumps
  * never require frame-perfect timing or optional movement abilities.
@@ -44,7 +48,7 @@ function canJumpBetween(
   def: StickerGameDef,
   act: StickerActDef
 ): boolean {
-  const g = def.gravity;
+  const g = getEffectiveGravity(def, act);
   const fromY = effectiveYRange(from);
   const toY = effectiveYRange(to);
   const rise = fromY.minY - toY.maxY;
@@ -98,7 +102,8 @@ function canJumpBetween(
     }
   }
 
-  const v0 = hasLocalBounce ? def.jumpPower * 1.48 : def.jumpPower;
+  const bounceMul = (act.twist ?? def.twist) === "trampoline_chaos" ? 1.65 : 1.48;
+  const v0 = hasLocalBounce ? def.jumpPower * bounceMul : def.jumpPower;
   const maxRise = ((v0 * v0) / (2 * g)) * 0.82;
   if (rise > maxRise) {
     return false;
@@ -197,7 +202,13 @@ function repairTargetReachability(
   targetIdx: number,
   tag: string
 ): void {
-  for (let attempt = 0; attempt < 16; attempt += 1) {
+  const g = getEffectiveGravity(def, nextAct);
+  const maxRise = ((def.jumpPower * def.jumpPower) / (2 * g)) * 0.82;
+  const maxBridgeClimb = Math.max(28, Math.floor(maxRise * 0.78));
+  const airTime = (2 * def.jumpPower) / g;
+  const maxBridgeStepX = Math.max(64, Math.floor(def.speed * airTime * 0.52));
+
+  for (let attempt = 0; attempt < 28 && nextAct.platforms.length < 76; attempt += 1) {
     const { visited } = computeVisitedPlatforms(nextAct, def);
     if (visited.has(targetIdx)) return;
 
@@ -209,7 +220,8 @@ function repairTargetReachability(
       const p = nextAct.platforms[vIdx]!;
       const dx = Math.abs(p.x + p.w / 2 - (targetPlat.x + targetPlat.w / 2));
       const dy = Math.abs(p.y - targetPlat.y);
-      const score = Math.hypot(dx, dy * 1.4);
+      const kindPenalty = p.kind === "qblock" || p.kind === "crumbling" ? 120 : 0;
+      const score = Math.hypot(dx, dy * 1.4) + kindPenalty;
       if (score < bestScore) {
         bestScore = score;
         bestFromIdx = vIdx;
@@ -229,14 +241,23 @@ function repairTargetReachability(
     const dy = targetPlat.y - pFrom.y;
 
     const w = 136;
-    const stepX = Math.max(-145, Math.min(145, dx));
-    const nextCx = Math.round(fromEdgeX + (Math.abs(stepX) < 30 ? 0 : stepX * 0.72));
-    const nextY = Math.round(pFrom.y + Math.max(-70, Math.min(85, dy)));
+    const stepX = Math.max(-maxBridgeStepX, Math.min(maxBridgeStepX, dx));
+    const nextCx = Math.round(fromEdgeX + (Math.abs(stepX) < 30 ? 0 : stepX * 0.78));
+    const bx = Math.max(0, Math.min(nextAct.worldWidth - w, Math.round(nextCx - w / 2)));
+    let by = Math.round(pFrom.y + Math.max(-maxBridgeClimb, Math.min(85, dy)));
+    by = Math.max(120, Math.min(nextAct.worldHeight - 40, by));
+
+    // Avoid placing a repair bridge directly on top of spikes
+    for (const hz of nextAct.hazards) {
+      if (bx < hz.x + hz.w && bx + w > hz.x && by + 22 > hz.y && by < hz.y + hz.h) {
+        by = Math.max(120, hz.y - 28);
+      }
+    }
 
     nextAct.platforms.push({
       id: `a${nextAct.index}-bridge-${tag}-${attempt}`,
-      x: Math.max(0, Math.min(nextAct.worldWidth - w, Math.round(nextCx - w / 2))),
-      y: Math.max(120, Math.min(nextAct.worldHeight - 40, nextY)),
+      x: bx,
+      y: by,
       w,
       h: 22,
       kind: "solid",
@@ -267,7 +288,7 @@ function repairActBridges(act: StickerActDef, def: StickerGameDef): StickerActDe
 
 /**
  * Verifies every act of a StickerGameDef is parabolically BFS-reachable from spawn
- * to every key and the finish goal, repairing unreachable gaps with kid-friendly stepping stones.
+ * to every key and the finish goal, repairing unreachable gaps with physics-adapted stepping stones.
  */
 export function validateAndRepairStickerPlatformer(
   def: StickerGameDef

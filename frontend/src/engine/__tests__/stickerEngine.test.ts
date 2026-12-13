@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { SAMPLE_GAMES, type StickerGameDef } from "@kids-game/shared";
 import {
   createStickerWorld,
@@ -6,6 +6,7 @@ import {
   type StickerInputState,
 } from "../stickerEngine/physics.ts";
 import { ensureSvgXmlns, svgMarkupToDataUrl } from "../stickerEngine/svgCache.ts";
+import { startAmbient, stopAmbient } from "../ambientAudio.ts";
 
 const IDLE: StickerInputState = {
   moveX: 0,
@@ -338,5 +339,169 @@ describe("Sticker Platformer Engine (svgCache + physics)", () => {
     w.player.y = 356;
     stepStickerWorld(w, IDLE, 0.02);
     expect(w.status).toBe("act_clear");
+  });
+
+  it("P0-2 & P0-7: triggers h=16 bounce and h=14 boost pads when walking and activates grounded/auto-grounded checkpoints", () => {
+    const baseAct = SAMPLE_GAMES[0]!.stickerPlatformer!.acts[0]!;
+    const def = makeFixtureGame({
+      heroScale: 0.8,
+      acts: [
+        {
+          ...baseAct,
+          enemies: [],
+          hazards: [],
+          platforms: [
+            { id: "g", x: 0, y: 420, w: 900, h: 60, kind: "solid" },
+            { id: "bnc", x: 200, y: 404, w: 66, h: 16, kind: "bounce" },
+            { id: "bst", x: 350, y: 406, w: 96, h: 14, kind: "boost" },
+          ],
+          checkpoints: [
+            { id: "cp-grounded", x: 140, y: 420 },
+            { id: "cp-legacy", x: 300, y: 372 },
+          ],
+          spawn: { x: 80, y: 376 },
+          goal: { x: 840, y: 356 },
+        },
+        baseAct,
+        baseAct,
+      ],
+    });
+
+    const w = createStickerWorld(def);
+    // Legacy floating checkpoint auto-grounds to 420
+    expect(w.checkpoints[1]!.y).toBe(420);
+
+    // Walk right through grounded checkpoint -> bounce pad
+    let bounced = false;
+    for (let i = 0; i < 60; i += 1) {
+      stepStickerWorld(w, { ...IDLE, moveX: 1 }, 0.016);
+      if (w.sfxEvents.includes("bounce")) {
+        bounced = true;
+        break;
+      }
+    }
+    expect(w.checkpoints[0]!.activated).toBe(true);
+    expect(bounced).toBe(true);
+    expect(w.player.vy).toBeLessThan(-600);
+
+    // Walk onto h=14 boost pad
+    w.player.x = 330;
+    w.player.y = 420 - w.player.h;
+    w.player.vy = 0;
+    w.player.onGround = true;
+    for (let i = 0; i < 20; i += 1) {
+      stepStickerWorld(w, { ...IDLE, moveX: 1 }, 0.016);
+    }
+    expect(w.player.speedBoostTime).toBeGreaterThan(0);
+  });
+
+  it("P1-1 & P1-11: floor_is_lava reaches stationary normal hero, speed_chase rolls back on respawn, and dash defeats enemies", () => {
+    const baseAct = SAMPLE_GAMES[0]!.stickerPlatformer!.acts[0]!;
+    const lavaDef = makeFixtureGame({
+      lives: 3,
+      acts: [
+        {
+          ...baseAct,
+          twist: "floor_is_lava",
+          lavaSpeed: 48,
+          enemies: [],
+          hazards: [],
+          platforms: [{ id: "g", x: 0, y: 420, w: 900, h: 60, kind: "solid" }],
+          spawn: { x: 100, y: 376 },
+          goal: { x: 800, y: 200 },
+        },
+        baseAct,
+        baseAct,
+      ],
+    });
+
+    const wLava = createStickerWorld(lavaDef);
+    for (let i = 0; i < 180; i += 1) {
+      stepStickerWorld(wLava, IDLE, 0.05);
+      if (wLava.lives < 3) break;
+    }
+    expect(wLava.lives).toBeLessThan(3);
+
+    // Dash defeats enemies + speed_chase pit respawn rolls chaseX back
+    const chaseDef = makeFixtureGame({
+      ability: "dash",
+      acts: [
+        {
+          ...baseAct,
+          twist: "speed_chase",
+          platforms: [{ id: "g", x: 0, y: 420, w: 900, h: 60, kind: "solid" }],
+          enemies: [{ id: "e1", x: 160, y: 372, w: 48, h: 48, speed: 40, range: 10, fly: false }],
+          hazards: [],
+          spawn: { x: 100, y: 376 },
+          goal: { x: 800, y: 356 },
+        },
+        baseAct,
+        baseAct,
+      ],
+    });
+    const wChase = createStickerWorld(chaseDef);
+    for (let i = 0; i < 6; i += 1) stepStickerWorld(wChase, IDLE, 0.016);
+    stepStickerWorld(wChase, { ...IDLE, abilityPressed: true }, 0.016);
+    for (let i = 0; i < 12; i += 1) stepStickerWorld(wChase, IDLE, 0.016);
+    expect(wChase.enemies[0]!.alive).toBe(false);
+
+    wChase.chaseX = 500;
+    wChase.respawnX = 100;
+    wChase.player.y = wChase.act.worldHeight + 100;
+    stepStickerWorld(wChase, IDLE, 0.016);
+    expect(wChase.chaseX).toBeLessThan(wChase.respawnX);
+  });
+
+  it("P0-3: restores masterGain to 0.75 when ambient music restarts after act_clear / pause", () => {
+    const setTargetCalls: number[] = [];
+    const fakeGain = {
+      gain: {
+        setValueAtTime: vi.fn(),
+        cancelScheduledValues: vi.fn(),
+        setTargetAtTime: vi.fn((val: number) => {
+          setTargetCalls.push(val);
+        }),
+      },
+      connect: vi.fn(),
+    };
+    const fakeFilter = {
+      type: "lowpass",
+      frequency: { setTargetAtTime: vi.fn() },
+      connect: vi.fn(),
+    };
+    const fakeOsc = {
+      type: "sine",
+      frequency: { setValueAtTime: vi.fn() },
+      connect: vi.fn(),
+      start: vi.fn(),
+      stop: vi.fn(),
+    };
+    const FakeAudioContext = vi.fn(() => ({
+      currentTime: 0,
+      state: "running",
+      destination: {},
+      resume: vi.fn(async () => {}),
+      createGain: vi.fn(() => fakeGain),
+      createBiquadFilter: vi.fn(() => fakeFilter),
+      createOscillator: vi.fn(() => fakeOsc),
+    }));
+
+    const prevWindow = (globalThis as Record<string, unknown>).window;
+    (globalThis as Record<string, unknown>).window = {
+      AudioContext: FakeAudioContext,
+      setInterval: vi.fn(() => 1),
+      clearInterval: vi.fn(),
+    };
+
+    try {
+      startAmbient("adventure", false);
+      stopAmbient();
+      setTargetCalls.length = 0;
+      startAmbient("adventure", false);
+      expect(setTargetCalls).toContain(0.75);
+    } finally {
+      stopAmbient();
+      (globalThis as Record<string, unknown>).window = prevWindow;
+    }
   });
 });

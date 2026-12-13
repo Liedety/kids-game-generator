@@ -1,5 +1,8 @@
 import {
   GameDefinitionSchema,
+  hasNegatedConcept,
+  hasWordPrefix,
+  normalizeRu,
   StickerPlatformerBlueprintSchema,
   stripEmojis,
   stripEmojisDeep,
@@ -92,41 +95,69 @@ function hashSeed(input: string): number {
   return (h >>> 0) || 4242;
 }
 
+function mapThemeIdToBiome(themeId?: string): StickerBiome | null {
+  if (!themeId) return null;
+  if (themeId === "space") return "space";
+  if (themeId === "magic-forest") return "forest";
+  if (themeId === "pirates") return "desert";
+  if (themeId === "detectives") return "castle";
+  return null;
+}
+
 function inferBiomeFromIdea(idea: string, fallback: StickerBiome = "sky"): StickerBiome {
-  const t = idea.toLowerCase();
-  if (/космос|ракет|планет|лун|орбит|звезд|звёзд|нло/.test(t)) return "space";
-  if (/конфет|слад|торт|пончик|пирож/.test(t)) return "candy";
-  if (/лес|бамбук|сад|джунгл|поля/.test(t)) return "forest";
-  if (/пустын|песок|кактус|пират|остров/.test(t)) return "desert";
-  if (/снег|лед|лёд|зима|арктик/.test(t)) return "snow";
-  if (/замок|башн|рыцар|подзем|темниц/.test(t)) return "castle";
-  if (/море|океан|вода|акул|рыб|подвод/.test(t)) return "underwater";
+  const t = normalizeRu(idea);
+  if (hasWordPrefix(t, ["космос", "космич", "ракет", "планет", "лун", "орбит", "звезд", "нло", "астероид"])) {
+    return "space";
+  }
+  if (hasWordPrefix(t, ["конфет", "слад", "торт", "пончик", "пирож", "карамел", "шоколад"])) {
+    return "candy";
+  }
+  if (hasWordPrefix(t, ["лес", "бамбук", "сад", "джунгл", "полян", "тропик", "волшебн"])) {
+    return "forest";
+  }
+  if (hasWordPrefix(t, ["пустын", "песок", "песчан", "кактус", "пират", "остров", "сокровищ"])) {
+    return "desert";
+  }
+  if (hasWordPrefix(t, ["снег", "снеж", "лед", "льдин", "ледян", "зима", "зимн", "арктик", "мороз"])) {
+    return "snow";
+  }
+  if (hasWordPrefix(t, ["замок", "замк", "башн", "рыцар", "подзем", "темниц", "детектив", "крепост"])) {
+    return "castle";
+  }
+  if (hasWordPrefix(t, ["море", "морск", "океан", "вода", "водн", "акул", "рыб", "подвод", "медуз"])) {
+    return "underwater";
+  }
   return fallback;
 }
 
 function inferAbilityFromIdea(idea: string, fallback: StickerAbility = "double_jump"): StickerAbility {
-  const t = idea.toLowerCase();
-  if (/стрел|лазер|бластер|молн|пуль|выстрел/.test(t)) return "shoot";
-  if (/быстр|скорост|рывок|ниндзя|соник|мчит/.test(t)) return "dash";
+  const t = normalizeRu(idea);
+  if (hasWordPrefix(t, ["стрел", "лазер", "бластер", "молн", "пуль", "пушк", "выстрел", "пузыр"])) {
+    return "shoot";
+  }
+  if (hasWordPrefix(t, ["быстр", "скорост", "рывок", "ниндз", "соник", "мчит", "молниенос"])) {
+    return "dash";
+  }
   return fallback;
 }
 
 function inferSpriteId(heroName: string): HeroSpriteId {
-  const t = heroName.toLowerCase();
-  if (/акул/.test(t)) return "shark";
-  if (/капибар/.test(t)) return "capybara";
-  if (/кот|кош/.test(t)) return "cat";
-  if (/робот|камера/.test(t)) return "robot";
-  if (/единорог/.test(t)) return "unicorn";
-  if (/лис/.test(t)) return "fox";
-  if (/рыцар|блок|крафт/.test(t)) return "knight";
-  if (/миш|медвед|фредди/.test(t)) return "panda";
+  const t = normalizeRu(heroName);
+  if (hasWordPrefix(t, ["акул"])) return "shark";
+  if (hasWordPrefix(t, ["капибар"])) return "capybara";
+  if (hasWordPrefix(t, ["кот", "кош", "котен"])) return "cat";
+  if (hasWordPrefix(t, ["робот", "камера", "киборг"])) return "robot";
+  if (hasWordPrefix(t, ["единорог"])) return "unicorn";
+  if (hasWordPrefix(t, ["лис"])) return "fox";
+  if (hasWordPrefix(t, ["рыцар", "блок", "крафт"])) return "knight";
+  if (hasWordPrefix(t, ["миш", "медвед", "фредди"])) return "panda";
   return "cat";
 }
 
 function inferTwistAndFlavor(idea: string): {
   twist: StickerTwist;
   enemyBehavior: StickerEnemyBehavior;
+  secondaryEnemyBehavior?: StickerEnemyBehavior;
   meteors: boolean;
   heroScale?: number;
   palette?: {
@@ -137,27 +168,68 @@ function inferTwistAndFlavor(idea: string): {
     platColor: string;
   };
 } {
-  const t = idea.toLowerCase();
+  const t = normalizeRu(idea);
   let twist: StickerTwist = "classic";
-  if (/лав|вулкан|огон|огн|горяч|магм|жар/.test(t)) twist = "floor_is_lava";
-  else if (/ноч|темн|фонар|призрак|хэллоу|жутк|пещер|тень|страшн/.test(t)) twist = "dark_lantern";
-  else if (/погон|догон|убег|бег|удер|волн|монстр.*сзад/.test(t)) twist = "speed_chase";
-  else if (/лун|невесом|космос|планет|парен|подвод|океан/.test(t)) twist = "low_gravity";
-  else if (/лед|лёд|скольз|каток|зима|мороз|пингвин/.test(t)) twist = "ice_slip";
-  else if (/батут|пружин|попрыг|батутн/.test(t)) twist = "trampoline_chaos";
-  else if (/босс|драк|битв|арен/.test(t)) twist = "boss_rush";
+
+  if (
+    hasWordPrefix(t, ["лав", "вулкан", "огон", "огн", "магм", "горяч"]) &&
+    !hasNegatedConcept(t, ["лав", "вулкан", "огон", "магм"])
+  ) {
+    twist = "floor_is_lava";
+  } else if (
+    hasWordPrefix(t, ["ноч", "темн", "фонар", "призрак", "хэллоу", "жутк", "пещер", "тень", "страшн"]) &&
+    !hasNegatedConcept(t, ["ноч", "темн", "фонар"])
+  ) {
+    twist = "dark_lantern";
+  } else if (
+    hasWordPrefix(t, ["погон", "догон", "убег", "побег", "преслед", "волн"]) &&
+    !hasNegatedConcept(t, ["погон", "догон", "преслед"])
+  ) {
+    twist = "speed_chase";
+  } else if (
+    hasWordPrefix(t, ["лун", "невесом", "космос", "космич", "планет", "подвод", "океан"]) &&
+    !hasNegatedConcept(t, ["невесом", "гравитац"])
+  ) {
+    twist = "low_gravity";
+  } else if (
+    hasWordPrefix(t, ["лед", "льдин", "ледян", "скольз", "каток", "зима", "зимн", "мороз", "пингвин"]) &&
+    !hasNegatedConcept(t, ["лед", "скольз"])
+  ) {
+    twist = "ice_slip";
+  } else if (hasWordPrefix(t, ["батут", "пружин", "попрыг"])) {
+    twist = "trampoline_chaos";
+  } else if (hasWordPrefix(t, ["босс", "драк", "битв", "сражен", "арен"])) {
+    twist = "boss_rush";
+  }
 
   let enemyBehavior: StickerEnemyBehavior = "patrol";
-  if (/стрел|лазер|пушк|турел|бластер/.test(t)) enemyBehavior = "shooter";
-  else if (/лет|пчел|птиц|дракон|нло|привид|летуч/.test(t)) enemyBehavior = "fly";
-  else if (/прыг|лягуш|зайц|слиз|слайм|кенгуру/.test(t)) enemyBehavior = "hop";
+  if (hasWordPrefix(t, ["стрел", "лазер", "пушк", "турел", "бластер"])) {
+    enemyBehavior = "shooter";
+  } else if (hasWordPrefix(t, ["лета", "летуч", "пчел", "птиц", "дракон", "нло", "привид", "призрак"])) {
+    enemyBehavior = "fly";
+  } else if (hasWordPrefix(t, ["прыг", "лягуш", "зайц", "слиз", "слайм", "кенгуру"])) {
+    enemyBehavior = "hop";
+  }
 
-  const meteors = /метеор|звездопад|дождь из|падающ|бомб|град/.test(t);
-  const heroScale = /гигант|огромн|больш|титан|великан/.test(t)
-    ? 1.4
-    : /микро|малюс|крошеч|мини/.test(t)
-      ? 0.8
-      : undefined;
+  const secondaryEnemyBehavior: StickerEnemyBehavior | undefined =
+    enemyBehavior === "patrol"
+      ? "hop"
+      : enemyBehavior === "fly"
+        ? "patrol"
+        : enemyBehavior === "shooter"
+          ? "fly"
+          : "patrol";
+
+  const meteors =
+    hasWordPrefix(t, ["метеор", "звездопад", "падающ", "бомб", "град"]) ||
+    /дожд[а-я]*\s+из/.test(t);
+
+  const heroScale =
+    hasWordPrefix(t, ["гигант", "огромн", "титан", "великан"]) || /больш[а-я]*\s+геро/.test(t)
+      ? 1.4
+      : hasWordPrefix(t, ["микро", "малюс", "крошеч"]) || /мини[-\s]*геро/.test(t)
+        ? 0.8
+        : undefined;
 
   let palette: {
     skyTop: string;
@@ -175,7 +247,7 @@ function inferTwistAndFlavor(idea: string): {
       groundBody: "#7C2D12",
       platColor: "#FB923C",
     };
-  } else if (/неон|кибер|город|робо|ноч|хакер/.test(t) || twist === "dark_lantern") {
+  } else if (twist === "dark_lantern" || hasWordPrefix(t, ["неон", "кибер", "мегаполис", "ночн", "хакер"])) {
     palette = {
       skyTop: "#0F172A",
       skyBottom: "#1E1B4B",
@@ -185,7 +257,7 @@ function inferTwistAndFlavor(idea: string): {
     };
   }
 
-  return { twist, enemyBehavior, meteors, heroScale, palette };
+  return { twist, enemyBehavior, secondaryEnemyBehavior, meteors, heroScale, palette };
 }
 
 function inferAmbientFromIdea(
@@ -193,13 +265,13 @@ function inferAmbientFromIdea(
   biome: StickerBiome,
   twist: StickerTwist
 ): StickerAmbient {
-  const t = idea.toLowerCase();
-  if (twist === "floor_is_lava" || /лав|вулкан|огон|огн/.test(t)) return "volcano";
-  if (/неон|кибер|хакер|робо|лазер/.test(t)) return "cyber";
-  if (twist === "dark_lantern" || /ноч|темн|пещер|призрак|тень/.test(t)) return "night";
+  const t = normalizeRu(idea);
+  if (twist === "floor_is_lava" || hasWordPrefix(t, ["лав", "вулкан", "огон", "огн"])) return "volcano";
+  if (hasWordPrefix(t, ["неон", "кибер", "хакер", "робот", "лазер"])) return "cyber";
+  if (twist === "dark_lantern" || hasWordPrefix(t, ["ноч", "темн", "пещер", "призрак", "тень"])) return "night";
   if (biome === "space" || twist === "low_gravity") return "space";
-  if (biome === "underwater" || /море|океан|акул|подвод/.test(t)) return "ocean";
-  if (biome === "candy" || /конфет|слад|торт|пончик/.test(t)) return "candy";
+  if (biome === "underwater" || hasWordPrefix(t, ["море", "океан", "акул", "подвод"])) return "ocean";
+  if (biome === "candy" || hasWordPrefix(t, ["конфет", "слад", "торт", "пончик"])) return "candy";
   if (twist === "boss_rush") return "boss";
   return "adventure";
 }
@@ -228,6 +300,12 @@ function buildStickerBlueprintPrompts(
   "difficulty": "easy" | "normal" | "hard",
   "ambient": "adventure" | "space" | "volcano" | "night" | "ocean" | "candy" | "cyber" | "boss",
   "heroScale": 1.0,
+  "recipes": {
+    "heroRecipe": { "body": "log|cup|cube|round|cat|shark|ghost|slime|robot|dino|star|crystal|donut|rocket|cloud", "eyes": "big|happy|cool_visor|angry|lashes|pixel", "hat": "none|crown|cap|ninja_band|helmet|foam_heart|bunny_ears|pirate_hat|antenna", "outfit": "none|tutu|cape|tie|armor|sneakers", "prop": "none|bat|sword|wand|blaster|shield|flag", "primaryColor": "#HEX", "secondaryColor": "#HEX", "accentColor": "#HEX" },
+    "enemyRecipe": { ... },
+    "itemRecipe": { ... },
+    "goalRecipe": { ... }
+  },
   "acts": [
     {
       "title": "название акта",
@@ -237,6 +315,7 @@ function buildStickerBlueprintPrompts(
       "biome": "sky" | "forest" | "candy" | "space" | "desert" | "snow" | "castle" | "underwater",
       "twist": "classic" | "floor_is_lava" | "low_gravity" | "speed_chase" | "dark_lantern" | "ice_slip" | "trampoline_chaos" | "boss_rush",
       "enemyBehavior": "patrol" | "fly" | "hop" | "shooter",
+      "secondaryEnemyBehavior": "patrol" | "fly" | "hop" | "shooter",
       "meteors": false,
       "skyTop": "#HEX (подбери атмосферу точно под идею!)",
       "skyBottom": "#HEX",
@@ -254,7 +333,7 @@ function buildStickerBlueprintPrompts(
 Правила:
 - Весь текст только на русском языке, БЕЗ эмодзи.
 - Обязательно выбери подходящий "ambient" для фоновой музыки под идею ("volcano" для лавы/битвы, "space" для космоса, "cyber" для неона/роботов, "night" для ночи/мистики, "ocean" для воды, "candy" для сладостей, "adventure" для обычных приключений).
-- СДЕЛАЙ КАЖДУЮ ИГРУ УНИКАЛЬНОЙ! Используй twist, enemyBehavior, meteors и цвета (hex) под идею:
+- СДЕЛАЙ КАЖДУЮ ИГРУ УНИКАЛЬНОЙ! Используй twist, enemyBehavior, secondaryEnemyBehavior, meteors и цвета (hex) под идею:
   * вулкан/лава -> twist "floor_is_lava" + оранжево-тёмные цвета;
   * ночь/пещера/страшилка/фонарь -> twist "dark_lantern" + глубокое ночное небо;
   * космос/луна/под водой -> twist "low_gravity";
@@ -270,7 +349,7 @@ function buildStickerBlueprintPrompts(
 - Если один персонаж спасает другого ("спасает Балерину Капучино"), поставь спасателя в heroName, а спасаемого — в goalName!`;
 
   const themePart = themeConfig
-    ? `\nБазовая тема: ${themeConfig.title} (id=${themeConfig.id}).`
+    ? `\nБазовая тема: ${themeConfig.title} (id=${themeConfig.id}) — ${themeConfig.description}. Подсказки героев: ${themeConfig.suggestedHeroes.map((h) => h.name).join(", ")}. Подсказки целей: ${themeConfig.suggestedGoals.join("; ")}. Палитра темы: небо ${themeConfig.palette.sky}, земля ${themeConfig.palette.ground}, платформы ${themeConfig.palette.platform}.`
     : "";
   const trendPart =
     trends.length > 0
@@ -303,17 +382,25 @@ export function buildOfflineStickerBlueprint(
   const trends = findAllMatchingTrends(ideaText);
   const trend = trends[0] ?? findMatchingTrend(ideaText);
   const rescueGoalTrend =
-    trends.length >= 2 && /спас|освобод|найти|ищет|подруг|балерин|принцес/i.test(ideaText)
+    trends.length >= 2 && hasWordPrefix(ideaText, ["спас", "освобод", "найти", "ищет", "подруг", "балерин", "принцес"])
       ? trends[1]
       : undefined;
 
+  const themeSuggestedHero = themeConfig?.suggestedHeroes[seed % Math.max(1, themeConfig.suggestedHeroes.length)]?.name;
   const heroName = (
     input.hero?.trim() ||
     trend?.displayName ||
+    themeSuggestedHero ||
     "Смелый Герой"
   ).slice(0, 40);
   const flavor = inferTwistAndFlavor(ideaText);
-  const biome = trend?.suggestedBiome ?? inferBiomeFromIdea(ideaText, flavor.twist === "ice_slip" ? "snow" : "sky");
+  const defaultThemeBiome = mapThemeIdToBiome(themeConfig?.id ?? input.themeId);
+  const biome =
+    trend?.suggestedBiome ??
+    inferBiomeFromIdea(
+      ideaText,
+      flavor.twist === "ice_slip" ? "snow" : defaultThemeBiome ?? "sky"
+    );
   const ability = trend?.suggestedAbility ?? inferAbilityFromIdea(ideaText, "double_jump");
   const diff = input.difficulty ?? "normal";
 
@@ -327,8 +414,13 @@ export function buildOfflineStickerBlueprint(
     castle: "snow",
     underwater: "sky",
   };
+  // Keep Boss Act 3 on climax unless explicitly seeded away on classic runs
   const thirdArchetype: StickerActArchetype =
-    flavor.twist === "floor_is_lava" ? "tower" : seed % 3 === 0 ? "tower" : "boss";
+    flavor.twist === "floor_is_lava" || flavor.twist === "speed_chase"
+      ? "boss"
+      : seed % 4 === 0
+        ? "tower"
+        : "boss";
 
   const shortIdea = stripEmojis(ideaText || heroName).slice(0, 60);
   const title = stripEmojis(
@@ -336,13 +428,20 @@ export function buildOfflineStickerBlueprint(
       ? `${trend.displayName} и ${rescueGoalTrend.displayName}`
       : trend
         ? `${trend.displayName}: Приключение`
-        : `${heroName} в пути`
+        : `${heroName}: Вперёд`
   ).slice(0, 72);
 
   const storyBubble1 = rescueGoalTrend
     ? `Цель: ${rescueGoalTrend.displayName}`
-    : "Погнали к цели!";
+    : flavor.twist === "floor_is_lava"
+      ? "Лава поднимается!"
+      : flavor.twist === "speed_chase"
+        ? "Уходим от погони!"
+        : "Погнали к цели!";
   const ambient = inferAmbientFromIdea(ideaText, biome, flavor.twist);
+
+  const themeGoalName =
+    themeConfig?.suggestedGoals[seed % Math.max(1, themeConfig.suggestedGoals.length)]?.slice(0, 38);
 
   return {
     title,
@@ -351,9 +450,27 @@ export function buildOfflineStickerBlueprint(
       ? `Победа! ${heroName} спас ${rescueGoalTrend.displayName}!`.slice(0, 105)
       : `Победа! ${heroName} прошёл все 3 акта!`.slice(0, 105),
     heroName,
-    enemyName: biome === "space" ? "Космо-Дрон" : biome === "underwater" ? "Краб-Дрон" : "Хитрый Слайм",
-    itemName: biome === "space" ? "Энерго-Звезда" : biome === "candy" ? "Сладкий Пончик" : "Золотая Монета",
-    goalName: rescueGoalTrend?.displayName ?? (biome === "space" ? "Ракета" : "Портал Победы"),
+    enemyName:
+      biome === "space"
+        ? "Космо-Дрон"
+        : biome === "underwater"
+          ? "Краб-Дрон"
+          : biome === "castle"
+            ? "Теневой Страж"
+            : "Хитрый Слайм",
+    itemName:
+      biome === "space"
+        ? "Энерго-Звезда"
+        : biome === "candy"
+          ? "Сладкий Пончик"
+          : biome === "underwater"
+            ? "Жемчужина"
+            : "Золотая Монета",
+    goalName:
+      rescueGoalTrend?.displayName ??
+      (input.goal?.trim().slice(0, 38) ||
+        themeGoalName ||
+        (biome === "space" ? "Ракета" : "Портал Победы")),
     themeId: themeConfig?.id ?? input.themeId ?? "custom",
     ability,
     difficulty: diff,
@@ -368,6 +485,7 @@ export function buildOfflineStickerBlueprint(
         biome,
         twist: flavor.twist,
         enemyBehavior: flavor.enemyBehavior,
+        ...(flavor.secondaryEnemyBehavior ? { secondaryEnemyBehavior: flavor.secondaryEnemyBehavior } : {}),
         meteors: flavor.meteors,
         ...(flavor.palette ?? {}),
         enemyCount: diff === "easy" ? 2 : 3,
@@ -380,10 +498,11 @@ export function buildOfflineStickerBlueprint(
         title: "Испытание мира",
         introLine: "Прыгай по платформам к цели",
         storyBubble: "Полный вперёд",
-        archetype: seed % 2 === 0 ? "obby" : "tower",
+        archetype: flavor.twist === "speed_chase" ? "run" : seed % 2 === 0 ? "obby" : "tower",
         biome: secondBiomeMap[biome],
         twist: flavor.twist === "classic" ? "trampoline_chaos" : flavor.twist,
         enemyBehavior: flavor.enemyBehavior,
+        ...(flavor.secondaryEnemyBehavior ? { secondaryEnemyBehavior: flavor.secondaryEnemyBehavior } : {}),
         meteors: flavor.meteors,
         enemyCount: diff === "easy" ? 2 : 3,
         itemCount: 6,
@@ -400,9 +519,16 @@ export function buildOfflineStickerBlueprint(
         storyBubble: thirdArchetype === "boss" ? "Босс на арене" : "Финиш рядом",
         archetype: thirdArchetype,
         biome,
-        twist: thirdArchetype === "boss" ? "boss_rush" : flavor.twist,
+        twist:
+          thirdArchetype === "boss"
+            ? flavor.twist === "floor_is_lava" || flavor.twist === "speed_chase"
+              ? "boss_rush"
+              : flavor.twist === "classic"
+                ? "boss_rush"
+                : flavor.twist
+            : flavor.twist,
         enemyBehavior: flavor.enemyBehavior,
-        meteors: flavor.meteors,
+        meteors: flavor.meteors || flavor.twist === "floor_is_lava",
         ...(flavor.palette ?? {}),
         enemyCount: 3,
         itemCount: 5,
@@ -422,8 +548,8 @@ export function buildOfflineStickerBlueprint(
 
 /**
  * Generates a unified 3-act cartoon sticker 2D platformer.
- * Runs blueprint generation and 4-role SVG sprite generation in parallel,
- * validates/repairs jump reachability via BFS, and falls back deterministically if live LLM fails.
+ * Uses a single-turn blueprint+recipe prompt when possible, enforces a shared deadline,
+ * guarantees parabolic BFS passability, and falls back deterministically on LLM failure.
  */
 export async function generateGame(
   input: GenerateGameRequest,
@@ -436,6 +562,7 @@ export async function generateGame(
     .join(" ");
   const seed = hashSeed(`${ideaText}:${Date.now()}:${Math.random()}`);
   const simulated = isSimulatedFailureActive(llmClient, options);
+  const deadlineAt = Date.now() + 55_000;
 
   const maxRetries = options?.maxRetries ?? llmClient.config.maxRetries;
   const prompts = buildStickerBlueprintPrompts(input, options?.themeConfig);
@@ -447,11 +574,14 @@ export async function generateGame(
   }> => {
     let lastErr: unknown;
     for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
+      if (attempt > 0 && Date.now() >= deadlineAt) {
+        break;
+      }
       try {
         const raw = await llmClient.chatJson<unknown>(prompts, {
           expectJson: true,
           disableReasoning: true,
-          maxTokens: 2200,
+          maxTokens: 2400,
           temperature: 0.7,
           simulateError: options?.simulateError,
           headers: options?.headers,
@@ -467,6 +597,10 @@ export async function generateGame(
           throw err;
         }
         lastErr = err;
+        // Do not multiply outer retries on transport/upstream errors already retried by LlmClient
+        if (err instanceof LlmError && err.code !== "LLM_INVALID_JSON") {
+          break;
+        }
       }
     }
 
@@ -493,15 +627,28 @@ export async function generateGame(
     itemName: bp.itemName,
     goalName: bp.goalName,
     seed,
-    llmClient,
+    llmClient: Date.now() < deadlineAt ? llmClient : undefined,
     db: options?.db,
     simulateError: options?.simulateError,
     headers: options?.headers,
+    prebuiltRecipes: bp.recipes,
   });
 
-  const built = buildStickerPlatformer(bp, sprites, seed);
-  const { definition: repairedSticker, report } = validateAndRepairStickerPlatformer(built);
-  const firstAct = repairedSticker.acts[0];
+  let built = buildStickerPlatformer(bp, sprites, seed);
+  let { definition: repairedSticker, report } = validateAndRepairStickerPlatformer(built);
+  if (!report.ok) {
+    // Guarantee passability by normalizing extreme physics if custom jump/gravity caused unreachable towers
+    const safeBp: StickerPlatformerBlueprint = {
+      ...bp,
+      speed: Math.max(bp.speed ?? 265, 255),
+      jumpPower: Math.max(bp.jumpPower ?? 565, 560),
+      gravity: Math.min(bp.gravity ?? 1280, 1260),
+    };
+    built = buildStickerPlatformer(safeBp, sprites, seed);
+    ({ definition: repairedSticker, report } = validateAndRepairStickerPlatformer(built));
+  }
+
+  const firstAct = repairedSticker.acts[0]!;
   const actPal = STICKER_BIOME_PALETTES[firstAct.biome] ?? STICKER_BIOME_PALETTES.sky;
 
   const themeId =
@@ -518,7 +665,7 @@ export async function generateGame(
       victoryLine: stripEmojis(repairedSticker.victoryLine).slice(0, 108),
       genre: "Платформер",
       themeId,
-      accentColor: "#FF5A36",
+      accentColor: options?.themeConfig?.accentColor ?? "#FF5A36",
       coverArt: input.coverArt ?? null,
       controlsHint:
         repairedSticker.ability === "shoot"
@@ -528,11 +675,11 @@ export async function generateGame(
             : "Стик — бег, A — прыжок, B — двойной прыжок",
       difficulty: bp.difficulty,
       palette: {
-        sky: actPal.skyTop,
-        ground: actPal.groundTop,
-        platform: actPal.platColor,
-        accent: "#FF5A36",
-        hazard: "#EF4444",
+        sky: firstAct.skyTop || actPal.skyTop,
+        ground: firstAct.groundTop || actPal.groundTop,
+        platform: firstAct.platColor || actPal.platColor,
+        accent: options?.themeConfig?.accentColor ?? "#FF5A36",
+        hazard: options?.themeConfig?.palette.hazard ?? "#EF4444",
       },
       hero: {
         name: repairedSticker.heroName,

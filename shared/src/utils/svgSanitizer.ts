@@ -182,7 +182,7 @@ export function sanitizeStickerSvg(rawSvg: string): SvgSanitizeResult {
   }
 
   const normalizedInput = trimmed.replace(
-    /^(<svg\b[^>]*?)\s+xmlns\s*=\s*(?:"http:\/\/www\.w3\.org\/2000\/svg"|'http:\/\/www\.w3\.org\/2000\/svg')/i,
+    /^(<svg\b[^>]*?)\s+xmlns\s*=\s*(?:"https?:\/\/www\.w3\.org\/2000\/svg"|'https?:\/\/www\.w3\.org\/2000\/svg')/i,
     "$1"
   );
 

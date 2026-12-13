@@ -153,11 +153,35 @@ export function createVoiceService(deps: CreateVoiceServiceDeps): VoiceService {
 
 const execFileAsync = promisify(execFile);
 
-function detectRawAudioFormat(filename?: string, mimetype?: string): "wav" | "mp3" | "m4a" | "ogg" {
+const MAX_FFMPEG_CONCURRENCY = 3;
+let activeFfmpegJobs = 0;
+const ffmpegWaiters: Array<() => void> = [];
+
+async function withFfmpegSlot<T>(fn: () => Promise<T>): Promise<T> {
+  if (activeFfmpegJobs >= MAX_FFMPEG_CONCURRENCY) {
+    await new Promise<void>((resolve) => {
+      ffmpegWaiters.push(resolve);
+    });
+  }
+  activeFfmpegJobs += 1;
+  try {
+    return await fn();
+  } finally {
+    activeFfmpegJobs -= 1;
+    const next = ffmpegWaiters.shift();
+    if (next) next();
+  }
+}
+
+function detectRawAudioFormat(
+  filename?: string,
+  mimetype?: string
+): "wav" | "mp3" | "m4a" | "ogg" | "webm" {
   const hint = `${filename ?? ""} ${mimetype ?? ""}`.toLowerCase();
   if (hint.includes("wav")) return "wav";
   if (hint.includes("mp3") || hint.includes("mpeg")) return "mp3";
   if (hint.includes("ogg") || hint.includes("opus")) return "ogg";
+  if (hint.includes("webm")) return "webm";
   return "m4a";
 }
 
@@ -165,17 +189,24 @@ async function convertAudioToWavBase64(
   buffer: Buffer,
   filename?: string,
   mimetype?: string
-): Promise<{ data: string; format: "wav" | "mp3" | "m4a" | "ogg" }> {
+): Promise<{ data: string; format: "wav" | "mp3" | "m4a" | "ogg" | "webm" }> {
   const id = randomUUID();
-  const ext = path.extname(filename || "") || (mimetype?.includes("webm") ? ".webm" : ".m4a");
+  const rawExt = path.extname(filename || "").toLowerCase();
+  const ext = /^\.(m4a|mp4|webm|ogg|wav|mp3)$/.test(rawExt)
+    ? rawExt
+    : mimetype?.includes("webm")
+      ? ".webm"
+      : ".m4a";
   const inPath = path.join(os.tmpdir(), `kg-in-${id}${ext}`);
   const outPath = path.join(os.tmpdir(), `kg-out-${id}.wav`);
   try {
     await fs.writeFile(inPath, buffer);
-    await execFileAsync(
-      "ffmpeg",
-      ["-y", "-i", inPath, "-ar", "16000", "-ac", "1", "-f", "wav", outPath],
-      { timeout: 8000 }
+    await withFfmpegSlot(() =>
+      execFileAsync(
+        "ffmpeg",
+        ["-y", "-i", inPath, "-ar", "16000", "-ac", "1", "-f", "wav", outPath],
+        { timeout: 8000 }
+      )
     );
     const wavBuf = await fs.readFile(outPath);
     if (wavBuf.length > 44) {

@@ -122,8 +122,12 @@ function ensureAudioNodes(profile: AmbientTrackProfile): {
   }
   if (!masterGain) {
     masterGain = ambCtx.createGain();
-    masterGain.gain.setValueAtTime(currentMuted ? 0 : 0.75, ambCtx.currentTime);
+    masterGain.gain.setValueAtTime(currentMuted ? 0.0001 : 0.75, ambCtx.currentTime);
     masterGain.connect(ambCtx.destination);
+  } else {
+    const now = ambCtx.currentTime;
+    masterGain.gain.cancelScheduledValues(now);
+    masterGain.gain.setTargetAtTime(currentMuted ? 0.0001 : 0.75, now, 0.06);
   }
   if (!lowpass) {
     lowpass = ambCtx.createBiquadFilter();
@@ -219,7 +223,9 @@ export function setAmbientMuted(muted: boolean): void {
   currentMuted = muted;
   try {
     if (ambCtx && masterGain) {
-      masterGain.gain.setTargetAtTime(muted ? 0.0001 : 0.75, ambCtx.currentTime, 0.06);
+      const now = ambCtx.currentTime;
+      masterGain.gain.cancelScheduledValues(now);
+      masterGain.gain.setTargetAtTime(muted ? 0.0001 : 0.75, now, 0.06);
     }
   } catch {
     // Ignore audio context errors
@@ -237,7 +243,9 @@ export function stopAmbient(): void {
   currentKind = null;
   try {
     if (ambCtx && masterGain) {
-      masterGain.gain.setTargetAtTime(0.0001, ambCtx.currentTime, 0.05);
+      const now = ambCtx.currentTime;
+      masterGain.gain.cancelScheduledValues(now);
+      masterGain.gain.setTargetAtTime(0.0001, now, 0.05);
     }
   } catch {
     // Ignore cleanup errors
