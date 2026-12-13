@@ -13,11 +13,24 @@ import type {
 } from "@kids-game/shared";
 import {
   AlertCircle,
+  ArrowLeft,
   ArrowRight,
+  Castle,
+  Compass,
+  Crown,
   Dices,
+  Flame,
+  Gamepad2,
+  Ghost,
   Mic,
   RefreshCw,
+  Rocket,
+  Search,
+  Shield,
+  Sparkles,
   Square,
+  Star,
+  Trees,
 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { ApiClientError, apiClient } from "../../api/client.ts";
@@ -54,6 +67,66 @@ interface PendingCreatorDraft {
   meta?: ParsedCreatorMeta | null;
 }
 
+interface ThemeHintChip {
+  id: string;
+  label: string;
+  fullIdea: string;
+  hero: string;
+  goal: string;
+}
+
+function ThemeIcon({ name, color }: { name: string; color?: string }) {
+  const props = { size: 14, strokeWidth: 2.3, color };
+  switch (name) {
+    case "Rocket":
+      return <Rocket {...props} />;
+    case "Trees":
+      return <Trees {...props} />;
+    case "Compass":
+      return <Compass {...props} />;
+    case "Search":
+      return <Search {...props} />;
+    case "Castle":
+      return <Castle {...props} />;
+    case "Crown":
+      return <Crown {...props} />;
+    case "Flame":
+      return <Flame {...props} />;
+    case "Ghost":
+      return <Ghost {...props} />;
+    case "Star":
+      return <Star {...props} />;
+    case "Shield":
+      return <Shield {...props} />;
+    case "Gamepad2":
+      return <Gamepad2 {...props} />;
+    default:
+      return <Sparkles {...props} />;
+  }
+}
+
+function shortenGoalForChip(goal: string): string {
+  const trimmed = goal.trim();
+  if (trimmed.length <= 30) return trimmed;
+  const sliced = trimmed.slice(0, 29);
+  const lastSpace = sliced.lastIndexOf(" ");
+  const cut = lastSpace >= 14 ? sliced.slice(0, lastSpace) : sliced.slice(0, 27);
+  return `${cut}...`;
+}
+
+function buildThemeHintChips(theme: ThemeConfig): ThemeHintChip[] {
+  return theme.suggestedGoals.slice(0, 4).map((goal, idx) => {
+    const hero = theme.suggestedHeroes[idx % theme.suggestedHeroes.length]?.name ?? "Герой";
+    return {
+      id: `${theme.id}-${idx}`,
+      label: `${hero} — ${shortenGoalForChip(goal)}`,
+      fullIdea: `${hero}: ${goal}`,
+      hero,
+      goal,
+    };
+  });
+}
+
 function buildMetaFromVoice(parsed: VoiceParseIdeaResponse): ParsedCreatorMeta | null {
   const meta: ParsedCreatorMeta = {};
   if (parsed.mode) meta.mode = parsed.mode;
@@ -87,6 +160,7 @@ export function CreatorScreen() {
     () => initialDraft.meta ?? null
   );
   const [themes, setThemes] = useState<ThemeConfig[]>([]);
+  const [selectedThemeId, setSelectedThemeId] = useState<string | null>(null);
   const [voiceReady, setVoiceReady] = useState(false);
   const [diceRolling, setDiceRolling] = useState(false);
   const [wipingOut, setWipingOut] = useState(false);
@@ -280,6 +354,7 @@ export function CreatorScreen() {
     const candidates = pool.filter((item) => item.text !== idea.trim());
     const chosen =
       candidates[Math.floor(Math.random() * candidates.length)] ?? pool[0];
+    setSelectedThemeId(null);
     setIdea(chosen.text);
     setParsedMeta(chosen.meta);
     setError(null);
@@ -289,6 +364,16 @@ export function CreatorScreen() {
     playRetroSfx("coin", false);
     window.setTimeout(() => setDiceRolling(false), 520);
   };
+
+  const selectedTheme = useMemo(
+    () => themes.find((t) => t.id === selectedThemeId) ?? null,
+    [themes, selectedThemeId]
+  );
+
+  const activeHintChips = useMemo(
+    () => (selectedTheme ? buildThemeHintChips(selectedTheme) : []),
+    [selectedTheme]
+  );
 
   const barMultipliers = [0.55, 0.85, 1, 0.72, 1, 0.85, 0.55];
 
@@ -361,6 +446,16 @@ export function CreatorScreen() {
               {errorMessage}
               {error?.violations && error.violations.length > 0 ? ` — ${error.violations[0]}` : ""}
             </span>
+            {error?.retryable && !generating && idea.trim().length >= 3 && (
+              <button
+                type="button"
+                className="studio-retry-btn"
+                onClick={() => void launchGeneration(idea)}
+              >
+                <RefreshCw size={12} />
+                <span>Повторить</span>
+              </button>
+            )}
           </div>
         ) : generating ? (
           <span className="studio-status-hint">Собираю 3 уровня и героев...</span>
@@ -373,59 +468,125 @@ export function CreatorScreen() {
         ) : null}
       </div>
 
-      {/* Input Row: Dice (Left) + Idea Input (Center) + Send Arrow (Right) */}
-      <form
-        onSubmit={handleSubmit}
-        className="studio-input-row"
-      >
-        <button
-          type="button"
-          onClick={handleRollDice}
-          disabled={generating || isListening}
-          aria-label="Случайная идея"
-          title="Случайная идея"
-          className={`clay-icon-btn gbc-dice-btn ${diceRolling ? "is-rolling" : ""}`}
-        >
-          <Dices size={20} strokeWidth={2.3} />
-        </button>
+      {/* Unified Bottom Composer Tray (Variant 3): Dynamic Themes/Hints + Input Row */}
+      <div className="studio-composer-tray">
+        {themes.length > 0 && (
+          <div className="studio-tray-strip" role="region" aria-label="Темы и подсказки для игры">
+            {!selectedTheme ? (
+              themes.map((theme) => (
+                <button
+                  key={theme.id}
+                  type="button"
+                  disabled={generating || isListening}
+                  className="studio-tray-chip"
+                  onClick={() => {
+                    setSelectedThemeId(theme.id);
+                    setError(null);
+                    voice.clearError();
+                    playRetroSfx("switch", false);
+                  }}
+                >
+                  <ThemeIcon name={theme.icon} color={theme.accentColor} />
+                  <span>{theme.title}</span>
+                </button>
+              ))
+            ) : (
+              <>
+                <button
+                  type="button"
+                  className="studio-tray-back"
+                  aria-label="Все темы"
+                  onClick={() => {
+                    setSelectedThemeId(null);
+                    playRetroSfx("switch", false);
+                  }}
+                >
+                  <ArrowLeft size={14} />
+                </button>
+                {activeHintChips.map((chip) => {
+                  const picked = idea.trim() === chip.fullIdea;
+                  return (
+                    <button
+                      key={chip.id}
+                      type="button"
+                      disabled={generating || isListening}
+                      className={`studio-tray-chip ${picked ? "is-picked" : ""}`}
+                      onClick={() => {
+                        setIdea(chip.fullIdea);
+                        setParsedMeta({
+                          themeId: selectedTheme.id,
+                          hero: chip.hero,
+                          goal: chip.goal,
+                        });
+                        setVoiceReady(true);
+                        setError(null);
+                        voice.clearError();
+                        playRetroSfx("switch", false);
+                      }}
+                    >
+                      <span>{chip.label}</span>
+                    </button>
+                  );
+                })}
+              </>
+            )}
+          </div>
+        )}
 
-        <input
-          type="text"
-          className={`clay-input ${hasError ? "is-error" : ""} ${errorFlash ? "is-shaking" : ""}`}
-          placeholder="Напиши или надиктуй идею..."
-          maxLength={320}
-          disabled={generating}
-          value={idea}
-          onChange={(e) => {
-            const nextVal = e.target.value;
-            setIdea(nextVal);
-            setParsedMeta(null);
-            voice.cancelRefine();
-            if (nextVal.trim().length < 3) {
-              setVoiceReady(false);
-            }
-            if (error) setError(null);
-            if (voice.error) voice.clearError();
-          }}
-          aria-label="Идея игры"
-          aria-invalid={hasError}
-          style={{ flex: 1, minHeight: "48px" }}
-        />
-
-        <button
-          type="submit"
-          disabled={generating || wipingOut}
-          aria-label="Создать игру"
-          className={`clay-btn clay-btn--butter gbc-send-btn ${voiceReady && !generating ? "is-ready" : ""}`}
-          style={{ width: "48px", height: "48px", padding: 0, flexShrink: 0 }}
+        {/* Input Row: Dice (Left) + Idea Input (Center) + Send Arrow (Right) */}
+        <form
+          onSubmit={handleSubmit}
+          className="studio-input-row"
         >
-          {generating ? (
-            <RefreshCw size={18} className="gbc-spin" />
-          ) : (
-            <ArrowRight size={20} strokeWidth={2.6} />
-          )}
-        </button>
-      </form>
+          <button
+            type="button"
+            onClick={handleRollDice}
+            disabled={generating || isListening}
+            aria-label="Случайная идея"
+            title="Случайная идея"
+            className={`clay-icon-btn gbc-dice-btn ${diceRolling ? "is-rolling" : ""}`}
+          >
+            <Dices size={20} strokeWidth={2.3} />
+          </button>
+
+          <input
+            type="text"
+            className={`clay-input ${hasError ? "is-error" : ""} ${errorFlash ? "is-shaking" : ""}`}
+            placeholder="Напиши или надиктуй идею..."
+            maxLength={320}
+            disabled={generating}
+            value={idea}
+            onChange={(e) => {
+              const nextVal = e.target.value;
+              setIdea(nextVal);
+              setParsedMeta(null);
+              voice.cancelRefine();
+              if (nextVal.trim().length < 3) {
+                setVoiceReady(false);
+              }
+              if (error) setError(null);
+              if (voice.error) voice.clearError();
+            }}
+            aria-label="Идея игры"
+            aria-invalid={hasError}
+            style={{ flex: 1, minHeight: "44px" }}
+          />
+
+          <button
+            type="submit"
+            disabled={generating || wipingOut}
+            aria-label="Создать игру"
+            className={`clay-btn clay-btn--butter gbc-send-btn ${voiceReady && !generating ? "is-ready" : ""}`}
+            style={{ width: "44px", height: "44px", padding: 0, flexShrink: 0 }}
+          >
+            {generating ? (
+              <RefreshCw size={18} className="gbc-spin" />
+            ) : (
+              <ArrowRight size={20} strokeWidth={2.6} />
+            )}
+          </button>
+        </form>
+      </div>
 
       {generating && !wipingOut && <GameLoadingScreen mode="create" heroId={heroId} />}
       {wipingOut && <PixelWipe phase="in" heroId={heroId} />}

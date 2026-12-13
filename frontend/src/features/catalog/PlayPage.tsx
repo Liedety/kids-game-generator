@@ -89,6 +89,7 @@ export function PlayPage({ initialTab }: PlayPageProps = {}) {
   const [revising, setRevising] = useState(false);
   const [reviseError, setReviseError] = useState<{
     message: string;
+    retryable?: boolean;
     violations?: string[];
   } | null>(null);
   const [editErrorFlash, setEditErrorFlash] = useState(false);
@@ -269,7 +270,7 @@ export function PlayPage({ initialTab }: PlayPageProps = {}) {
       if (!game) return;
       const cleaned = text.trim();
       if (cleaned.length < 2) {
-        setReviseError({ message: "Скажи или напиши, что поменять." });
+        setReviseError({ message: "Скажи или напиши, что поменять.", retryable: false });
         return;
       }
       setRevising(true);
@@ -289,11 +290,13 @@ export function PlayPage({ initialTab }: PlayPageProps = {}) {
         if (err instanceof ApiClientError) {
           setReviseError({
             message: err.message,
+            retryable: err.retryable,
             violations: err.violations?.map((v) => v.reason),
           });
         } else {
           setReviseError({
             message: "Не удалось обновить игру. Прошлая версия сохранена.",
+            retryable: true,
           });
         }
       } finally {
@@ -351,10 +354,22 @@ export function PlayPage({ initialTab }: PlayPageProps = {}) {
           style={{ display: "flex", flexDirection: "column", gap: "10px" }}
         >
           <div>{error ?? "Игра не найдена."}</div>
-          <Link to="/games" className="clay-btn clay-btn--sky clay-btn--sm" style={{ alignSelf: "flex-start" }}>
-            <ArrowLeft size={14} />
-            <span>К играм</span>
-          </Link>
+          <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+            {id && (
+              <button
+                type="button"
+                className="clay-btn clay-btn--butter clay-btn--sm"
+                onClick={() => void loadGame()}
+              >
+                <RefreshCw size={14} />
+                <span>Повторить</span>
+              </button>
+            )}
+            <Link to="/games" className="clay-btn clay-btn--sky clay-btn--sm">
+              <ArrowLeft size={14} />
+              <span>К играм</span>
+            </Link>
+          </div>
         </div>
       </div>
     );
@@ -460,7 +475,22 @@ export function PlayPage({ initialTab }: PlayPageProps = {}) {
               {hasEditError && editErrorMessage ? (
                 <div className="studio-status-error" role="alert">
                   <AlertCircle size={14} color="var(--gbc-danger)" style={{ flexShrink: 0 }} />
-                  <span>{editErrorMessage}</span>
+                  <span>
+                    {editErrorMessage}
+                    {reviseError?.violations && reviseError.violations.length > 0
+                      ? ` — ${reviseError.violations[0]}`
+                      : ""}
+                  </span>
+                  {reviseError?.retryable && !revising && instruction.trim().length >= 2 && (
+                    <button
+                      type="button"
+                      className="studio-retry-btn"
+                      onClick={() => void applyRevision(instruction)}
+                    >
+                      <RefreshCw size={12} />
+                      <span>Повторить</span>
+                    </button>
+                  )}
                 </div>
               ) : isVoiceBusy ? (
                 <span className="studio-status-hint">Слушаю правку...</span>
