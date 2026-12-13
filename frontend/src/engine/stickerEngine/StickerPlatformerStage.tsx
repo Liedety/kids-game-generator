@@ -28,6 +28,7 @@ import {
   Zap,
 } from "lucide-react";
 import { playRetroSfx } from "../retroAudio.ts";
+import { setAmbientMuted, startAmbient, stopAmbient } from "../ambientAudio.ts";
 import {
   createStickerWorld,
   stepStickerWorld,
@@ -75,7 +76,7 @@ export function StickerPlatformerStage({
   title,
   bootKey,
   fullscreen,
-  menuActions,
+  menuActions: _menuActions,
   onBack,
   onEdit,
   onVictory,
@@ -156,6 +157,25 @@ export function StickerPlatformerStage({
       cooldownPct: 0,
     });
   }, [stickerDef]);
+
+  useEffect(() => {
+    setAmbientMuted(muted);
+    if (!stickerDef || muted || paused || hud.status !== "playing") {
+      stopAmbient();
+      return;
+    }
+    const actHasBoss =
+      Boolean(worldRef.current?.boss?.alive) ||
+      Boolean(stickerDef.acts[hud.actIndex]?.boss);
+    const kind = actHasBoss ? "boss" : (stickerDef.ambient ?? "adventure");
+    startAmbient(kind, muted);
+  }, [stickerDef, hud.actIndex, hud.status, paused, muted]);
+
+  useEffect(() => {
+    return () => {
+      stopAmbient();
+    };
+  }, []);
 
   useEffect(() => {
     initWorld();
@@ -480,66 +500,53 @@ export function StickerPlatformerStage({
           </button>
         </div>
 
-        {/* Pause Menu Overlay (Variant 3 Frameless) */}
+        {/* Clean Compact Pause Card (4 core buttons only; all management lives on the Game Page) */}
         {paused && hud.status === "playing" && (
           <div className="sticker-v3-overlay">
-            <div className="sticker-v3-icon is-teal">
-              <Play size={24} fill="currentColor" />
-            </div>
-            <div className="sticker-v3-title">Пауза</div>
-            <div className="sticker-v3-btns">
-              <button
-                type="button"
-                className="studio-v3-btn is-teal"
-                onClick={() => setPaused(false)}
-              >
-                <Play size={16} fill="currentColor" />
-                <span>Играть</span>
-              </button>
-              <button
-                type="button"
-                className="studio-v3-btn is-white"
-                onClick={initWorld}
-              >
-                <RotateCcw size={16} />
-                <span>Заново</span>
-              </button>
-              <button
-                type="button"
-                className="studio-v3-btn is-white"
-                onClick={() => setMuted((m) => !m)}
-              >
-                {muted ? <VolumeX size={16} /> : <Volume2 size={16} />}
-                <span>{muted ? "Звук выкл" : "Звук вкл"}</span>
-              </button>
-              {onEdit && (!menuActions || !menuActions.some((a) => a.id === "edit")) && (
+            <div className="sticker-v3-card">
+              <div className="sticker-v3-icon is-teal">
+                <Play size={22} fill="currentColor" />
+              </div>
+              <div className="sticker-v3-title">Пауза</div>
+              <div className="sticker-v3-btns">
+                <button
+                  type="button"
+                  className="studio-v3-btn is-teal"
+                  onClick={() => setPaused(false)}
+                >
+                  <Play size={16} fill="currentColor" />
+                  <span>Играть</span>
+                </button>
                 <button
                   type="button"
                   className="studio-v3-btn is-white"
-                  onClick={() => {
-                    setPaused(false);
-                    onEdit();
-                  }}
+                  onClick={initWorld}
                 >
-                  <Sliders size={16} />
-                  <span>Изменить</span>
+                  <RotateCcw size={16} />
+                  <span>Заново</span>
                 </button>
-              )}
-              {menuActions?.map((action) => (
                 <button
-                  key={action.id}
                   type="button"
-                  disabled={action.disabled}
-                  className={`studio-v3-btn is-${action.variant ?? "white"}`}
-                  onClick={() => {
-                    setPaused(false);
-                    action.onClick();
-                  }}
+                  className="studio-v3-btn is-white"
+                  onClick={() => setMuted((m) => !m)}
                 >
-                  {action.icon}
-                  <span>{action.label}</span>
+                  {muted ? <VolumeX size={16} /> : <Volume2 size={16} />}
+                  <span>{muted ? "Тихо" : "Звук"}</span>
                 </button>
-              ))}
+                {onBack && (
+                  <button
+                    type="button"
+                    className="studio-v3-btn is-coral"
+                    onClick={() => {
+                      setPaused(false);
+                      onBack();
+                    }}
+                  >
+                    <Home size={16} />
+                    <span>Выйти</span>
+                  </button>
+                )}
+              </div>
             </div>
           </div>
         )}
@@ -547,54 +554,58 @@ export function StickerPlatformerStage({
         {/* Portrait phone hint (Variant 3 Frameless) */}
         {!Capacitor.isNativePlatform() && isPortrait && !allowPortraitPlay && (
           <div className="sticker-v3-overlay">
-            <div className="sticker-v3-icon is-teal">
-              <Smartphone size={28} strokeWidth={2.3} />
+            <div className="sticker-v3-card">
+              <div className="sticker-v3-icon is-teal">
+                <Smartphone size={26} strokeWidth={2.3} />
+              </div>
+              <div className="sticker-v3-title">Поверни телефон</div>
+              <button
+                type="button"
+                className="studio-v3-btn is-white"
+                onClick={() => setAllowPortraitPlay(true)}
+              >
+                <Play size={16} fill="currentColor" />
+                <span>Играть так</span>
+              </button>
             </div>
-            <div className="sticker-v3-title">Поверни телефон</div>
-            <button
-              type="button"
-              className="studio-v3-btn is-white"
-              onClick={() => setAllowPortraitPlay(true)}
-            >
-              <Play size={16} fill="currentColor" />
-              <span>Играть так</span>
-            </button>
           </div>
         )}
 
-        {/* Victory / Game Over (Variant 3 Frameless + Clear Icons) */}
+        {/* Victory / Game Over Card */}
         {(hud.status === "victory" || hud.status === "gameover") && (
           <div className="sticker-v3-overlay">
-            <div className={`sticker-v3-icon ${hud.status === "victory" ? "is-teal" : "is-coral"}`}>
-              {hud.status === "victory" ? (
-                <Trophy size={26} strokeWidth={2.4} />
-              ) : (
-                <Heart size={26} strokeWidth={2.4} />
-              )}
-            </div>
-            <div className="sticker-v3-title">
-              {hud.status === "victory" ? "Победа!" : "Попробуй ещё"}
-            </div>
-            <div className="sticker-v3-btns">
-              <button
-                type="button"
-                className={`studio-v3-btn ${hud.status === "victory" ? "is-teal" : "is-coral"}`}
-                onClick={initWorld}
-              >
-                <RotateCcw size={16} strokeWidth={2.5} />
-                <span>Заново</span>
-              </button>
-              {hud.status === "gameover" && onEdit ? (
-                <button type="button" className="studio-v3-btn is-white" onClick={onEdit}>
-                  <Sliders size={16} strokeWidth={2.4} />
-                  <span>Править</span>
+            <div className="sticker-v3-card">
+              <div className={`sticker-v3-icon ${hud.status === "victory" ? "is-teal" : "is-coral"}`}>
+                {hud.status === "victory" ? (
+                  <Trophy size={24} strokeWidth={2.4} />
+                ) : (
+                  <Heart size={24} strokeWidth={2.4} />
+                )}
+              </div>
+              <div className="sticker-v3-title">
+                {hud.status === "victory" ? "Победа!" : "Попробуй ещё"}
+              </div>
+              <div className="sticker-v3-btns">
+                <button
+                  type="button"
+                  className={`studio-v3-btn ${hud.status === "victory" ? "is-teal" : "is-coral"}`}
+                  onClick={initWorld}
+                >
+                  <RotateCcw size={16} strokeWidth={2.5} />
+                  <span>Заново</span>
                 </button>
-              ) : onBack ? (
-                <button type="button" className="studio-v3-btn is-white" onClick={onBack}>
-                  <Home size={16} strokeWidth={2.4} />
-                  <span>К играм</span>
-                </button>
-              ) : null}
+                {hud.status === "gameover" && onEdit ? (
+                  <button type="button" className="studio-v3-btn is-white" onClick={onEdit}>
+                    <Sliders size={16} strokeWidth={2.4} />
+                    <span>Изменить</span>
+                  </button>
+                ) : onBack ? (
+                  <button type="button" className="studio-v3-btn is-white" onClick={onBack}>
+                    <Home size={16} strokeWidth={2.4} />
+                    <span>К игре</span>
+                  </button>
+                ) : null}
+              </div>
             </div>
           </div>
         )}

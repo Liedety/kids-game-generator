@@ -408,6 +408,21 @@ export function renderStickerWorld(
     ctx.strokeStyle = INK_COLOR;
     ctx.stroke();
 
+    // Ice sheen on ice_slip acts
+    const actTwist = act.twist ?? game.twist ?? "classic";
+    if (actTwist === "ice_slip" && plat.kind === "solid") {
+      ctx.save();
+      ctx.strokeStyle = "rgba(255,255,255,0.65)";
+      ctx.lineWidth = 2.2;
+      for (let ix = px + 14; ix < px + pw - 14; ix += 28) {
+        ctx.beginPath();
+        ctx.moveTo(ix, py + 4);
+        ctx.lineTo(ix + 10, py + 12);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
     if (plat.kind === "bounce") {
       ctx.fillStyle = INK_COLOR;
       ctx.beginPath();
@@ -519,7 +534,7 @@ export function renderStickerWorld(
   for (const it of world.items) {
     if (it.collected) continue;
     const bobY = it.y + Math.sin(world.time * 4 + it.bobPhase) * 4;
-    drawStickerOrFallback(ctx, game.sprites.itemSvg, it.x, bobY, 30, 30, "#FACC15");
+    drawStickerOrFallback(ctx, game.sprites.itemSvg, it.x, bobY, 34, 34, "#FACC15");
   }
 
   // Golden Keys
@@ -570,24 +585,46 @@ export function renderStickerWorld(
   // Boss
   if (world.boss && world.boss.alive) {
     const b = world.boss;
+    const bCx = b.x + b.w / 2;
+    const bCy = b.y + b.h / 2;
+
+    if (b.enraged) {
+      ctx.save();
+      ctx.fillStyle = "rgba(239, 68, 68, 0.24)";
+      ctx.beginPath();
+      ctx.arc(bCx, bCy, b.w * 0.66 + Math.sin(world.time * 10) * 4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    if (b.state === "telegraph") {
+      ctx.save();
+      ctx.strokeStyle = "#FF5A36";
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.arc(bCx, bCy, b.w * 0.62, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
     ctx.fillStyle = "rgba(17,24,39,0.22)";
     ctx.beginPath();
-    ctx.ellipse(b.x + b.w / 2, b.baseY + b.h + 2, b.w * 0.42, 6, 0, 0, Math.PI * 2);
+    ctx.ellipse(bCx, b.baseY + b.h + 2, b.w * 0.42, 6, 0, 0, Math.PI * 2);
     ctx.fill();
 
     drawStickerOrFallback(
       ctx,
       game.sprites.enemySvg,
-      b.x + b.w / 2,
-      b.y + b.h / 2,
+      bCx,
+      bCy,
       b.w + 8,
       b.h + 8,
       "#DC2626",
       {
         flipX: b.dir < 0,
         alpha: b.hurtFlash > 0 ? 0.55 : 1,
-        squashX: b.hurtFlash > 0 ? 1.12 : 1,
-        squashY: b.hurtFlash > 0 ? 0.88 : 1,
+        squashX: b.hurtFlash > 0 || b.state === "telegraph" ? 1.14 : 1,
+        squashY: b.hurtFlash > 0 || b.state === "telegraph" ? 0.86 : 1,
       }
     );
   }
@@ -604,13 +641,14 @@ export function renderStickerWorld(
     player.onGround && Math.abs(player.vx) > 30
       ? Math.sin(player.walkCycle) * 0.09
       : 0;
+  const spriteSize = Math.round(48 * (game.heroScale ?? 1));
   drawStickerOrFallback(
     ctx,
     game.sprites.heroSvg,
     player.x + player.w / 2,
     player.y + player.h / 2 - 2,
-    46,
-    46,
+    spriteSize,
+    spriteSize,
     "#FF5A36",
     {
       flipX: player.facing < 0,
@@ -620,6 +658,88 @@ export function renderStickerWorld(
       alpha: blinkAlpha,
     }
   );
+
+  // Fitted multi-line cartoon speech bubble above hero on act start
+  if (world.actIntroTimer > 0 && world.status === "playing") {
+    const bubbleText = (act.storyBubble || act.introLine || "").trim();
+    if (bubbleText.length > 0) {
+      ctx.save();
+      ctx.globalAlpha = Math.min(1, world.actIntroTimer * 2);
+      ctx.font = "800 12px Nunito, sans-serif";
+
+      const maxLineW = 185;
+      const words = bubbleText.split(/\s+/).filter(Boolean);
+      const lines: string[] = [];
+      let current = "";
+
+      for (const word of words) {
+        const candidate = current ? `${current} ${word}` : word;
+        if (ctx.measureText(candidate).width <= maxLineW) {
+          current = candidate;
+        } else {
+          if (current) lines.push(current);
+          current = word;
+          if (lines.length >= 1) break;
+        }
+      }
+      if (current && lines.length < 2) {
+        lines.push(current);
+      }
+
+      const fittedLines = lines.slice(0, 2).map((ln) => {
+        let s = ln;
+        if (ctx.measureText(s).width <= maxLineW) return s;
+        while (s.length > 3 && ctx.measureText(`${s}...`).width > maxLineW) {
+          s = s.slice(0, -1);
+        }
+        return `${s}...`;
+      });
+
+      const measuredW = fittedLines.reduce(
+        (acc, ln) => Math.max(acc, ctx.measureText(ln).width),
+        0
+      );
+      const boxW = Math.max(76, Math.ceil(measuredW) + 26);
+      const lineH = 15;
+      const boxH = fittedLines.length * lineH + 14;
+
+      const worldMinX = camX - offsetX + 10;
+      const worldMaxX = camX - offsetX + viewW - boxW - 10;
+      const anchorX = player.x + player.w / 2;
+      const bx = Math.max(worldMinX, Math.min(worldMaxX, anchorX - boxW / 2));
+      const worldMinY = camY - offsetY + 48;
+      const by = Math.max(worldMinY, player.y - boxH - 12);
+
+      drawRoundedRect(ctx, bx, by, boxW, boxH, 12);
+      ctx.fillStyle = "#FFFFFF";
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = INK_COLOR;
+      ctx.stroke();
+
+      // Tail pointing toward hero
+      const tailX = Math.max(bx + 14, Math.min(bx + boxW - 14, anchorX));
+      ctx.beginPath();
+      ctx.moveTo(tailX - 5, by + boxH - 1);
+      ctx.lineTo(tailX, by + boxH + 7);
+      ctx.lineTo(tailX + 5, by + boxH - 1);
+      ctx.closePath();
+      ctx.fillStyle = "#FFFFFF";
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(tailX - 5, by + boxH);
+      ctx.lineTo(tailX, by + boxH + 7);
+      ctx.lineTo(tailX + 5, by + boxH);
+      ctx.stroke();
+
+      ctx.fillStyle = INK_COLOR;
+      ctx.textAlign = "center";
+      fittedLines.forEach((ln, idx) => {
+        ctx.fillText(ln, bx + boxW / 2, by + 18 + idx * lineH);
+      });
+      ctx.restore();
+    }
+  }
 
   if (player.hasShield) {
     ctx.save();
@@ -674,7 +794,86 @@ export function renderStickerWorld(
     ctx.restore();
   }
 
+  // Twists visuals in world coordinates: Rising Lava, Chase Storm, Meteors
+  const worldTwist = act.twist ?? game.twist ?? "classic";
+  if (worldTwist === "floor_is_lava" && world.lavaY < act.worldHeight + 35) {
+    ctx.save();
+    ctx.fillStyle = "rgba(249, 115, 22, 0.85)";
+    ctx.beginPath();
+    ctx.moveTo(0, act.worldHeight + 120);
+    ctx.lineTo(0, world.lavaY);
+    for (let lx = 0; lx <= act.worldWidth; lx += 32) {
+      ctx.lineTo(lx, world.lavaY + Math.sin(lx * 0.04 + world.time * 5) * 6);
+    }
+    ctx.lineTo(act.worldWidth, act.worldHeight + 120);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = "#FDE047";
+    ctx.lineWidth = 4;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  if (worldTwist === "speed_chase" && world.chaseX > -60) {
+    ctx.save();
+    const grad = ctx.createLinearGradient(world.chaseX - 180, 0, world.chaseX + 20, 0);
+    grad.addColorStop(0, "rgba(220, 38, 38, 0.92)");
+    grad.addColorStop(1, "rgba(255, 90, 54, 0.25)");
+    ctx.fillStyle = grad;
+    ctx.fillRect(Math.max(-200, world.chaseX - 240), -60, 260, act.worldHeight + 140);
+    ctx.strokeStyle = "#FACC15";
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(world.chaseX, -40);
+    ctx.lineTo(world.chaseX, act.worldHeight + 60);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  for (const mt of world.meteors) {
+    ctx.save();
+    if (mt.warnTimer > 0) {
+      ctx.fillStyle = "#EF4444";
+      ctx.strokeStyle = "#FFFFFF";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(mt.x, world.cameraY + 34, 12, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    } else {
+      ctx.fillStyle = "#F97316";
+      ctx.strokeStyle = INK_COLOR;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(mt.x, mt.y, mt.r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
   ctx.restore(); // end camera transform
+
+  // Dark Lantern twist screen-space spotlight mask
+  if (worldTwist === "dark_lantern") {
+    const heroScreenX = offsetX + (player.x + player.w / 2 - camX);
+    const heroScreenY = offsetY + (player.y + player.h / 2 - camY);
+    ctx.save();
+    const maskGrad = ctx.createRadialGradient(
+      heroScreenX,
+      heroScreenY,
+      85,
+      heroScreenX,
+      heroScreenY,
+      250
+    );
+    maskGrad.addColorStop(0, "rgba(10, 14, 26, 0)");
+    maskGrad.addColorStop(0.65, "rgba(10, 14, 26, 0.72)");
+    maskGrad.addColorStop(1, "rgba(10, 14, 26, 0.94)");
+    ctx.fillStyle = maskGrad;
+    ctx.fillRect(0, 0, viewW, viewH);
+    ctx.restore();
+  }
 
   // Boss HP Bar in screen space
   if (world.boss && world.boss.alive) {
@@ -701,19 +900,46 @@ export function renderStickerWorld(
     ctx.fillText(b.name, viewW / 2, by + 34);
   }
 
-  // Brief act intro / clear banner (sleek translucent toast, never collides with top HUD)
+  // Smooth in-canvas Curtain Transition between Act 1 -> 2 -> 3
   if (world.status === "act_clear") {
-    const cy = Math.max(58, offsetY + 62);
-    drawRoundedRect(ctx, viewW / 2 - 130, cy, 260, 42, 16);
-    ctx.fillStyle = "rgba(15, 23, 42, 0.78)";
+    const progress = 1 - Math.max(0, Math.min(1, world.actClearTimer / 1.55));
+    const bellAlpha =
+      progress < 0.32
+        ? progress / 0.32
+        : progress > 0.68
+          ? (1 - progress) / 0.32
+          : 1;
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, Math.min(1, bellAlpha));
+    ctx.fillStyle = "#FAF9F6";
+    ctx.fillRect(0, 0, viewW, viewH);
+
+    const cardW = 290;
+    const cardH = 84;
+    const cx = viewW / 2 - cardW / 2;
+    const cy = viewH / 2 - cardH / 2;
+    drawRoundedRect(ctx, cx, cy, cardW, cardH, 22);
+    ctx.fillStyle = "#FFFFFF";
     ctx.fill();
-    ctx.strokeStyle = "rgba(255, 255, 255, 0.3)";
-    ctx.lineWidth = 2;
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = INK_COLOR;
     ctx.stroke();
-    ctx.fillStyle = "#5EEAD4";
-    ctx.font = "900 17px Nunito, sans-serif";
+
+    ctx.fillStyle = "#FF5A36";
+    ctx.font = "900 13px Nunito, sans-serif";
     ctx.textAlign = "center";
-    ctx.fillText(`Акт ${world.actIndex + 1} пройден!`, viewW / 2, cy + 27);
+    ctx.fillText(
+      world.actTransitionSwapped
+        ? `Акт ${world.actIndex + 1} из ${world.game.acts.length}`
+        : `Акт ${world.actIndex + 1} пройден!`,
+      viewW / 2,
+      cy + 32
+    );
+
+    ctx.fillStyle = INK_COLOR;
+    ctx.font = "900 18px Nunito, sans-serif";
+    ctx.fillText(act.title, viewW / 2, cy + 59);
+    ctx.restore();
   } else if (world.actIntroTimer > 0) {
     const iy = Math.max(50, offsetY + 48);
     ctx.save();

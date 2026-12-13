@@ -10,8 +10,11 @@ import {
   type RoutedGameMode,
   type StickerAbility,
   type StickerActArchetype,
+  type StickerAmbient,
   type StickerBiome,
+  type StickerEnemyBehavior,
   type StickerPlatformerBlueprint,
+  type StickerTwist,
   type ThemeConfig,
 } from "@kids-game/shared";
 import type { SqliteDatabase } from "../db/client.js";
@@ -121,6 +124,86 @@ function inferSpriteId(heroName: string): HeroSpriteId {
   return "cat";
 }
 
+function inferTwistAndFlavor(idea: string): {
+  twist: StickerTwist;
+  enemyBehavior: StickerEnemyBehavior;
+  meteors: boolean;
+  heroScale?: number;
+  palette?: {
+    skyTop: string;
+    skyBottom: string;
+    groundTop: string;
+    groundBody: string;
+    platColor: string;
+  };
+} {
+  const t = idea.toLowerCase();
+  let twist: StickerTwist = "classic";
+  if (/лав|вулкан|огон|огн|горяч|магм|жар/.test(t)) twist = "floor_is_lava";
+  else if (/ноч|темн|фонар|призрак|хэллоу|жутк|пещер|тень|страшн/.test(t)) twist = "dark_lantern";
+  else if (/погон|догон|убег|бег|удер|волн|монстр.*сзад/.test(t)) twist = "speed_chase";
+  else if (/лун|невесом|космос|планет|парен|подвод|океан/.test(t)) twist = "low_gravity";
+  else if (/лед|лёд|скольз|каток|зима|мороз|пингвин/.test(t)) twist = "ice_slip";
+  else if (/батут|пружин|попрыг|батутн/.test(t)) twist = "trampoline_chaos";
+  else if (/босс|драк|битв|арен/.test(t)) twist = "boss_rush";
+
+  let enemyBehavior: StickerEnemyBehavior = "patrol";
+  if (/стрел|лазер|пушк|турел|бластер/.test(t)) enemyBehavior = "shooter";
+  else if (/лет|пчел|птиц|дракон|нло|привид|летуч/.test(t)) enemyBehavior = "fly";
+  else if (/прыг|лягуш|зайц|слиз|слайм|кенгуру/.test(t)) enemyBehavior = "hop";
+
+  const meteors = /метеор|звездопад|дождь из|падающ|бомб|град/.test(t);
+  const heroScale = /гигант|огромн|больш|титан|великан/.test(t)
+    ? 1.4
+    : /микро|малюс|крошеч|мини/.test(t)
+      ? 0.8
+      : undefined;
+
+  let palette: {
+    skyTop: string;
+    skyBottom: string;
+    groundTop: string;
+    groundBody: string;
+    platColor: string;
+  } | undefined;
+
+  if (twist === "floor_is_lava") {
+    palette = {
+      skyTop: "#451A03",
+      skyBottom: "#9A3412",
+      groundTop: "#F97316",
+      groundBody: "#7C2D12",
+      platColor: "#FB923C",
+    };
+  } else if (/неон|кибер|город|робо|ноч|хакер/.test(t) || twist === "dark_lantern") {
+    palette = {
+      skyTop: "#0F172A",
+      skyBottom: "#1E1B4B",
+      groundTop: "#22D3EE",
+      groundBody: "#1E293B",
+      platColor: "#A855F7",
+    };
+  }
+
+  return { twist, enemyBehavior, meteors, heroScale, palette };
+}
+
+function inferAmbientFromIdea(
+  idea: string,
+  biome: StickerBiome,
+  twist: StickerTwist
+): StickerAmbient {
+  const t = idea.toLowerCase();
+  if (twist === "floor_is_lava" || /лав|вулкан|огон|огн/.test(t)) return "volcano";
+  if (/неон|кибер|хакер|робо|лазер/.test(t)) return "cyber";
+  if (twist === "dark_lantern" || /ноч|темн|пещер|призрак|тень/.test(t)) return "night";
+  if (biome === "space" || twist === "low_gravity") return "space";
+  if (biome === "underwater" || /море|океан|акул|подвод/.test(t)) return "ocean";
+  if (biome === "candy" || /конфет|слад|торт|пончик/.test(t)) return "candy";
+  if (twist === "boss_rush") return "boss";
+  return "adventure";
+}
+
 function buildStickerBlueprintPrompts(
   input: GenerateGameRequest,
   themeConfig?: ThemeConfig
@@ -130,11 +213,11 @@ function buildStickerBlueprintPrompts(
     .join(". ");
   const trends = findAllMatchingTrends(ideaText);
 
-  const systemPrompt = `Ты — геймдизайнер весёлых 2D-платформеров для детей 6–13 лет.
+  const systemPrompt = `Ты — геймдизайнер весёлых и ОЧЕНЬ РАЗНЫХ 2D-платформеров для детей 6–13 лет.
 Верни строго JSON без markdown-обёрток по схеме StickerPlatformerBlueprint:
 {
   "title": "короткое яркое название игры (до 60 симв.)",
-  "summary": "одно понятное описание игры (15-160 симв.)",
+  "summary": "одно живое описание по идее ребёнка (15-160 симв.)",
   "victoryLine": "поздравление при победе (до 100 симв.)",
   "heroName": "имя героя",
   "enemyName": "кто мешает герою",
@@ -143,27 +226,48 @@ function buildStickerBlueprintPrompts(
   "themeId": "custom",
   "ability": "double_jump" | "dash" | "shoot",
   "difficulty": "easy" | "normal" | "hard",
+  "ambient": "adventure" | "space" | "volcano" | "night" | "ocean" | "candy" | "cyber" | "boss",
+  "heroScale": 1.0,
   "acts": [
     {
-      "title": "название акта 1",
+      "title": "название акта",
       "introLine": "короткая фраза-завязка на русском",
+      "storyBubble": "короткая крутая реплика героя (2-4 слова, СТРОГО до 28 симв.)",
       "archetype": "run" | "tower" | "obby" | "boss",
       "biome": "sky" | "forest" | "candy" | "space" | "desert" | "snow" | "castle" | "underwater",
+      "twist": "classic" | "floor_is_lava" | "low_gravity" | "speed_chase" | "dark_lantern" | "ice_slip" | "trampoline_chaos" | "boss_rush",
+      "enemyBehavior": "patrol" | "fly" | "hop" | "shooter",
+      "meteors": false,
+      "skyTop": "#HEX (подбери атмосферу точно под идею!)",
+      "skyBottom": "#HEX",
+      "groundTop": "#HEX",
+      "groundBody": "#HEX",
+      "platColor": "#HEX",
       "enemyCount": 2..5,
       "itemCount": 4..8,
       "hasBounce": true,
       "hasMoving": false,
       "hasCrumbling": false
-    },
-    ... ровно 3 акта (разные архетипы, в 3-м акте можно boss с bossName и bossPattern: "hop" | "charge" | "shoot")
+    }
   ]
 }
 Правила:
 - Весь текст только на русском языке, БЕЗ эмодзи.
-- Сохраняй узнаваемые имена героев из идеи ребёнка (например, "Тун-Тун Сахур", "Балерина Капучино", "Тралалеро"), не заменяй их на безликие названия.
-- Если в идее один персонаж спасает или ищет другого ("спасает Балерину Капучино"), поставь спасателя в heroName, а спасаемого — в goalName!
-- Даже популярные интернет-тренды или хоррор-герои подаются в добром весёлом мультяшном ключе без жести.
-- Если в идее просят лёгкую или сложную игру — обязательно отрази это в difficulty и enemyCount.`;
+- Обязательно выбери подходящий "ambient" для фоновой музыки под идею ("volcano" для лавы/битвы, "space" для космоса, "cyber" для неона/роботов, "night" для ночи/мистики, "ocean" для воды, "candy" для сладостей, "adventure" для обычных приключений).
+- СДЕЛАЙ КАЖДУЮ ИГРУ УНИКАЛЬНОЙ! Используй twist, enemyBehavior, meteors и цвета (hex) под идею:
+  * вулкан/лава -> twist "floor_is_lava" + оранжево-тёмные цвета;
+  * ночь/пещера/страшилка/фонарь -> twist "dark_lantern" + глубокое ночное небо;
+  * космос/луна/под водой -> twist "low_gravity";
+  * побег/гонка/догонялки -> twist "speed_chase";
+  * зима/лёд -> twist "ice_slip";
+  * батуты/цирк/сладости -> twist "trampoline_chaos";
+  * драка/босс -> twist "boss_rush" или boss в 3-м акте;
+  * метеоры/дождь -> meteors: true;
+  * гигантский/маленький герой -> heroScale (1.35 или 0.8);
+  * стреляющие/летающие/прыгающие враги -> enemyBehavior "shooter" / "fly" / "hop".
+- Реплики "storyBubble" делай уверенными, лаконичными и не детсадовскими: 2–4 слова, ДО 28 символов (примеры: "Лава поднимается!", "Время рывка", "Иду на прорыв", "Путь к цели открыт", "Босс на арене"). Никаких "Ой-ой", "Ух ты", "Держись!".
+- Сохраняй узнаваемые имена героев из идеи ребёнка (например, "Тун-Тун Сахур", "Балерина Капучино", "Тралалеро").
+- Если один персонаж спасает другого ("спасает Балерину Капучино"), поставь спасателя в heroName, а спасаемого — в goalName!`;
 
   const themePart = themeConfig
     ? `\nБазовая тема: ${themeConfig.title} (id=${themeConfig.id}).`
@@ -208,7 +312,8 @@ export function buildOfflineStickerBlueprint(
     trend?.displayName ||
     "Смелый Герой"
   ).slice(0, 40);
-  const biome = trend?.suggestedBiome ?? inferBiomeFromIdea(ideaText, "sky");
+  const flavor = inferTwistAndFlavor(ideaText);
+  const biome = trend?.suggestedBiome ?? inferBiomeFromIdea(ideaText, flavor.twist === "ice_slip" ? "snow" : "sky");
   const ability = trend?.suggestedAbility ?? inferAbilityFromIdea(ideaText, "double_jump");
   const diff = input.difficulty ?? "normal";
 
@@ -222,7 +327,8 @@ export function buildOfflineStickerBlueprint(
     castle: "snow",
     underwater: "sky",
   };
-  const thirdArchetype: StickerActArchetype = seed % 3 === 0 ? "tower" : "boss";
+  const thirdArchetype: StickerActArchetype =
+    flavor.twist === "floor_is_lava" ? "tower" : seed % 3 === 0 ? "tower" : "boss";
 
   const shortIdea = stripEmojis(ideaText || heroName).slice(0, 60);
   const title = stripEmojis(
@@ -233,12 +339,17 @@ export function buildOfflineStickerBlueprint(
         : `${heroName} в пути`
   ).slice(0, 72);
 
+  const storyBubble1 = rescueGoalTrend
+    ? `Цель: ${rescueGoalTrend.displayName}`
+    : "Погнали к цели!";
+  const ambient = inferAmbientFromIdea(ideaText, biome, flavor.twist);
+
   return {
     title,
-    summary: `Герой ${heroName} проходит 3 акта в ярком мире (${shortIdea}).`.slice(0, 200),
+    summary: `Герой ${heroName} проходит 3 акта по твоей идее (${shortIdea}).`.slice(0, 200),
     victoryLine: rescueGoalTrend
-      ? `Ура! ${heroName} спас героя ${rescueGoalTrend.displayName}!`.slice(0, 105)
-      : `Поздравляем! ${heroName} успешно завершил все 3 акта!`.slice(0, 105),
+      ? `Победа! ${heroName} спас ${rescueGoalTrend.displayName}!`.slice(0, 105)
+      : `Победа! ${heroName} прошёл все 3 акта!`.slice(0, 105),
     heroName,
     enemyName: biome === "space" ? "Космо-Дрон" : biome === "underwater" ? "Краб-Дрон" : "Хитрый Слайм",
     itemName: biome === "space" ? "Энерго-Звезда" : biome === "candy" ? "Сладкий Пончик" : "Золотая Монета",
@@ -246,12 +357,19 @@ export function buildOfflineStickerBlueprint(
     themeId: themeConfig?.id ?? input.themeId ?? "custom",
     ability,
     difficulty: diff,
+    ambient,
+    ...(flavor.heroScale ? { heroScale: flavor.heroScale } : {}),
     acts: [
       {
-        title: "Стартовая тропа",
-        introLine: `${heroName} отправляется в первый акт приключения!`,
-        archetype: "run",
+        title: "Стартовый забег",
+        introLine: `${heroName} выходит на старт`,
+        storyBubble: storyBubble1.slice(0, 28),
+        archetype: flavor.twist === "floor_is_lava" ? "tower" : "run",
         biome,
+        twist: flavor.twist,
+        enemyBehavior: flavor.enemyBehavior,
+        meteors: flavor.meteors,
+        ...(flavor.palette ?? {}),
         enemyCount: diff === "easy" ? 2 : 3,
         itemCount: 6,
         hasBounce: true,
@@ -259,10 +377,14 @@ export function buildOfflineStickerBlueprint(
         hasCrumbling: false,
       },
       {
-        title: "Небесные платформы",
-        introLine: "Перепрыгивай подвижные и хрупкие островки!",
+        title: "Испытание мира",
+        introLine: "Прыгай по платформам к цели",
+        storyBubble: "Полный вперёд",
         archetype: seed % 2 === 0 ? "obby" : "tower",
         biome: secondBiomeMap[biome],
+        twist: flavor.twist === "classic" ? "trampoline_chaos" : flavor.twist,
+        enemyBehavior: flavor.enemyBehavior,
+        meteors: flavor.meteors,
         enemyCount: diff === "easy" ? 2 : 3,
         itemCount: 6,
         hasBounce: true,
@@ -270,13 +392,18 @@ export function buildOfflineStickerBlueprint(
         hasCrumbling: true,
       },
       {
-        title: thirdArchetype === "boss" ? "Решающая битва" : "Высокая башня",
+        title: thirdArchetype === "boss" ? "Финальная арена" : "Высокая башня",
         introLine:
           thirdArchetype === "boss"
-            ? "Одолей главного босса и открой финишный портал!"
-            : "Заберись на вершину башни к главной награде!",
+            ? "Победи босса на арене"
+            : "Доберёмся до вершины!",
+        storyBubble: thirdArchetype === "boss" ? "Босс на арене" : "Финиш рядом",
         archetype: thirdArchetype,
         biome,
+        twist: thirdArchetype === "boss" ? "boss_rush" : flavor.twist,
+        enemyBehavior: flavor.enemyBehavior,
+        meteors: flavor.meteors,
+        ...(flavor.palette ?? {}),
         enemyCount: 3,
         itemCount: 5,
         hasBounce: true,
@@ -389,7 +516,7 @@ export async function generateGame(
       summary: stripEmojis(bp.summary).slice(0, 210),
       introLine: stripEmojis(firstAct.introLine).slice(0, 108),
       victoryLine: stripEmojis(repairedSticker.victoryLine).slice(0, 108),
-      genre: "Стикер-платформер",
+      genre: "Платформер",
       themeId,
       accentColor: "#FF5A36",
       coverArt: input.coverArt ?? null,

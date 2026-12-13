@@ -1,40 +1,123 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import type { GameRecord } from "@kids-game/shared";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import type { GameRecord, StickerTwist, VoiceParseIdeaResponse } from "@kids-game/shared";
 import {
   AlertCircle,
   ArrowLeft,
+  ArrowRight,
   Check,
   Copy,
   Globe,
   Heart,
+  Mic,
   Play,
+  RefreshCw,
   Share2,
   Sliders,
+  Sparkles,
+  Square,
+  Trash2,
 } from "lucide-react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { ApiClientError, apiClient } from "../../api/client.ts";
+import { ConfirmDeleteModal } from "../../components/ConfirmDeleteModal.tsx";
+import { GameLoadingScreen } from "../../components/GameLoadingScreen.tsx";
+import { LiveCover, definitionToCatalogCover } from "../../components/LiveCover.tsx";
 import { TactileButton } from "../../components/TactileButton.tsx";
-import {
-  StickerPlatformerStage,
-  type StickerStageMenuAction,
-} from "../../engine/stickerEngine/StickerPlatformerStage.tsx";
+import { readSelectedHero } from "../../constants/avatars.ts";
+import { playRetroSfx } from "../../engine/retroAudio.ts";
+import { StickerPlatformerStage } from "../../engine/stickerEngine/StickerPlatformerStage.tsx";
+import { useVoiceRecorder } from "../../hooks/useVoiceRecorder.ts";
+import { lockAppPortrait, lockGameLandscape } from "../../utils/screenOrientation.ts";
 import { useAuth } from "../auth/AuthContext.tsx";
 import { shareGameLink } from "./shareLink.ts";
 
-export function PlayPage() {
+const TWIST_LABELS: Partial<Record<StickerTwist, string>> = {
+  floor_is_lava: "Лава снизу",
+  low_gravity: "Невесомость",
+  speed_chase: "Погоня",
+  dark_lantern: "Ночь и фонарь",
+  ice_slip: "Скользкий лёд",
+  trampoline_chaos: "Супер-батуты",
+  boss_rush: "Босс-арена",
+};
+
+const QUICK_EDIT_IDEAS = [
+  { label: "Лава снизу", prompt: "Добавь поднимающуюся лаву снизу" },
+  { label: "Ночь и фонарь", prompt: "Сделай ночь с фонариком" },
+  { label: "Гигантский герой", prompt: "Сделай гигантского героя" },
+  { label: "Летающие враги", prompt: "Сделай летающих врагов" },
+  { label: "Стрельба", prompt: "Дай герою способность стрелять" },
+  { label: "Полегче", prompt: "Сделай уровни полегче" },
+];
+
+export interface PlayPageProps {
+  initialTab?: "play" | "edit";
+}
+
+export function PlayPage({ initialTab }: PlayPageProps = {}) {
   const { id } = useParams<{ id: string }>();
   const { user } = useAuth();
+  const location = useLocation();
   const navigate = useNavigate();
 
-  const [game, setGame] = useState<GameRecord | null>(null);
-  const [loading, setLoading] = useState(true);
+  const navState = location.state as {
+    game?: GameRecord;
+    tab?: "play" | "edit";
+    justCreated?: boolean;
+  } | null;
+
+  const initialGame = navState?.game && navState.game.id === id ? navState.game : null;
+  const openEditOnMount =
+    initialTab === "edit" || navState?.tab === "edit";
+
+  const [game, setGame] = useState<GameRecord | null>(initialGame);
+  const [loading, setLoading] = useState(!initialGame);
   const [error, setError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [isEditing, setIsEditing] = useState(openEditOnMount);
+  const [changeBanner, setChangeBanner] = useState<string | null>(null);
+
   const [liking, setLiking] = useState(false);
   const [publishing, setPublishing] = useState(false);
   const [remixing, setRemixing] = useState(false);
   const [shareFeedback, setShareFeedback] = useState<string | null>(null);
+
+  const [instruction, setInstruction] = useState("");
+  const [voiceReady, setVoiceReady] = useState(false);
+  const [revising, setRevising] = useState(false);
+  const [reviseError, setReviseError] = useState<{
+    message: string;
+    violations?: string[];
+  } | null>(null);
+  const [editErrorFlash, setEditErrorFlash] = useState(false);
+
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+
+  const heroId = readSelectedHero();
   const playRecordedRef = useRef<string | null>(null);
+
+  // Sync landscape orientation strictly when actively playing
+  useEffect(() => {
+    const activePlay = isPlaying && Boolean(game?.definition.stickerPlatformer);
+    if (typeof document !== "undefined") {
+      document.body.classList.toggle("is-landscape-play", activePlay);
+    }
+    if (activePlay) {
+      void lockGameLandscape();
+    } else {
+      void lockAppPortrait();
+    }
+    return () => {
+      if (typeof document !== "undefined") {
+        document.body.classList.remove("is-landscape-play");
+      }
+      void lockAppPortrait();
+    };
+  }, [isPlaying, game]);
 
   const loadGame = useCallback(async () => {
     if (!id) return;
@@ -44,22 +127,6 @@ export function PlayPage() {
     try {
       const res = await apiClient.getGame(id);
       setGame(res.game);
-      if (
-        res.game.status === "published" &&
-        playRecordedRef.current !== res.game.id
-      ) {
-        playRecordedRef.current = res.game.id;
-        void apiClient
-          .recordPlay(res.game.id)
-          .then((counter) => {
-            setGame((prev) =>
-              prev ? { ...prev, playsCount: counter.playsCount } : prev
-            );
-          })
-          .catch(() => {
-            // Non-blocking counter failure
-          });
-      }
     } catch (err) {
       setError(
         err instanceof ApiClientError ? err.message : "Не удалось загрузить игру."
@@ -70,8 +137,29 @@ export function PlayPage() {
   }, [id]);
 
   useEffect(() => {
-    void loadGame();
-  }, [loadGame]);
+    if (!game && id) {
+      void loadGame();
+    }
+  }, [game, id, loadGame]);
+
+  const handleStartPlay = () => {
+    if (!game) return;
+    setIsEditing(false);
+    setIsPlaying(true);
+    if (game.status === "published" && playRecordedRef.current !== game.id) {
+      playRecordedRef.current = game.id;
+      void apiClient
+        .recordPlay(game.id)
+        .then((counter) => {
+          setGame((prev) =>
+            prev ? { ...prev, playsCount: counter.playsCount } : prev
+          );
+        })
+        .catch(() => {
+          // Non-blocking counter update
+        });
+    }
+  };
 
   const handleToggleLike = async () => {
     if (!game) return;
@@ -92,7 +180,7 @@ export function PlayPage() {
       setActionError(
         err instanceof ApiClientError
           ? err.message
-          : "Не удалось поставить лайк. Проверь связь и попробуй ещё раз."
+          : "Не удалось поставить лайк. Попробуй ещё раз."
       );
     } finally {
       setLiking(false);
@@ -106,6 +194,7 @@ export function PlayPage() {
     try {
       const res = await apiClient.publishGame(game.id);
       setGame(res.game);
+      setChangeBanner("Игра появилась в общей ленте!");
     } catch (err) {
       setActionError(
         err instanceof ApiClientError
@@ -127,14 +216,14 @@ export function PlayPage() {
     setActionError(null);
     try {
       const res = await apiClient.remixGame(game.id);
-      navigate(`/editor/${res.game.id}`, {
+      navigate(`/play/${res.game.id}`, {
         state: { game: res.game, tab: "edit" },
       });
     } catch (err) {
       setActionError(
         err instanceof ApiClientError
           ? err.message
-          : "Не удалось скопировать игру для ремикса."
+          : "Не удалось сделать копию игры."
       );
     } finally {
       setRemixing(false);
@@ -158,78 +247,123 @@ export function PlayPage() {
     window.setTimeout(() => setShareFeedback(null), 2200);
   };
 
+  const handleConfirmDelete = async () => {
+    if (!game) return;
+    setDeleting(true);
+    setDeleteError(null);
+    try {
+      await apiClient.deleteGame(game.id);
+      navigate("/games?tab=mine", { replace: true });
+    } catch (err) {
+      setDeleteError(
+        err instanceof ApiClientError
+          ? err.message
+          : "Не удалось удалить игру. Попробуй снова."
+      );
+      setDeleting(false);
+    }
+  };
+
+  const applyRevision = useCallback(
+    async (text: string) => {
+      if (!game) return;
+      const cleaned = text.trim();
+      if (cleaned.length < 2) {
+        setReviseError({ message: "Скажи или напиши, что поменять." });
+        return;
+      }
+      setRevising(true);
+      setVoiceReady(false);
+      setReviseError(null);
+
+      try {
+        const res = await apiClient.reviseGame(game.id, {
+          instruction: cleaned,
+        });
+        playRetroSfx("levelClear", false);
+        setGame(res.game);
+        setInstruction("");
+        setChangeBanner(res.game.lastChangeSummary || "Игра обновлена");
+        setIsEditing(false);
+      } catch (err) {
+        if (err instanceof ApiClientError) {
+          setReviseError({
+            message: err.message,
+            violations: err.violations?.map((v) => v.reason),
+          });
+        } else {
+          setReviseError({
+            message: "Не удалось обновить игру. Прошлая версия сохранена.",
+          });
+        }
+      } finally {
+        setRevising(false);
+      }
+    },
+    [game]
+  );
+
+  const handleVoiceEdit = useCallback((parsed: VoiceParseIdeaResponse) => {
+    const text = (parsed.rawIdea || parsed.transcript).trim();
+    setInstruction(text);
+    setReviseError(null);
+    setVoiceReady(text.length >= 2);
+  }, []);
+
+  const voice = useVoiceRecorder({
+    themes: [],
+    context: "edit",
+    onParsed: handleVoiceEdit,
+    onPartial: (text) => {
+      if (text.trim()) {
+        setInstruction(text);
+      }
+    },
+  });
+
+  const editErrorMessage = reviseError?.message ?? voice.error ?? "";
+  const hasEditError = Boolean(editErrorMessage);
+
+  useEffect(() => {
+    if (!hasEditError) return;
+    setEditErrorFlash(true);
+    playRetroSfx("hurt", false);
+    const timer = window.setTimeout(() => setEditErrorFlash(false), 1300);
+    return () => window.clearTimeout(timer);
+  }, [hasEditError, editErrorMessage]);
+
+  const handleReviseSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    if (!revising) {
+      void applyRevision(instruction);
+    }
+  };
+
   if (loading) {
-    return (
-      <div className="clay-card" style={{ textAlign: "center", fontWeight: 700, color: "var(--gbc-muted)" }}>
-        Загрузка...
-      </div>
-    );
+    return <GameLoadingScreen mode="load" heroId={heroId} />;
   }
 
   if (error || !game) {
     return (
-      <div
-        className="clay-alert clay-alert--error"
-        style={{ display: "flex", flexDirection: "column", gap: "10px" }}
-      >
-        <div>{error ?? "Игра не найдена."}</div>
-        <Link to="/games" className="clay-btn clay-btn--sky clay-btn--sm" style={{ alignSelf: "flex-start" }}>
-          <ArrowLeft size={14} />
-          <span>К играм</span>
-        </Link>
+      <div className="roblox-game-page">
+        <div
+          className="clay-alert clay-alert--error"
+          style={{ display: "flex", flexDirection: "column", gap: "10px" }}
+        >
+          <div>{error ?? "Игра не найдена."}</div>
+          <Link to="/games" className="clay-btn clay-btn--sky clay-btn--sm" style={{ alignSelf: "flex-start" }}>
+            <ArrowLeft size={14} />
+            <span>К играм</span>
+          </Link>
+        </div>
       </div>
     );
   }
 
   const isAuthor = user?.id === game.authorId;
 
-  if (game.definition.stickerPlatformer) {
-    const playMenuActions: StickerStageMenuAction[] = [
-      ...(game.status === "published"
-        ? [
-            {
-              id: "like",
-              label: `${game.likedByMe ? "Нравится" : "Лайк"} (${game.likesCount})`,
-              icon: <Heart size={16} fill={game.likedByMe ? "#FF5A36" : "none"} />,
-              variant: (game.likedByMe ? "coral" : "white") as "coral" | "white",
-              disabled: liking,
-              onClick: () => void handleToggleLike(),
-            },
-            ...(!isAuthor
-              ? [
-                  {
-                    id: "remix",
-                    label: "Ремикс",
-                    icon: <Copy size={16} />,
-                    variant: "white" as const,
-                    disabled: remixing,
-                    onClick: () => void handleRemix(),
-                  },
-                ]
-              : []),
-            {
-              id: "share",
-              label: shareFeedback ?? "Поделиться",
-              icon: shareFeedback ? <Check size={16} /> : <Share2 size={16} />,
-              variant: "white" as const,
-              onClick: () => void handleShare(),
-            },
-          ]
-        : []),
-      ...(isAuthor && game.status !== "published"
-        ? [
-            {
-              id: "publish",
-              label: "Выложить",
-              icon: <Globe size={16} />,
-              variant: "coral" as const,
-              disabled: publishing,
-              onClick: () => void handlePublish(),
-            },
-          ]
-        : []),
-    ];
-
+  // Fullscreen Landscape Gameplay
+  if (isPlaying && game.definition.stickerPlatformer) {
     return (
       <div className="studio-fullscreen-play">
         <StickerPlatformerStage
@@ -237,141 +371,342 @@ export function PlayPage() {
           title={game.title}
           bootKey={`${game.id}-v${game.version}`}
           fullscreen
-          onBack={() => navigate("/games")}
+          onBack={() => setIsPlaying(false)}
           onEdit={
             isAuthor
-              ? () =>
-                  navigate(`/editor/${game.id}`, {
-                    state: { game, tab: "edit" },
-                  })
+              ? () => {
+                  setIsPlaying(false);
+                  setIsEditing(true);
+                }
               : undefined
           }
-          menuActions={playMenuActions}
         />
       </div>
     );
   }
 
-  return (
-    <div className="gbc-play-page">
-      {/* Compact Single-Row Top Bar */}
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          gap: "8px",
-          flexWrap: "nowrap",
-        }}
-      >
-        <div style={{ display: "flex", alignItems: "center", gap: "8px", flex: 1, minWidth: 0 }}>
-          <Link to="/games" className="clay-icon-btn" aria-label="Назад к играм">
-            <ArrowLeft size={16} />
-          </Link>
+  // Portrait Edit View
+  if (isEditing && isAuthor) {
+    const isListening = voice.status === "recording";
+    const isVoiceBusy = voice.status === "processing" || voice.refining;
+    const barMultipliers = [0.55, 0.85, 1, 0.72, 1, 0.85, 0.55];
 
-          <div style={{ minWidth: 0 }}>
-            <div style={{ fontSize: "15px", fontWeight: 900, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-              {game.title}
+    return (
+      <div className="roblox-game-page">
+        <div className="roblox-top-bar">
+          <button
+            type="button"
+            className="clay-icon-btn"
+            aria-label="Назад к странице игры"
+            onClick={() => setIsEditing(false)}
+          >
+            <ArrowLeft size={18} />
+          </button>
+          <span className="roblox-top-title">Изменить игру</span>
+          <span className="roblox-ver-chip">v{game.version}</span>
+        </div>
+
+        <div className="roblox-edit-card">
+          <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "12px", paddingTop: "8px" }}>
+            <button
+              type="button"
+              disabled={revising || isVoiceBusy}
+              onClick={() => {
+                if (isListening) {
+                  voice.stopRecording();
+                } else {
+                  setReviseError(null);
+                  voice.clearError();
+                  void voice.startRecording();
+                }
+              }}
+              aria-label={isListening ? "Остановить запись" : "Нажать и сказать правку"}
+              className={`big-mic-btn is-edit-size ${isListening ? "is-listening is-active" : ""}`}
+            >
+              {isListening ? (
+                <Square size={36} fill="currentColor" />
+              ) : (
+                <Mic size={42} strokeWidth={2.2} />
+              )}
+            </button>
+
+            <div className="gbc-wave-row" style={{ minHeight: "22px" }}>
+              {isListening &&
+                barMultipliers.map((mult, idx) => {
+                  const dynamicScale = Math.max(
+                    0.28,
+                    Math.min(1.15, (0.35 + voice.audioLevel * 0.85) * mult)
+                  );
+                  return (
+                    <span
+                      key={idx}
+                      className="gbc-wave-bar is-reactive"
+                      style={{ transform: `scaleY(${dynamicScale.toFixed(2)})` }}
+                    />
+                  );
+                })}
+              {!isListening &&
+                isVoiceBusy &&
+                [0, 120, 240, 120, 0].map((delay, idx) => (
+                  <span
+                    key={idx}
+                    className="gbc-wave-bar"
+                    style={{ animationDelay: `${delay}ms` }}
+                  />
+                ))}
             </div>
-            <div style={{ fontSize: "11px", color: "var(--gbc-muted)", fontWeight: 700, display: "flex", alignItems: "center", gap: "6px" }}>
-              <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                @{game.authorNickname}
-              </span>
-              <span className="gbc-mono" style={{ display: "inline-flex", alignItems: "center", gap: "3px", flexShrink: 0 }}>
-                <Play size={10} />
-                {game.playsCount}
-              </span>
+
+            <div className="studio-status-slot" aria-live="polite">
+              {hasEditError && editErrorMessage ? (
+                <div className="studio-status-error" role="alert">
+                  <AlertCircle size={14} color="var(--gbc-danger)" style={{ flexShrink: 0 }} />
+                  <span>{editErrorMessage}</span>
+                </div>
+              ) : isVoiceBusy ? (
+                <span className="studio-status-hint">Слушаю правку...</span>
+              ) : voiceReady ? (
+                <span className="studio-status-hint" style={{ color: "var(--gbc-accent)" }}>
+                  Нажми оранжевую стрелку справа!
+                </span>
+              ) : null}
             </div>
+          </div>
+
+          <form onSubmit={handleReviseSubmit} className="studio-input-row">
+            <input
+              type="text"
+              className={`clay-input ${hasEditError ? "is-error" : ""} ${editErrorFlash ? "is-shaking" : ""}`}
+              placeholder="Что изменить в игре?"
+              maxLength={220}
+              disabled={revising}
+              value={instruction}
+              onChange={(e) => {
+                setInstruction(e.target.value);
+                if (e.target.value.trim().length < 2) {
+                  setVoiceReady(false);
+                }
+                if (reviseError) setReviseError(null);
+                if (voice.error) voice.clearError();
+              }}
+              aria-label="Что поменять в игре"
+              style={{ flex: 1, minHeight: "48px" }}
+            />
+            <button
+              type="submit"
+              disabled={revising}
+              aria-label="Применить правку"
+              className={`clay-btn clay-btn--butter gbc-send-btn ${voiceReady && !revising ? "is-ready" : ""}`}
+              style={{ width: "48px", height: "48px", padding: 0, flexShrink: 0 }}
+            >
+              {revising ? (
+                <RefreshCw size={18} className="gbc-spin" />
+              ) : (
+                <ArrowRight size={20} strokeWidth={2.6} />
+              )}
+            </button>
+          </form>
+
+          <div className="roblox-quick-chips">
+            {QUICK_EDIT_IDEAS.map((chip) => (
+              <button
+                key={chip.label}
+                type="button"
+                className="roblox-chip-btn"
+                disabled={revising}
+                onClick={() => void applyRevision(chip.prompt)}
+              >
+                {chip.label}
+              </button>
+            ))}
           </div>
         </div>
 
-        <div style={{ display: "flex", alignItems: "center", gap: "6px", flexShrink: 0 }}>
-          {game.status === "published" && (
-            <>
-              <TactileButton
-                variant={game.likedByMe ? "coral" : "neutral"}
-                size="sm"
-                loading={liking}
-                onClick={() => void handleToggleLike()}
-                style={{ padding: "0 10px" }}
-              >
-                <Heart size={14} fill={game.likedByMe ? "#FFFFFF" : "none"} />
-                <span className="gbc-mono">{game.likesCount}</span>
-              </TactileButton>
+        {revising && <GameLoadingScreen mode="edit" heroId={heroId} />}
+      </div>
+    );
+  }
 
-              {!isAuthor && (
-                <TactileButton
-                  variant="neutral"
-                  size="sm"
-                  loading={remixing}
-                  onClick={() => void handleRemix()}
-                  aria-label="Ремикс"
-                  title="Сделать по-своему"
-                  style={{ width: "38px", padding: 0 }}
-                >
-                  <Copy size={14} />
-                </TactileButton>
-              )}
+  // Portrait Roblox-style Game Page (Variant A)
+  const sp = game.definition.stickerPlatformer;
+  const cover = definitionToCatalogCover(game.definition);
+  const twistLabel = sp?.twist ? TWIST_LABELS[sp.twist] : undefined;
 
-              <TactileButton
-                variant="neutral"
-                size="sm"
-                onClick={() => void handleShare()}
-                aria-label="Поделиться"
-                title="Поделиться"
-                style={{ width: "38px", padding: 0 }}
-              >
-                {shareFeedback ? <Check size={14} /> : <Share2 size={14} />}
-              </TactileButton>
-            </>
-          )}
+  return (
+    <div className="roblox-game-page">
+      {/* Compact Top Bar */}
+      <div className="roblox-top-bar">
+        <button
+          type="button"
+          className="clay-icon-btn"
+          aria-label="Назад к играм"
+          onClick={() => navigate(isAuthor ? "/games?tab=mine" : "/games")}
+        >
+          <ArrowLeft size={18} />
+        </button>
 
-          {isAuthor && (
-            <>
-              <Link
-                to={`/editor/${game.id}`}
-                state={{ game, tab: "edit" }}
-                className="clay-icon-btn"
-                aria-label="Править"
-                title="Править"
-              >
-                <Sliders size={15} />
-              </Link>
+        <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+          <span className="roblox-ver-chip">v{game.version}</span>
+          <span className={`roblox-status-chip ${game.status === "published" ? "is-live" : ""}`}>
+            {game.status === "published" ? "В ленте" : "Черновик"}
+          </span>
+        </div>
+      </div>
 
-              {game.status !== "published" && (
-                <TactileButton
-                  variant="butter"
-                  size="sm"
-                  loading={publishing}
-                  onClick={() => void handlePublish()}
-                  aria-label="Выложить"
-                  title="Выложить в ленту"
-                  style={{ width: "38px", padding: 0 }}
-                >
-                  <Globe size={14} />
-                </TactileButton>
-              )}
-            </>
+      {/* Large 16:9 Live Cover Preview */}
+      <div className="roblox-cover-card" onClick={handleStartPlay}>
+        {cover ? (
+          <LiveCover
+            cover={cover}
+            heroSprite={game.definition.hero.sprite}
+            width={360}
+            height={202}
+            title={game.title}
+            className="roblox-cover-img"
+          />
+        ) : null}
+      </div>
+
+      {/* Title & Single Meta Line */}
+      <div className="roblox-header-block">
+        <h1 className="roblox-title">{game.title}</h1>
+        <div className="roblox-meta-row">
+          <span>@{game.authorNickname}</span>
+          <span className="gbc-mono" style={{ display: "inline-flex", alignItems: "center", gap: "3px" }}>
+            <Play size={11} />
+            <span>{game.playsCount}</span>
+          </span>
+          <span className="gbc-mono" style={{ display: "inline-flex", alignItems: "center", gap: "3px" }}>
+            <Heart size={12} fill={game.likedByMe ? "currentColor" : "none"} />
+            <span>{game.likesCount}</span>
+          </span>
+          {twistLabel && (
+            <span className="roblox-twist-chip">
+              <Sparkles size={11} />
+              <span>{twistLabel}</span>
+            </span>
           )}
         </div>
       </div>
 
-      {actionError && (
-        <div
-          className="clay-alert clay-alert--error"
-          style={{ display: "flex", alignItems: "center", gap: "8px", padding: "7px 10px", fontSize: "12px" }}
-        >
-          <AlertCircle size={14} color="var(--gbc-danger)" style={{ flexShrink: 0 }} />
-          <span>{actionError}</span>
+      {changeBanner && (
+        <div className="roblox-change-pill" role="status">
+          <Check size={14} strokeWidth={2.6} />
+          <span>{changeBanner}</span>
         </div>
       )}
 
-      <div className="studio-empty-stage">
-        <p>Эта игра в устаревшем формате. Создай новую игру голосом.</p>
-        <Link to="/create" className="studio-btn-primary">
-          Создать игру
-        </Link>
+      {actionError && (
+        <div className="clay-alert clay-alert--error">{actionError}</div>
+      )}
+
+      {/* Giant Primary Play CTA */}
+      <button
+        type="button"
+        className="roblox-play-btn"
+        onClick={handleStartPlay}
+      >
+        <Play size={22} fill="currentColor" />
+        <span>Играть</span>
+      </button>
+
+      {/* Clean Icon+Label Action Strip directly below Play */}
+      <div className="roblox-actions-row">
+        {isAuthor ? (
+          <>
+            <button
+              type="button"
+              className="roblox-action-btn"
+              onClick={() => setIsEditing(true)}
+            >
+              <Sliders size={18} />
+              <span>Изменить</span>
+            </button>
+
+            {game.status === "published" ? (
+              <button
+                type="button"
+                className="roblox-action-btn"
+                onClick={() => void handleShare()}
+              >
+                {shareFeedback ? <Check size={18} color="var(--gbc-mint)" /> : <Share2 size={18} />}
+                <span>{shareFeedback ?? "Поделиться"}</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="roblox-action-btn is-accent"
+                disabled={publishing}
+                onClick={() => void handlePublish()}
+              >
+                <Globe size={18} />
+                <span>{publishing ? "Загрузка..." : "Выложить"}</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              className="roblox-action-btn is-danger"
+              onClick={() => {
+                setDeleteError(null);
+                setDeleteOpen(true);
+              }}
+            >
+              <Trash2 size={18} />
+              <span>Удалить</span>
+            </button>
+          </>
+        ) : (
+          <>
+            <button
+              type="button"
+              className={`roblox-action-btn ${game.likedByMe ? "is-accent" : ""}`}
+              disabled={liking}
+              onClick={() => void handleToggleLike()}
+            >
+              <Heart size={18} fill={game.likedByMe ? "currentColor" : "none"} />
+              <span>Нравится ({game.likesCount})</span>
+            </button>
+
+            <button
+              type="button"
+              className="roblox-action-btn"
+              disabled={remixing}
+              onClick={() => void handleRemix()}
+            >
+              <Copy size={18} />
+              <span>Ремикс</span>
+            </button>
+
+            <button
+              type="button"
+              className="roblox-action-btn"
+              onClick={() => void handleShare()}
+            >
+              {shareFeedback ? <Check size={18} color="var(--gbc-mint)" /> : <Share2 size={18} />}
+              <span>{shareFeedback ?? "Поделиться"}</span>
+            </button>
+          </>
+        )}
       </div>
+
+      {/* Short description */}
+      {game.summary && (
+        <p className="roblox-summary">{game.summary}</p>
+      )}
+
+      <ConfirmDeleteModal
+        open={deleteOpen}
+        title={game.title}
+        deleting={deleting}
+        error={deleteError}
+        onCancel={() => {
+          if (!deleting) {
+            setDeleteOpen(false);
+            setDeleteError(null);
+          }
+        }}
+        onConfirm={() => void handleConfirmDelete()}
+      />
     </div>
   );
 }

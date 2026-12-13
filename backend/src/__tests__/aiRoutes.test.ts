@@ -404,9 +404,16 @@ describe("AI & Voice routes integration", () => {
     );
   });
 
-  it("falls back to OpenRouter multimodal input_audio STT when STT_API_KEY is empty", async () => {
-    const audioFetch = vi.fn(async (_url: unknown, init?: RequestInit) => {
+  it("falls back to OpenRouter audio/transcriptions & multimodal input_audio STT when STT_API_KEY is empty", async () => {
+    const audioFetch = vi.fn(async (url: unknown, init?: RequestInit) => {
+      const urlStr = String(url ?? "");
       const bodyStr = String(init?.body ?? "");
+      if (urlStr.includes("/audio/transcriptions")) {
+        return new Response(
+          JSON.stringify({ text: "Тун-Тун Сахур спасает Балерину Капучино" }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
       if (bodyStr.includes("input_audio")) {
         return makeOpenAiResponse("Тун-Тун Сахур спасает Балерину Капучино");
       }

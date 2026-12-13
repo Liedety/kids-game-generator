@@ -955,15 +955,28 @@ textarea {
   transition: transform 75ms ease-out;
 }
 
+@keyframes sendReadyPulse {
+  0%, 100% {
+    transform: scale(1);
+    box-shadow: 0 4px 0 var(--studio-coral-shadow), 0 0 0 0 rgba(255, 90, 54, 0.55);
+  }
+  50% {
+    transform: scale(1.09) translateY(-2px);
+    box-shadow: 0 6px 0 var(--studio-coral-shadow), 0 0 0 11px rgba(255, 90, 54, 0);
+  }
+}
+
 .gbc-send-btn.is-ready {
-  border-color: #FFF4C2;
-  transform: translateY(-3px);
-  box-shadow: 0 6px 0 rgba(0, 0, 0, 0.4);
+  background: var(--gbc-accent);
+  border-color: #FFFFFF;
+  color: #FFFFFF;
+  animation: sendReadyPulse 0.95s ease-in-out infinite;
 }
 
 .gbc-send-btn.is-ready:active:not(:disabled) {
+  animation: none;
   transform: translateY(2px);
-  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.4);
+  box-shadow: 0 1px 0 var(--studio-coral-shadow);
 }
 
 /* Creator: profile hero on a pixel platform above the microphone */
@@ -3050,7 +3063,7 @@ textarea {
 .sticker-v3-overlay {
   position: absolute;
   inset: 0;
-  background: rgba(20, 24, 31, 0.66);
+  background: rgba(20, 24, 31, 0.62);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -3060,9 +3073,22 @@ textarea {
   z-index: 12;
 }
 
+.sticker-v3-card {
+  background: var(--gbc-card);
+  border: 2.5px solid #1F2329;
+  border-radius: 24px;
+  padding: 18px 22px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  max-width: 92%;
+  box-shadow: 0 12px 0 rgba(31, 35, 41, 0.25);
+}
+
 .sticker-v3-icon {
-  width: 52px;
-  height: 52px;
+  width: 50px;
+  height: 50px;
   border-radius: 999px;
   display: flex;
   align-items: center;
@@ -3074,11 +3100,10 @@ textarea {
 .sticker-v3-icon.is-teal { background: #00A896; border: 2px solid #FFFFFF; }
 
 .sticker-v3-title {
-  color: #FFFFFF;
-  font-size: 24px;
+  color: var(--gbc-text);
+  font-size: 21px;
   font-weight: 900;
   letter-spacing: -0.01em;
-  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.42);
 }
 
 .sticker-v3-btns {
@@ -3280,8 +3305,353 @@ body.is-landscape-play .gbc-main {
   .studio-fullscreen-play,
   .clay-modal-backdrop,
   .gbc-sheet-backdrop,
-  .studio-wipe {
+  .studio-wipe,
+  .studio-loading-screen {
     position: absolute;
     inset: 0;
   }
+}
+
+/* =========================================================
+   Animated World-Builder Loading Screen (GameLoadingScreen)
+   ========================================================= */
+.studio-loading-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 9500;
+  background: var(--gbc-shell);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.studio-loading-card {
+  width: 100%;
+  max-width: 310px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+}
+
+.studio-loading-scene {
+  position: relative;
+  width: 100%;
+  height: 152px;
+  border-radius: 24px;
+  background: var(--gbc-card);
+  border: 2px solid var(--gbc-card-border);
+  box-shadow: 0 6px 0 var(--studio-shadow);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  padding-bottom: 18px;
+}
+
+@keyframes loaderHeroHop {
+  0%, 100% { transform: translateY(0) scale(1, 1); }
+  45% { transform: translateY(-28px) scale(0.95, 1.06); }
+  85% { transform: translateY(2px) scale(1.06, 0.94); }
+}
+
+.studio-loading-hero {
+  position: relative;
+  z-index: 2;
+  animation: loaderHeroHop 0.95s cubic-bezier(0.35, 0, 0.25, 1) infinite;
+}
+
+@keyframes loaderTrackSlide {
+  from { transform: translateX(0); }
+  to { transform: translateX(-96px); }
+}
+
+.studio-loading-track {
+  position: relative;
+  width: 320px;
+  height: 16px;
+  display: flex;
+  gap: 22px;
+  animation: loaderTrackSlide 1.2s linear infinite;
+}
+
+.studio-loading-plat {
+  width: 74px;
+  height: 14px;
+  border-radius: 999px;
+  border: 2px solid #1F2329;
+  flex-shrink: 0;
+}
+
+.studio-loading-plat.is-p1 { background: #00A896; }
+.studio-loading-plat.is-p2 { background: #FF5A36; }
+.studio-loading-plat.is-p3 { background: #FACC15; }
+
+@keyframes loaderSparkleFloat {
+  0%, 100% { transform: translateY(0) scale(0.9); opacity: 0.6; }
+  50% { transform: translateY(-8px) scale(1.15); opacity: 1; }
+}
+
+.studio-loading-sparkle {
+  position: absolute;
+  color: var(--gbc-accent);
+  animation: loaderSparkleFloat 1.4s ease-in-out infinite;
+}
+
+.studio-loading-sparkle.is-a { top: 20px; left: 28px; color: #00A896; }
+.studio-loading-sparkle.is-b { top: 28px; right: 30px; animation-delay: 0.45s; }
+
+.studio-loading-label {
+  font-size: 18px;
+  font-weight: 900;
+  color: var(--gbc-text);
+  text-align: center;
+}
+
+.studio-loading-bar-wrap {
+  width: 100%;
+  height: 12px;
+  border-radius: 999px;
+  background: var(--gbc-well);
+  border: 1.5px solid var(--gbc-card-border);
+  overflow: hidden;
+}
+
+.studio-loading-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--gbc-accent);
+  transition: width 480ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.studio-loading-dots {
+  display: flex;
+  gap: 8px;
+}
+
+.studio-loading-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--gbc-border);
+  transition: background-color 250ms ease, transform 250ms ease;
+}
+
+.studio-loading-dot.is-on {
+  background: var(--gbc-mint);
+  transform: scale(1.2);
+}
+
+/* =========================================================
+   Roblox-Style Portrait Game Page & Compact Edit Screen
+   ========================================================= */
+.roblox-game-page {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 4px 2px 24px;
+}
+
+.roblox-top-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.roblox-top-title {
+  flex: 1;
+  font-size: 17px;
+  font-weight: 900;
+  color: var(--gbc-text);
+  text-align: center;
+}
+
+.roblox-ver-chip,
+.roblox-status-chip {
+  font-size: 11px;
+  font-weight: 900;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--gbc-well);
+  border: 1.5px solid var(--gbc-card-border);
+  color: var(--gbc-muted);
+}
+
+.roblox-status-chip.is-live {
+  background: rgba(0, 168, 150, 0.14);
+  border-color: rgba(0, 168, 150, 0.32);
+  color: var(--gbc-mint);
+}
+
+.roblox-cover-card {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: 22px;
+  overflow: hidden;
+  border: 2px solid var(--gbc-card-border);
+  box-shadow: 0 6px 0 var(--studio-shadow);
+  background: var(--gbc-well);
+  cursor: pointer;
+}
+
+.roblox-cover-card .roblox-cover-img,
+.roblox-cover-card canvas,
+.roblox-cover-card svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.roblox-header-block {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.roblox-title {
+  margin: 0;
+  font-size: 22px;
+  line-height: 1.18;
+  font-weight: 900;
+  color: var(--gbc-text);
+}
+
+.roblox-meta-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  font-size: 12.5px;
+  font-weight: 800;
+  color: var(--gbc-muted);
+}
+
+.roblox-twist-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: rgba(255, 90, 54, 0.12);
+  color: var(--gbc-accent);
+  font-size: 11.5px;
+  font-weight: 900;
+}
+
+.roblox-change-pill {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 10px 14px;
+  border-radius: 16px;
+  background: rgba(0, 168, 150, 0.14);
+  border: 1.5px solid rgba(0, 168, 150, 0.35);
+  color: var(--gbc-mint);
+  font-size: 13px;
+  font-weight: 900;
+}
+
+.roblox-play-btn {
+  width: 100%;
+  min-height: 56px;
+  border-radius: 20px;
+  border: none;
+  background: var(--gbc-mint);
+  color: #FFFFFF;
+  font-size: 18px;
+  font-weight: 900;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  cursor: pointer;
+  box-shadow: 0 5px 0 var(--studio-teal-shadow);
+  transition: transform 90ms ease, box-shadow 90ms ease;
+}
+
+.roblox-play-btn:active {
+  transform: translateY(3px);
+  box-shadow: 0 2px 0 var(--studio-teal-shadow);
+}
+
+.roblox-actions-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.roblox-action-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 10px 6px;
+  border-radius: 16px;
+  background: var(--gbc-card);
+  border: 1.5px solid var(--gbc-card-border);
+  box-shadow: 0 3px 0 var(--studio-shadow);
+  color: var(--gbc-text);
+  font-size: 11.5px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.roblox-action-btn:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 var(--studio-shadow);
+}
+
+.roblox-action-btn.is-accent {
+  color: var(--gbc-accent);
+  border-color: rgba(255, 90, 54, 0.45);
+}
+
+.roblox-action-btn.is-danger {
+  color: var(--gbc-danger);
+}
+
+.roblox-summary {
+  margin: 2px 0 0;
+  font-size: 13.5px;
+  line-height: 1.45;
+  font-weight: 700;
+  color: var(--gbc-muted);
+}
+
+.roblox-edit-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.roblox-quick-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.roblox-chip-btn {
+  padding: 8px 13px;
+  border-radius: 999px;
+  background: var(--gbc-card);
+  border: 1.5px solid var(--gbc-card-border);
+  box-shadow: 0 2px 0 var(--studio-shadow);
+  color: var(--gbc-text);
+  font-size: 12.5px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.roblox-chip-btn:active:not(:disabled) {
+  transform: translateY(1px);
+  box-shadow: none;
+}
+
+.big-mic-btn.is-edit-size {
+  width: 116px;
+  height: 116px;
 }

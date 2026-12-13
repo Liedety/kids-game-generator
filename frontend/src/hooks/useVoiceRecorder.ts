@@ -166,6 +166,8 @@ export function useVoiceRecorder({
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const meterRafRef = useRef<number | null>(null);
   const chunksRef = useRef<BlobPart[]>([]);
   const timerRef = useRef<number | null>(null);
   const speechRef = useRef<SpeechRecognitionLike | null>(null);
@@ -196,6 +198,14 @@ export function useVoiceRecorder({
     if (timerRef.current !== null) {
       window.clearTimeout(timerRef.current);
       timerRef.current = null;
+    }
+    if (meterRafRef.current !== null) {
+      cancelAnimationFrame(meterRafRef.current);
+      meterRafRef.current = null;
+    }
+    if (audioCtxRef.current) {
+      void audioCtxRef.current.close().catch(() => {});
+      audioCtxRef.current = null;
     }
     if (streamRef.current) {
       for (const track of streamRef.current.getTracks()) {
@@ -518,17 +528,17 @@ export function useVoiceRecorder({
       return;
     }
 
-    // Prefer built-in browser Web Speech API on HTTPS for instant zero-config dictation
-    if (startWebSpeech()) {
-      return;
-    }
-
+    // Audio-first on Web so real audio streams go through OpenRouter Russian STT
+    // instead of flaky Web Speech API; keep Web Speech only as fallback if MediaRecorder is missing.
     const canMediaRecord =
       typeof navigator !== "undefined" &&
       Boolean(navigator.mediaDevices?.getUserMedia) &&
       typeof MediaRecorder !== "undefined";
 
     if (!canMediaRecord) {
+      if (startWebSpeech()) {
+        return;
+      }
       setError("Микрофон не поддерживается в этом окне.");
       return;
     }
@@ -540,8 +550,40 @@ export function useVoiceRecorder({
 
       const recorder = new MediaRecorder(stream);
       mediaRecorderRef.current = recorder;
-      setModeLabel("Запись голоса (до 30 сек)");
+      setModeLabel("Слушаю голос...");
       setStatus("recording");
+      playRetroSfx("micStart", false);
+
+      // Live RMS audio meter via Web Audio AnalyserNode
+      try {
+        const AudioCtx =
+          window.AudioContext ||
+          (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+        if (AudioCtx) {
+          const ctx = new AudioCtx();
+          audioCtxRef.current = ctx;
+          const src = ctx.createMediaStreamSource(stream);
+          const analyser = ctx.createAnalyser();
+          analyser.fftSize = 256;
+          src.connect(analyser);
+          const bins = new Uint8Array(analyser.frequencyBinCount);
+          const tickLevel = () => {
+            if (!audioCtxRef.current) return;
+            analyser.getByteTimeDomainData(bins);
+            let sum = 0;
+            for (let i = 0; i < bins.length; i += 1) {
+              const v = (bins[i]! - 128) / 128;
+              sum += v * v;
+            }
+            const rms = Math.sqrt(sum / Math.max(1, bins.length));
+            setAudioLevel(Math.max(0.08, Math.min(1, rms * 4.5)));
+            meterRafRef.current = requestAnimationFrame(tickLevel);
+          };
+          meterRafRef.current = requestAnimationFrame(tickLevel);
+        }
+      } catch {
+        setAudioLevel(0.35);
+      }
 
       recorder.ondataavailable = (ev) => {
         if (ev.data && ev.data.size > 0) {
@@ -553,10 +595,11 @@ export function useVoiceRecorder({
         const mimeType = recorder.mimeType || "audio/webm";
         const blob = new Blob(chunksRef.current, { type: mimeType });
         cleanupMedia();
+        setAudioLevel(0);
 
         if (blob.size === 0) {
           setStatus("idle");
-          setError("Запись пустая. Нажми микрофон и скажи идею игры.");
+          setError("Запись пустая. Нажми микрофон и скажи идею громче.");
           return;
         }
 
@@ -572,6 +615,7 @@ export function useVoiceRecorder({
             blob,
             pickAudioFilename(mimeType)
           );
+          playRetroSfx("micStop", false);
           onParsedRef.current(parsed);
           setStatus("idle");
         } catch (err) {
@@ -594,7 +638,9 @@ export function useVoiceRecorder({
       }, MAX_RECORDING_MS);
     } catch {
       cleanupMedia();
-      setError("Разреши доступ к микрофону и нажми ещё раз.");
+      if (!startWebSpeech()) {
+        setError("Разреши доступ к микрофону и нажми ещё раз.");
+      }
     }
   }, [cleanupMedia, cleanupNativeListeners, finalizeSpokenAlternatives, startWebSpeech, status]);
 

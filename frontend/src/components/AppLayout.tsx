@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useLocation } from "react-router-dom";
 import { readSelectedHero } from "../constants/avatars.ts";
-import { lockAppPortrait, lockGameLandscape } from "../utils/screenOrientation.ts";
+import { lockAppPortrait } from "../utils/screenOrientation.ts";
 import { BottomNav } from "./BottomNav.tsx";
 import { PIXEL_WIPE_OUT_MS, PixelWipe } from "./PixelWipe.tsx";
 
@@ -9,7 +9,7 @@ const WIPE_FLAG = "kg_wipe_in";
 
 function tabOrder(pathname: string): number {
   if (pathname.startsWith("/profile") || pathname.startsWith("/auth")) return 2;
-  if (pathname.startsWith("/games") || pathname.startsWith("/play")) return 1;
+  if (pathname.startsWith("/games") || pathname.startsWith("/play") || pathname.startsWith("/editor")) return 1;
   return 0;
 }
 
@@ -27,23 +27,19 @@ export function AppLayout({ children }: { children: ReactNode }) {
   const [transition, setTransition] = useState<TransitionKind>("none");
   const [showWipeOut, setShowWipeOut] = useState(false);
 
-  const isPlayFullscreen = location.pathname.startsWith("/play/");
+  const isGamePageRoute =
+    location.pathname.startsWith("/play/") || location.pathname.startsWith("/editor/");
 
+  // Guarantee strict portrait orientation on all non-game routes (menus, create, profile, auth)
+  // while PlayPage owns landscape lock exclusively during active gameplay.
   useEffect(() => {
-    if (typeof document !== "undefined") {
-      document.body.classList.toggle("is-landscape-play", isPlayFullscreen);
-    }
-    if (isPlayFullscreen) {
-      void lockGameLandscape();
-    } else if (!location.pathname.startsWith("/editor/")) {
-      void lockAppPortrait();
-    }
-    return () => {
+    if (!isGamePageRoute) {
       if (typeof document !== "undefined") {
         document.body.classList.remove("is-landscape-play");
       }
-    };
-  }, [isPlayFullscreen, location.pathname]);
+      void lockAppPortrait();
+    }
+  }, [isGamePageRoute, location.pathname]);
 
   if (prevPathRef.current !== location.pathname) {
     const prev = prevPathRef.current;
@@ -72,18 +68,16 @@ export function AppLayout({ children }: { children: ReactNode }) {
   }, [location.pathname]);
 
   return (
-    <div className={`gbc-shell ${isPlayFullscreen ? "is-play-landscape" : ""}`}>
-      {!isPlayFullscreen && <div className="studio-phone-notch" aria-hidden="true" />}
+    <div className="gbc-shell">
+      <div className="studio-phone-notch" aria-hidden="true" />
       <main
         key={location.pathname}
-        className={`gbc-main ${isPlayFullscreen ? "is-play-main" : ""} ${
-          showWipeOut ? "" : ANIM_CLASS[transition]
-        }`}
+        className={`gbc-main ${showWipeOut ? "" : ANIM_CLASS[transition]}`}
       >
         {children}
       </main>
 
-      {!isPlayFullscreen && <BottomNav />}
+      {!isGamePageRoute && <BottomNav />}
 
       {showWipeOut && <PixelWipe phase="out" heroId={readSelectedHero()} />}
     </div>

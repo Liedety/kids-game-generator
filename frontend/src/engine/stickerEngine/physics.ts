@@ -41,9 +41,20 @@ export interface RuntimeEnemy {
   speed: number;
   range: number;
   fly: boolean;
+  behavior: "patrol" | "fly" | "hop" | "shooter";
+  vy: number;
+  actionTimer: number;
   dir: 1 | -1;
   alive: boolean;
   bobPhase: number;
+}
+
+export interface RuntimeMeteor {
+  x: number;
+  y: number;
+  vy: number;
+  warnTimer: number;
+  r: number;
 }
 
 export interface RuntimeItem {
@@ -74,7 +85,11 @@ export interface RuntimeBoss {
   pattern: StickerBossPattern;
   alive: boolean;
   dir: 1 | -1;
+  vx: number;
   vy: number;
+  state: "chase" | "telegraph" | "attack" | "recover";
+  telegraph: number;
+  enraged: boolean;
   timer: number;
   hurtFlash: number;
 }
@@ -160,7 +175,12 @@ export interface StickerWorldState {
   status: GamePlayStatus;
   time: number;
   actClearTimer: number;
+  actTransitionSwapped: boolean;
   actIntroTimer: number;
+  lavaY: number;
+  chaseX: number;
+  meteorSpawnTimer: number;
+  meteors: RuntimeMeteor[];
   hitstop: number;
   shakeTime: number;
   lives: number;
@@ -237,6 +257,9 @@ function initActState(
     ...e,
     baseX: e.x,
     baseY: e.y,
+    behavior: e.behavior ?? (e.fly ? "fly" : "patrol"),
+    vy: 0,
+    actionTimer: 1.1 + (idx % 3) * 0.45,
     dir: idx % 2 === 0 ? 1 : -1,
     alive: true,
     bobPhase: idx * 1.1,
@@ -269,17 +292,26 @@ function initActState(
         pattern: act.boss.pattern,
         alive: true,
         dir: -1,
+        vx: 0,
         vy: 0,
-        timer: 1.0,
+        state: "chase",
+        telegraph: 0,
+        enraged: false,
+        timer: 0.9,
         hurtFlash: 0,
       }
     : null;
 
+  const heroScale = game.heroScale ?? 1;
+  const playerW = Math.round(34 * heroScale);
+  const playerH = Math.round(44 * heroScale);
+  const adjustedSpawnY = Math.max(20, act.spawn.y - (playerH - 44));
+
   const player: PlayerState = {
     x: act.spawn.x,
-    y: act.spawn.y,
-    w: 34,
-    h: 44,
+    y: adjustedSpawnY,
+    w: playerW,
+    h: playerH,
     vx: 0,
     vy: 0,
     facing: 1,
@@ -307,7 +339,12 @@ function initActState(
     status: "playing",
     time: 0,
     actClearTimer: 0,
-    actIntroTimer: 2.3,
+    actTransitionSwapped: false,
+    actIntroTimer: 2.6,
+    lavaY: act.worldHeight + 40,
+    chaseX: -80,
+    meteorSpawnTimer: 1.4,
+    meteors: [],
     hitstop: 0,
     shakeTime: 0,
     lives: carryLives,
@@ -315,7 +352,7 @@ function initActState(
     score: carryScore,
     collectedTotal: carryCollected,
     respawnX: act.spawn.x,
-    respawnY: act.spawn.y,
+    respawnY: adjustedSpawnY,
     cameraX: clamp(player.x - STICKER_VIEW_W * 0.35, 0, Math.max(0, act.worldWidth - STICKER_VIEW_W)),
     cameraY: clamp(player.y - STICKER_VIEW_H * 0.55, 0, Math.max(0, act.worldHeight - STICKER_VIEW_H)),
     player,
@@ -491,9 +528,21 @@ export function stepStickerWorld(
 
   if (world.status === "act_clear") {
     world.actClearTimer -= dt;
-    if (world.actClearTimer <= 0) {
+    if (!world.actTransitionSwapped && world.actClearTimer <= 0.78) {
+      const remaining = world.actClearTimer;
       const next = advanceNextAct(world);
       Object.assign(world, next);
+      if (next.status !== "victory") {
+        world.status = "act_clear";
+        world.actClearTimer = remaining;
+        world.actTransitionSwapped = true;
+      }
+      return;
+    }
+    if (world.actClearTimer <= 0) {
+      world.status = "playing";
+      world.actClearTimer = 0;
+      world.actIntroTimer = 2.6;
     }
     return;
   }
@@ -627,11 +676,13 @@ export function stepStickerWorld(
     }
   }
 
-  // Horizontal movement
+  // Horizontal movement (slippery ice inertia when twist === "ice_slip")
+  const activeTwist = act.twist ?? game.twist ?? "classic";
   if (player.dashTime <= 0) {
     const maxSpeed = player.speedBoostTime > 0 ? game.speed * 1.62 : game.speed;
     const targetVx = moveX * maxSpeed;
-    const accel = player.onGround ? 19 : 15;
+    const isIce = activeTwist === "ice_slip" && player.onGround;
+    const accel = isIce ? (Math.abs(moveX) < 0.05 ? 2.4 : 6.5) : player.onGround ? 19 : 15;
     player.vx += (targetVx - player.vx) * Math.min(1, dt * accel);
     if (Math.abs(moveX) < 0.05 && Math.abs(player.vx) < 6) {
       player.vx = 0;
@@ -681,13 +732,14 @@ export function stepStickerWorld(
     player.vy *= Math.pow(0.45, dt * 12);
   }
 
-  // Gravity (or buoyant wind lift inside updrafts)
+  // Gravity (or buoyant wind lift inside updrafts + low-gravity twist)
+  const gravMul = activeTwist === "low_gravity" ? 0.58 : 1;
   if (player.dashTime > 0) {
     player.vy = 0;
   } else if (activeUpdraftPower > 0) {
     player.vy = Math.max(player.vy - activeUpdraftPower * 0.85 * dt, -340);
   } else {
-    player.vy = Math.min(820, player.vy + game.gravity * dt);
+    player.vy = Math.min(820, player.vy + game.gravity * gravMul * dt);
   }
 
   // 3. Move & resolve collisions X then Y
@@ -750,7 +802,8 @@ export function stepStickerWorld(
       player.y = plat.curY - player.h;
 
       if (plat.kind === "bounce") {
-        player.vy = -game.jumpPower * 1.52;
+        const bounceScale = activeTwist === "trampoline_chaos" ? 1.72 : 1.52;
+        player.vy = -game.jumpPower * bounceScale;
         player.airJumpsUsed = 0;
         player.squashX = 0.74;
         player.squashY = 1.32;
@@ -787,6 +840,63 @@ export function stepStickerWorld(
     damagePlayer(world);
     if (world.status === "playing") {
       respawnAtCheckpoint(world);
+    }
+  }
+
+  // Twists: Rising Lava, Speed Chase Wave, & Falling Meteors
+  if (activeTwist === "floor_is_lava" && world.time > 1.5) {
+    const minSafeY = Math.max(act.goal.y + 85, player.y + 55);
+    const lavaRate = act.lavaSpeed ?? 22;
+    if (world.lavaY > minSafeY) {
+      world.lavaY = Math.max(minSafeY, world.lavaY - lavaRate * dt);
+    }
+    if (player.y + player.h >= world.lavaY + 4) {
+      damagePlayer(world);
+      if (world.status === "playing") {
+        player.vy = -game.jumpPower * 1.08;
+        world.lavaY = Math.min(act.worldHeight + 20, world.lavaY + 75);
+      }
+    }
+  }
+
+  if (activeTwist === "speed_chase" && world.time > 1.5) {
+    const chaseRate = act.chaseSpeed ?? 115;
+    const maxChaseX = Math.max(0, player.x - 180);
+    world.chaseX = Math.min(act.worldWidth - 260, Math.max(world.chaseX + chaseRate * dt, maxChaseX - 240));
+    if (player.x <= world.chaseX + 12) {
+      damagePlayer(world);
+      if (world.status === "playing") {
+        player.vx = game.speed * 1.45;
+        player.vy = -game.jumpPower * 0.65;
+        world.chaseX = Math.max(-40, player.x - 160);
+      }
+    }
+  }
+
+  if (act.meteors) {
+    world.meteorSpawnTimer -= dt;
+    if (world.meteorSpawnTimer <= 0) {
+      world.meteorSpawnTimer = 1.65;
+      const mx = clamp(player.x + player.vx * 0.45 + (Math.random() - 0.5) * 140, 60, act.worldWidth - 60);
+      world.meteors.push({ x: mx, y: Math.max(0, world.cameraY - 24), vy: 0, warnTimer: 0.9, r: 14 });
+    }
+    for (let i = world.meteors.length - 1; i >= 0; i -= 1) {
+      const mt = world.meteors[i]!;
+      if (mt.warnTimer > 0) {
+        mt.warnTimer -= dt;
+        continue;
+      }
+      mt.vy = Math.min(460, mt.vy + 520 * dt);
+      mt.y += mt.vy * dt;
+      if (rectsOverlap(player.x + 4, player.y + 4, player.w - 8, player.h - 4, mt.x - mt.r, mt.y - mt.r, mt.r * 2, mt.r * 2)) {
+        damagePlayer(world);
+        spawnParticles(world, mt.x, mt.y, "#FF5A36", 10, 170);
+        world.meteors.splice(i, 1);
+        continue;
+      }
+      if (mt.y > world.cameraY + STICKER_VIEW_H + 80) {
+        world.meteors.splice(i, 1);
+      }
     }
   }
 
@@ -868,8 +978,33 @@ export function stepStickerWorld(
       en.x = en.baseX - en.range;
       en.dir = 1;
     }
-    if (en.fly) {
-      en.y = en.baseY + Math.sin(world.time * 3.2 + en.bobPhase) * 18;
+    if (en.fly || en.behavior === "fly") {
+      en.y = en.baseY + Math.sin(world.time * 3.2 + en.bobPhase) * 20;
+    } else if (en.behavior === "hop") {
+      en.actionTimer -= dt;
+      if (en.actionTimer <= 0 && en.y >= en.baseY - 1) {
+        en.vy = -310;
+        en.actionTimer = 1.35;
+      }
+      en.vy += 960 * dt;
+      en.y = Math.min(en.baseY, en.y + en.vy * dt);
+      if (en.y >= en.baseY) en.vy = 0;
+    } else if (en.behavior === "shooter") {
+      en.actionTimer -= dt;
+      const dist = Math.abs(player.x - en.x);
+      if (en.actionTimer <= 0 && dist < 420) {
+        en.actionTimer = 2.25;
+        const aimDir = player.x < en.x ? -1 : 1;
+        world.projectiles.push({
+          x: en.x + en.w / 2,
+          y: en.y + en.h * 0.45,
+          vx: aimDir * 210,
+          vy: 0,
+          r: 8,
+          fromPlayer: false,
+          ttl: 2.2,
+        });
+      }
     }
 
     if (rectsOverlap(player.x + 2, player.y + 2, player.w - 4, player.h - 4, en.x + 2, en.y + 2, en.w - 4, en.h - 4)) {
@@ -890,46 +1025,126 @@ export function stepStickerWorld(
     }
   }
 
-  // 8. Boss logic
+  // 8. Active Full-Arena Boss AI
   if (world.boss && world.boss.alive) {
     const b = world.boss;
     if (b.hurtFlash > 0) b.hurtFlash = Math.max(0, b.hurtFlash - dt);
 
+    if (!b.enraged && b.hp <= Math.ceil(b.maxHp / 2)) {
+      b.enraged = true;
+      spawnPopup(world, b.x + b.w / 2, b.y - 12, "ЯРОСТЬ!", "#DC2626");
+      spawnParticles(world, b.x + b.w / 2, b.y + b.h / 2, "#FF5A36", 12, 180);
+    }
+
+    const minX = 40;
+    const maxX = Math.max(minX + 60, act.worldWidth - b.w - 40);
+    const pCx = player.x + player.w / 2;
+    const bCx = b.x + b.w / 2;
+    const toPlayer = pCx - bCx;
+    const absDist = Math.abs(toPlayer);
+    const speedMul = b.enraged ? 1.24 : 1;
+
     b.timer -= dt;
-    if (b.pattern === "hop") {
-      b.x += b.dir * 95 * dt;
-      if (b.x > b.anchorX + 120) b.dir = -1;
-      if (b.x < b.anchorX - 120) b.dir = 1;
-      if (b.timer <= 0 && b.y >= b.baseY - 1) {
-        b.vy = -420;
-        b.timer = 1.45;
+
+    if (b.state === "chase") {
+      b.dir = toPlayer >= 0 ? 1 : -1;
+      if (b.pattern === "shoot") {
+        // Keep comfortable combat spacing (175..320px) across full arena
+        const moveSign = absDist > 310 ? b.dir : absDist < 165 ? -b.dir : 0;
+        b.vx = moveSign * 110 * speedMul;
+      } else {
+        b.vx = b.dir * (b.pattern === "charge" ? 95 : 105) * speedMul;
       }
-      b.vy += 1080 * dt;
-      b.y = Math.min(b.baseY, b.y + b.vy * dt);
-      if (b.y >= b.baseY) b.vy = 0;
-    } else if (b.pattern === "charge") {
-      const speed = b.timer < 0.7 ? 240 : 65;
-      b.x += b.dir * speed * dt;
-      if (b.x > b.anchorX + 140) b.dir = -1;
-      if (b.x < b.anchorX - 140) b.dir = 1;
-      if (b.timer <= 0) b.timer = 1.6;
-    } else {
-      // shoot pattern
-      b.x += b.dir * 72 * dt;
-      if (b.x > b.anchorX + 110) b.dir = -1;
-      if (b.x < b.anchorX - 110) b.dir = 1;
+      b.x = clamp(b.x + b.vx * dt, minX, maxX);
+
       if (b.timer <= 0) {
-        b.timer = 1.75;
-        const aimDir = player.x < b.x ? -1 : 1;
-        world.projectiles.push({
-          x: b.x + b.w / 2,
-          y: b.y + b.h * 0.55,
-          vx: aimDir * 240,
-          vy: 0,
-          r: 10,
-          fromPlayer: false,
-          ttl: 2.8,
-        });
+        b.state = "telegraph";
+        b.telegraph = b.pattern === "charge" ? 0.42 : 0.34;
+        b.timer = b.telegraph;
+        b.vx = 0;
+      }
+    } else if (b.state === "telegraph") {
+      b.dir = toPlayer >= 0 ? 1 : -1;
+      if (b.timer <= 0) {
+        b.state = "attack";
+        b.telegraph = 0;
+        if (b.pattern === "hop") {
+          b.vy = -440;
+          b.vx = b.dir * clamp(absDist * 1.1, 130, 265) * speedMul;
+          b.timer = 1.2;
+        } else if (b.pattern === "charge") {
+          b.vx = b.dir * 295 * speedMul;
+          b.timer = 0.9;
+        } else {
+          // shoot
+          const aimX = toPlayer >= 0 ? 1 : -1;
+          world.projectiles.push({
+            x: bCx,
+            y: b.y + b.h * 0.54,
+            vx: aimX * 255 * speedMul,
+            vy: 0,
+            r: 10,
+            fromPlayer: false,
+            ttl: 2.8,
+          });
+          if (b.enraged) {
+            world.projectiles.push({
+              x: bCx,
+              y: b.y + b.h * 0.42,
+              vx: aimX * 220,
+              vy: -90,
+              r: 9,
+              fromPlayer: false,
+              ttl: 2.6,
+            });
+          }
+          world.sfxEvents.push("shoot");
+          b.state = "recover";
+          b.timer = b.enraged ? 0.72 : 0.95;
+        }
+      }
+    } else if (b.state === "attack") {
+      b.x += b.vx * dt;
+      if (b.x <= minX) {
+        b.x = minX;
+        if (b.pattern === "charge") b.timer = 0;
+      } else if (b.x >= maxX) {
+        b.x = maxX;
+        if (b.pattern === "charge") b.timer = 0;
+      }
+
+      if (b.pattern === "hop") {
+        b.vy += 1060 * dt;
+        b.y += b.vy * dt;
+        if (b.y >= b.baseY) {
+          b.y = b.baseY;
+          b.vy = 0;
+          b.vx = 0;
+          world.shakeTime = Math.max(world.shakeTime, 0.14);
+          spawnParticles(world, bCx, b.baseY + b.h, "#F59E0B", 8, 150);
+          // Side low spark waves
+          world.projectiles.push(
+            { x: bCx - 20, y: b.baseY + b.h - 12, vx: -185, vy: 0, r: 7, fromPlayer: false, ttl: 0.65 },
+            { x: bCx + 20, y: b.baseY + b.h - 12, vx: 185, vy: 0, r: 7, fromPlayer: false, ttl: 0.65 }
+          );
+          b.state = "recover";
+          b.timer = b.enraged ? 0.58 : 0.8;
+        }
+      } else if (b.timer <= 0) {
+        b.vx = 0;
+        b.state = "recover";
+        b.timer = b.enraged ? 0.65 : 0.85;
+      }
+    } else {
+      // recover
+      if (b.y < b.baseY) {
+        b.vy += 1060 * dt;
+        b.y = Math.min(b.baseY, b.y + b.vy * dt);
+        if (b.y >= b.baseY) b.vy = 0;
+      }
+      if (b.timer <= 0) {
+        b.state = "chase";
+        b.timer = b.enraged ? 0.65 : 0.9;
       }
     }
 
@@ -1018,7 +1233,8 @@ export function stepStickerWorld(
       world.sfxEvents.push("win");
     } else {
       world.status = "act_clear";
-      world.actClearTimer = 1.25;
+      world.actClearTimer = 1.55;
+      world.actTransitionSwapped = false;
       world.sfxEvents.push("levelClear");
     }
   }

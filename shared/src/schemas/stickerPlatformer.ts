@@ -23,6 +23,41 @@ export const STICKER_BIOMES = [
 export const StickerBiomeSchema = z.enum(STICKER_BIOMES);
 export type StickerBiome = z.infer<typeof StickerBiomeSchema>;
 
+export const STICKER_TWISTS = [
+  "classic",
+  "floor_is_lava",
+  "low_gravity",
+  "speed_chase",
+  "dark_lantern",
+  "ice_slip",
+  "trampoline_chaos",
+  "boss_rush",
+] as const;
+export const StickerTwistSchema = z.enum(STICKER_TWISTS);
+export type StickerTwist = z.infer<typeof StickerTwistSchema>;
+
+export const STICKER_ENEMY_BEHAVIORS = [
+  "patrol",
+  "fly",
+  "hop",
+  "shooter",
+] as const;
+export const StickerEnemyBehaviorSchema = z.enum(STICKER_ENEMY_BEHAVIORS);
+export type StickerEnemyBehavior = z.infer<typeof StickerEnemyBehaviorSchema>;
+
+export const STICKER_AMBIENTS = [
+  "adventure",
+  "space",
+  "volcano",
+  "night",
+  "ocean",
+  "candy",
+  "cyber",
+  "boss",
+] as const;
+export const StickerAmbientSchema = z.enum(STICKER_AMBIENTS);
+export type StickerAmbient = z.infer<typeof StickerAmbientSchema>;
+
 export const StickerSvgMarkupSchema = z
   .string()
   .trim()
@@ -114,6 +149,7 @@ export const StickerEnemySchema = z.object({
   speed: z.number().min(30).max(220).default(85),
   range: z.number().min(30).max(360).default(110),
   fly: z.boolean().default(false),
+  behavior: StickerEnemyBehaviorSchema.optional(),
 });
 export type StickerEnemy = z.infer<typeof StickerEnemySchema>;
 
@@ -175,6 +211,11 @@ export const StickerActDefSchema = z.object({
   updrafts: z.array(StickerUpdraftSchema).max(8).optional(),
   keys: z.array(StickerKeySchema).max(4).optional(),
   boss: StickerBossSchema.optional(),
+  twist: StickerTwistSchema.optional(),
+  storyBubble: z.string().trim().min(2).max(90).optional(),
+  meteors: z.boolean().optional(),
+  lavaSpeed: z.number().min(8).max(48).optional(),
+  chaseSpeed: z.number().min(70).max(210).optional(),
 });
 export type StickerActDef = z.infer<typeof StickerActDefSchema>;
 
@@ -184,7 +225,10 @@ export const StickerGameDefSchema = z.object({
   ability: StickerAbilitySchema.default("double_jump"),
   speed: z.number().min(180).max(360).default(250),
   jumpPower: z.number().min(420).max(680).default(535),
-  gravity: z.number().min(950).max(1750).default(1320),
+  gravity: z.number().min(700).max(1750).default(1320),
+  heroScale: z.number().min(0.75).max(1.6).optional(),
+  twist: StickerTwistSchema.optional(),
+  ambient: StickerAmbientSchema.optional(),
   lives: z.number().int().min(2).max(5).default(3),
   victoryLine: z.string().trim().min(2).max(110),
   sprites: StickerSpritesSchema,
@@ -197,12 +241,16 @@ export const StickerActBlueprintSchema = z.object({
   introLine: z.string().trim().min(2).max(110),
   archetype: StickerActArchetypeSchema,
   biome: StickerBiomeSchema,
+  twist: StickerTwistSchema.optional(),
+  enemyBehavior: StickerEnemyBehaviorSchema.optional(),
+  storyBubble: z.string().trim().min(2).max(90).optional(),
+  meteors: z.boolean().optional(),
   skyTop: HexColorSchema.optional(),
   skyBottom: HexColorSchema.optional(),
   groundTop: HexColorSchema.optional(),
   groundBody: HexColorSchema.optional(),
   platColor: HexColorSchema.optional(),
-  enemyCount: z.number().int().min(1).max(8).default(3),
+  enemyCount: z.number().int().min(0).max(8).default(3),
   itemCount: z.number().int().min(3).max(12).default(6),
   hasBounce: z.boolean().default(true),
   hasMoving: z.boolean().default(false),
@@ -223,6 +271,11 @@ export const StickerPlatformerBlueprintSchema = z.object({
   themeId: z.string().trim().min(2).max(40).default("custom"),
   ability: StickerAbilitySchema.default("double_jump"),
   difficulty: z.enum(["easy", "normal", "hard"]).default("normal"),
+  ambient: StickerAmbientSchema.optional(),
+  heroScale: z.number().min(0.75).max(1.6).optional(),
+  speed: z.number().min(180).max(360).optional(),
+  jumpPower: z.number().min(420).max(680).optional(),
+  gravity: z.number().min(700).max(1750).optional(),
   acts: z.array(StickerActBlueprintSchema).min(3).max(3),
 });
 export type StickerPlatformerBlueprint = z.infer<

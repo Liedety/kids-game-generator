@@ -5,6 +5,8 @@ import { loadTrendCharacters, findMatchingTrend, findAllMatchingTrends } from ".
 import { generateStickerSprites } from "../services/svgSpriteGenerator.js";
 import { buildStickerPlatformer } from "../services/stickerPlatformerBuilder.js";
 import { validateAndRepairStickerPlatformer } from "../services/stickerPlatformerValidator.js";
+import { buildOfflineStickerBlueprint } from "../services/gameGenerator.js";
+import { reviseGame } from "../services/gameReviser.js";
 import { createModerationService } from "../services/moderationService.js";
 import { LlmClient } from "../services/llmClient.js";
 import {
@@ -368,5 +370,91 @@ describe("Sticker Platformer Pipeline & Trends", () => {
       expect(report.actReachable).toEqual([true, true, true]);
       expect(definition.acts.length).toBe(3);
     }
+  });
+
+  it("generates distinct gameplay twists from child ideas and applies bold visible changes on revise", async () => {
+    const lavaBp = buildOfflineStickerBlueprint(
+      { freeIdea: "Побег от лавы в вулкане со стреляющими врагами", themeId: "custom" },
+      101
+    );
+    expect(lavaBp.acts[0]?.twist).toBe("floor_is_lava");
+    expect(lavaBp.acts[0]?.enemyBehavior).toBe("shooter");
+
+    const built = buildStickerPlatformer(
+      lavaBp,
+      {
+        heroSvg: STICKER_HERO_SVGS.capybara_ninja,
+        enemySvg: STICKER_HERO_SVGS.alien_blob,
+        itemSvg: STICKER_HERO_SVGS.gold_coin,
+        goalSvg: STICKER_HERO_SVGS.portal_ring,
+        heroLabel: lavaBp.heroName,
+        enemyLabel: lavaBp.enemyName,
+        itemLabel: lavaBp.itemName,
+        goalLabel: lavaBp.goalName,
+      },
+      101
+    );
+    expect(built.twist).toBe("floor_is_lava");
+    expect(built.acts[0]?.archetype).toBe("tower");
+    expect(built.acts[0]?.lavaSpeed).toBeGreaterThan(0);
+
+    const { definition: startDef, report: r1 } = validateAndRepairStickerPlatformer(built);
+    expect(r1.ok).toBe(true);
+
+    // Simulate revising to dark_lantern + giant hero + zero enemies (even if LLM omits twist/heroScale)
+    const mockGameDef = {
+      mode: "platformer" as const,
+      subgenre: "classic" as const,
+      title: startDef.heroName,
+      summary: "Тестовая игра",
+      introLine: "Старт",
+      victoryLine: "Победа",
+      genre: "Платформер",
+      themeId: "custom",
+      accentColor: "#FF5A36",
+      controlsHint: "Стик",
+      difficulty: "normal" as const,
+      palette: {
+        sky: "#7DD3FC",
+        ground: "#22C55E",
+        platform: "#F59E0B",
+        accent: "#FF5A36",
+        hazard: "#EF4444",
+      },
+      hero: {
+        name: startDef.heroName,
+        sprite: "capybara" as const,
+        color: "#00A896",
+        speed: 82,
+        jumpForce: 160,
+        gravity: 320,
+        maxJumps: 2,
+        dashEnabled: false,
+        action: "dash" as const,
+        hat: "none" as const,
+        accessory: "none" as const,
+      },
+      stickerPlatformer: startDef,
+    };
+
+    const noopLlm = {
+      config: { baseUrl: "", apiKey: "", model: "test", timeoutMs: 5000, maxRetries: 0, allowTestHeaders: false },
+      chatJson: async () => ({
+        changeSummary: "Добавлена ночь и гигантский герой",
+        blueprint: lavaBp, // LLM returned stale blueprint without applying request!
+      }),
+    } as unknown as LlmClient;
+
+    const revised = await reviseGame(
+      mockGameDef,
+      { instruction: "Сделай ночь с фонариком, гигантского героя и убери врагов" },
+      noopLlm
+    );
+
+    const sp2 = revised.definition.stickerPlatformer!;
+    expect(sp2.twist).toBe("dark_lantern");
+    expect(sp2.heroScale).toBeGreaterThanOrEqual(1.4);
+    expect(sp2.acts[0]?.twist).toBe("dark_lantern");
+    expect(sp2.acts[0]?.enemies.length).toBe(0);
   });
 });

@@ -5,9 +5,9 @@
 ## Сводка автотестов
 
 - `@kids-game/shared` (3 файла: `schemas.test.ts`, `svgSanitizer.test.ts`, `freeMode.test.ts`): **24 / 24 пройдены**
-- `@kids-game/backend` (10 файлов: `aiRoutes.test.ts`, `backendAuditFixes.test.ts`, `e2eCycle.test.ts`, `catalog.test.ts`, `auth.test.ts`, `themes.test.ts`, `stickerPipeline.test.ts`, `aiPipeline.test.ts`, `moderation.test.ts`, `genreRouter.test.ts`): **92 / 92 пройдены**
+- `@kids-game/backend` (10 файлов: `aiRoutes.test.ts`, `backendAuditFixes.test.ts`, `e2eCycle.test.ts`, `catalog.test.ts`, `auth.test.ts`, `themes.test.ts`, `stickerPipeline.test.ts`, `aiPipeline.test.ts`, `moderation.test.ts`, `genreRouter.test.ts`): **93 / 93 пройдены**
 - `@kids-game/frontend` (6 файлов: `freeStage.test.ts`, `paletteShade.test.ts`, `stickerEngine.test.ts`, `pwaConfig.test.ts`, `t6.test.ts`, `t9.test.ts`): **37 / 37 пройдены**
-- **Итого:** **153 / 153 тестов пройдены** (19 тестовых файлов), сборка `npm run build` (`shared`, `backend`, `frontend` + PWA) и сборка **Android APK** (`./gradlew assembleDebug`, `versionCode 5`) завершены с кодом `0`.
+- **Итого:** **154 / 154 тестов пройдены** (19 тестовых файлов), сборка `npm run build` (`shared`, `backend`, `frontend` + PWA) и сборка **Android APK** (`./gradlew assembleDebug`, `versionCode 7`) завершены с кодом `0`.
 
 ---
 

@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { ApiClientError, apiClient } from "../../api/client.ts";
+import { GameLoadingScreen } from "../../components/GameLoadingScreen.tsx";
 import { HeroStage, type HeroStageState } from "../../components/HeroStage.tsx";
 import {
   PIXEL_WIPE_IN_MS,
@@ -153,14 +154,14 @@ export function CreatorScreen() {
           // Ignore storage errors
         }
 
-        const goToEditor = () =>
-          navigate(`/editor/${res.game.id}`, {
-            state: { game: res.game, entry: "wipe" },
+        const goToGamePage = () =>
+          navigate(`/play/${res.game.id}`, {
+            state: { game: res.game, justCreated: true },
           });
 
         if (prefersReducedMotion()) {
           setGenerating(false);
-          goToEditor();
+          goToGamePage();
         } else {
           try {
             sessionStorage.setItem("kg_wipe_in", "1");
@@ -169,7 +170,7 @@ export function CreatorScreen() {
           }
           playRetroSfx("levelClear", false);
           setWipingOut(true);
-          window.setTimeout(goToEditor, PIXEL_WIPE_IN_MS);
+          window.setTimeout(goToGamePage, PIXEL_WIPE_IN_MS);
         }
       } catch (err) {
         setGenerating(false);
@@ -365,6 +366,10 @@ export function CreatorScreen() {
           <span className="studio-status-hint">Собираю 3 уровня и героев...</span>
         ) : isVoiceBusy ? (
           <span className="studio-status-hint">Слушаю идею...</span>
+        ) : voiceReady ? (
+          <span className="studio-status-hint" style={{ color: "var(--gbc-accent)" }}>
+            Нажми стрелку справа!
+          </span>
         ) : null}
       </div>
 
@@ -422,6 +427,7 @@ export function CreatorScreen() {
         </button>
       </form>
 
+      {generating && !wipingOut && <GameLoadingScreen mode="create" heroId={heroId} />}
       {wipingOut && <PixelWipe phase="in" heroId={heroId} />}
     </div>
   );
