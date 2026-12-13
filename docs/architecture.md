@@ -1,4 +1,4 @@
-# Архитектура решения «ИгроДел» (Sticker Album Studio)
+# Архитектура решения «ИгроДел»
 
 ## 1. Системная схема (Mermaid)
 
@@ -8,7 +8,7 @@ flowchart TB
         AuthUI["Вход Ник + PIN и переключатель профилей (ФТ-1)"]
         CreatorUI["Экран идеи: крупный микрофон (MediaRecorder AAC), кубик и текст"]
         WipeUI["Плавный переход PixelWipe + ScreenOrientationPlugin (портрет <-> ландшафт)"]
-        StickerEngine["2D Стикер-движок (Canvas, 8 биомов, 41 SVG-стикер, физика + джойстик)"]
+        StickerEngine["Векторный 2D-движок (Canvas, 8 биомов, 41 SVG-спрайт, физика + джойстик)"]
         EditorUI["Редактор и ИИ-правки v1 -> v2 (ФТ-3) + удаление игр"]
         CatalogUI["Витрина: Популярные / Лучшие / Новые, ремикс и /play/:id (ФТ-5)"]
     end
@@ -69,17 +69,17 @@ kids-game-generator/
 ├── shared/src/                           # @kids-game/shared — общие Zod-схемы и графика
 │   ├── schemas/                          # stickerPlatformer.ts, game.ts, api.ts, theme.ts, blueprint.ts, sprites.ts
 │   ├── utils/                            # stickerFallbacks.ts (41 SVG), stickerComposer.ts, svgSanitizer.ts, emoji.ts
-│   └── fixtures/sampleGames.ts           # 6 стартовых стикер-игр для каталога
+│   └── fixtures/sampleGames.ts           # 6 стартовых игр для каталога
 ├── backend/src/                          # @kids-game/backend — Fastify + SQLite WAL
 │   ├── config.ts & app.ts                # Конфиг, CORS, multipart, парсеры пустых тел CapacitorHttp
 │   ├── db/                               # schema.sql, client.ts (u_lower, WAL), gameMapper.ts, seed.ts
 │   ├── services/
-│   │   ├── stickerPlatformerBuilder.ts   # Генератор 3-актовых стикер-уровней, игрушек, ключей и босса
+│   │   ├── stickerPlatformerBuilder.ts   # Генератор 3-актовых уровней, игрушек, ключей и босса
 │   │   ├── stickerPlatformerValidator.ts # Параболический BFS-валидатор проходимости (22% запас) и авто-ремонт
-│   │   ├── svgSpriteGenerator.ts         # Гибридный подбор/генерация SVG-стикеров с кэшем и санитайзером
+│   │   ├── svgSpriteGenerator.ts         # Гибридный подбор/генерация векторных SVG с кэшем и санитайзером
 │   │   ├── trendsLoader.ts               # Поиск мульти-ролей (hero / goal / enemy) по config/trends/characters.json
 │   │   ├── gameGenerator.ts & gameReviser.ts
-│   │   ├── genreRouter.ts                # Нормализация и маршрутизация детских идей в стикер-платформер
+│   │   ├── genreRouter.ts                # Нормализация и маршрутизация детских идей в платформер
 │   │   ├── llmClient.ts                  # AbortSignal.timeout + транспортные/семантические ретраи
 │   │   ├── moderationService.ts          # 3-точечная модерация + гомоглифы + hasEmoji + deepModerateJson
 │   │   ├── themeLoader.ts                # Hot-reload тем по сигнатуре директории
@@ -104,9 +104,9 @@ kids-game-generator/
 
 ## 3. Ключевые архитектурные решения
 
-### 3.1. Единый стикер-формат, SVG-графика и параболический BFS-валидатор
+### 3.1. Единый формат 2D-платформера, SVG-графика и параболический BFS-валидатор
 - Все игры работают в едином 3-актовом формате `StickerPlatformerDefinition` (`shared/src/schemas/stickerPlatformer.ts`), рендерятся векторным Canvas-движком (`vectorRenderer.ts`) с кэшем SVG-спрайтов (`svgCache.ts`) и физикой (`physics.ts`).
-- Для нестандартных детских запросов («Тун-Тун Сахур спасает Балерину Капучино» и т. п.) `trendsLoader.ts` извлекает сразу несколько ролей (`hero`, `goal`, `enemy`) из 26 описаний в `config/trends/characters.json`, опирается на 41 готовый стикер (`stickerFallbacks.ts`) или собирает нового персонажа через конструктор «Стикер-Лего» (`stickerComposer.ts`) с обязательной очисткой через `svgSanitizer.ts`.
+- Для нестандартных детских запросов («Тун-Тун Сахур спасает Балерину Капучино» и т. п.) `trendsLoader.ts` извлекает сразу несколько ролей (`hero`, `goal`, `enemy`) из 26 описаний в `config/trends/characters.json`, опирается на 41 готовый векторный спрайт (`stickerFallbacks.ts`) или собирает нового персонажа через модульный конструктор (`stickerComposer.ts`) с обязательной очисткой через `svgSanitizer.ts`.
 - `stickerPlatformerValidator.ts` перед сохранением игры строит граф достижимости платформ по реальной параболе прыжка с детским запасом 22%, учитывает батуты (`bounce`), бусты (`boost`) и потоки (`updraft`), гарантирует достижимость ключей и финальной цели и при необходимости автоматически вставляет промежуточные платформы-ступеньки.
 
 ### 3.2. Нативный Android UX, ориентация экрана и голос без клавиатуры

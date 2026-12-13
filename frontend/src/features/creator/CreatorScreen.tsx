@@ -362,7 +362,7 @@ export function CreatorScreen() {
             </span>
           </div>
         ) : generating ? (
-          <span className="studio-status-hint">Собираю 3 уровня и стикеры...</span>
+          <span className="studio-status-hint">Собираю 3 уровня и героев...</span>
         ) : isVoiceBusy ? (
           <span className="studio-status-hint">Слушаю идею...</span>
         ) : null}
