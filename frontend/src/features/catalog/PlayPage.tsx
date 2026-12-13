@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import type { GameRecord, StickerTwist, VoiceParseIdeaResponse } from "@kids-game/shared";
+import type { GameRecord, VoiceParseIdeaResponse } from "@kids-game/shared";
 import {
   AlertCircle,
   ArrowLeft,
@@ -13,7 +13,6 @@ import {
   RefreshCw,
   Share2,
   Sliders,
-  Sparkles,
   Square,
   Trash2,
   X,
@@ -31,16 +30,6 @@ import { useVoiceRecorder } from "../../hooks/useVoiceRecorder.ts";
 import { lockAppPortrait, lockGameLandscape } from "../../utils/screenOrientation.ts";
 import { useAuth } from "../auth/AuthContext.tsx";
 import { shareGameLink } from "./shareLink.ts";
-
-const TWIST_LABELS: Partial<Record<StickerTwist, string>> = {
-  floor_is_lava: "Лава снизу",
-  low_gravity: "Невесомость",
-  speed_chase: "Погоня",
-  dark_lantern: "Ночь и фонарь",
-  ice_slip: "Скользкий лёд",
-  trampoline_chaos: "Супер-батуты",
-  boss_rush: "Босс-арена",
-};
 
 const QUICK_EDIT_IDEAS = [
   { label: "Лава снизу", prompt: "Добавь поднимающуюся лаву снизу" },
@@ -564,9 +553,7 @@ export function PlayPage({ initialTab }: PlayPageProps = {}) {
   }
 
   // Portrait Full-Bleed Poster Game Page (Variant 1)
-  const sp = game.definition.stickerPlatformer;
   const cover = definitionToCatalogCover(game.definition);
-  const twistLabel = sp?.twist ? TWIST_LABELS[sp.twist] : undefined;
 
   return (
     <div className="roblox-game-page roblox-game-page--poster">
@@ -609,19 +596,9 @@ export function PlayPage({ initialTab }: PlayPageProps = {}) {
           >
             <ArrowLeft size={18} />
           </button>
-
-          <span className={`poster-status-pill ${game.status === "published" ? "is-live" : ""}`}>
-            {game.status === "published" ? "В ленте" : "Черновик"} · v{game.version}
-          </span>
         </div>
 
         <div className="poster-bottom-grad">
-          {twistLabel && (
-            <span className="poster-twist-pill">
-              <Sparkles size={11} />
-              <span>{twistLabel}</span>
-            </span>
-          )}
           <h1 className="poster-title">{game.title}</h1>
         </div>
       </div>
