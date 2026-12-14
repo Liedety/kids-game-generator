@@ -1,24 +1,22 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
-  <rect width="512" height="512" rx="112" fill="#FAFAF7"/>
-  <rect x="44" y="44" width="424" height="424" rx="92" fill="#4C97FF" stroke="#1E293B" stroke-width="16"/>
-  <rect x="44" y="388" width="424" height="80" rx="40" fill="#2F75D8" opacity="0.5"/>
-  <!-- Robot antenna -->
-  <line x1="256" y1="88" x2="256" y2="140" stroke="#1E293B" stroke-width="16" stroke-linecap="round"/>
-  <circle cx="256" cy="84" r="22" fill="#FFAB19" stroke="#1E293B" stroke-width="12"/>
-  <!-- Robot head -->
-  <rect x="128" y="140" width="256" height="196" rx="48" fill="#FFFFFF" stroke="#1E293B" stroke-width="16"/>
-  <!-- Visor -->
-  <rect x="158" y="182" width="196" height="88" rx="28" fill="#1E293B"/>
-  <!-- Eyes -->
-  <circle cx="212" cy="226" r="22" fill="#FFFFFF"/>
-  <circle cx="218" cy="226" r="10" fill="#4C97FF"/>
-  <circle cx="300" cy="226" r="22" fill="#FFFFFF"/>
-  <circle cx="306" cy="226" r="10" fill="#4C97FF"/>
-  <!-- Smile -->
-  <path d="M214 294 C232 312, 280 312, 298 294" stroke="#1E293B" stroke-width="14" stroke-linecap="round" fill="none"/>
-  <!-- Gamepad bar -->
-  <rect x="156" y="366" width="200" height="54" rx="24" fill="#FFAB19" stroke="#1E293B" stroke-width="12"/>
-  <circle cx="204" cy="393" r="12" fill="#38B764" stroke="#1E293B" stroke-width="6"/>
-  <circle cx="256" cy="393" r="12" fill="#FFFFFF" stroke="#1E293B" stroke-width="6"/>
-  <circle cx="308" cy="393" r="12" fill="#E54B4B" stroke="#1E293B" stroke-width="6"/>
+  <rect width="512" height="512" rx="112" fill="#FEF3C7"/>
+  <rect x="276" y="114" width="128" height="44" rx="22" fill="#FFFFFF"/>
+  <rect x="96" y="104" width="136" height="72" rx="28" fill="#FFFFFF" stroke="#1F2329" stroke-width="12"/>
+  <path d="M138 174 L126 202 L166 174 Z" fill="#FFFFFF" stroke="#1F2329" stroke-width="10" stroke-linejoin="round"/>
+  <rect x="134" y="164" width="38" height="14" fill="#FFFFFF"/>
+  <rect x="132" y="128" width="14" height="26" rx="7" fill="#FF5A36"/>
+  <rect x="157" y="118" width="14" height="46" rx="7" fill="#FF5A36"/>
+  <rect x="182" y="128" width="14" height="26" rx="7" fill="#FF5A36"/>
+  <rect x="288" y="256" width="128" height="34" rx="17" fill="#00A896" stroke="#1F2329" stroke-width="12"/>
+  <circle cx="352" cy="202" r="28" fill="#FACC15" stroke="#1F2329" stroke-width="11"/>
+  <rect x="346" y="188" width="12" height="28" rx="6" fill="#CA8A04"/>
+  <rect x="76" y="346" width="360" height="58" rx="29" fill="#FF5A36" stroke="#1F2329" stroke-width="14"/>
+  <rect x="148" y="218" width="96" height="92" rx="30" fill="#38BDF8" stroke="#1F2329" stroke-width="13"/>
+  <circle cx="180" cy="256" r="10" fill="#1F2329"/>
+  <circle cx="214" cy="256" r="10" fill="#1F2329"/>
+  <circle cx="184" cy="252" r="3.5" fill="#FFFFFF"/>
+  <circle cx="218" cy="252" r="3.5" fill="#FFFFFF"/>
+  <path d="M182 280 Q197 294 212 280" stroke="#1F2329" stroke-width="9" stroke-linecap="round" fill="none"/>
+  <rect x="158" y="304" width="30" height="22" rx="10" fill="#FF5A36" stroke="#1F2329" stroke-width="10"/>
+  <rect x="204" y="304" width="30" height="22" rx="10" fill="#FF5A36" stroke="#1F2329" stroke-width="10"/>
 </svg>
