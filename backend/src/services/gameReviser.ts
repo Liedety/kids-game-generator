@@ -207,6 +207,7 @@ function buildReviseMessages(
 Правила:
 - СТРОГАЯ ДЕТСКАЯ БЕЗОПАСНОСТЬ (6–13 лет): запрещены политика, реальные политики и конфликты, войны, жестокость, кровь, реальное оружие, насилие, экстремизм, наркотики, алкоголь, курение, 18+, контакты и ссылки.
 - Ровно 3 акта в blueprint.acts. Весь текст на русском, БЕЗ эмодзи.
+- НЕ меняй без прямой просьбы ребёнка: archetype актов, physics (speed/jumpPower/gravity), hasMoving, hasCrumbling, hasSwitches, hasBreakables, hasTraps, hasChests, а также не ставь meteors на акт с боссом.
 - Обязательно используй поля, чтобы правка реально меняла геймплей и картинку:
   * twist: "classic" | "floor_is_lava" (лава снизу!) | "low_gravity" (низкая гравитация/невесомость) | "speed_chase" (погоня сзади) | "dark_lantern" (ночь с фонариком!) | "ice_slip" (скользкий лёд) | "trampoline_chaos" (много батутов) | "boss_rush"
   * enemyBehavior: "patrol" | "fly" (летающие враги) | "hop" (прыгающие) | "shooter" (стреляющие враги!)
@@ -353,7 +354,16 @@ function applyDeterministicReviseAdjustments(
       storyBubble: "Лава поднимается!",
     };
     next.acts.forEach((a, idx) => {
-      a.twist = idx === 2 && a.archetype === "boss" ? "boss_rush" : "floor_is_lava";
+      if (idx < 2 || a.archetype !== "boss") {
+        a.twist = "floor_is_lava";
+        a.skyTop = "#451A03";
+        a.skyBottom = "#9A3412";
+        a.groundTop = "#F97316";
+        a.groundBody = "#7C2D12";
+        a.platColor = "#FB923C";
+      } else {
+        a.twist = "boss_rush";
+      }
     });
     notes.push("добавлена поднимающаяся лава");
   }
@@ -475,12 +485,18 @@ function applyDeterministicReviseAdjustments(
     });
     notes.push("добавлены секретные сундуки");
   }
-  if (hasNegatedConcept(instr, ["ящик"])) {
+  if (
+    hasNegatedConcept(instr, ["ящик"]) ||
+    hasNegatedConcept(instr, ["разрушающ", "ломающ", "хрупк"])
+  ) {
     next.acts.forEach((a) => {
       a.hasBreakables = false;
     });
     notes.push("ящики убраны");
-  } else if (hasWordPrefix(instr, ["ящик", "блок"])) {
+  } else if (
+    hasWordPrefix(instr, ["ящик"]) ||
+    /(?:разруш|лома|хрупк)[а-я]*\s+блок/.test(instr)
+  ) {
     next.acts.forEach((a) => {
       a.hasBreakables = true;
     });
@@ -690,6 +706,53 @@ function applyDeterministicReviseAdjustments(
   };
 }
 
+function preserveUnrequestedStructure(
+  revised: StickerPlatformerBlueprint,
+  current: StickerPlatformerBlueprint,
+  instr: string
+): StickerPlatformerBlueprint {
+  const next = structuredClone(revised);
+  const askedArchetype = hasWordPrefix(instr, ["босс", "башн", "жанр", "перестрой", "уровн"]);
+  const askedSpeed = hasWordPrefix(instr, ["быстр", "турбо", "ускор", "скорост", "медлен"]);
+  const askedJumpOrGrav =
+    hasWordPrefix(instr, ["прыж", "гравитац", "невесом", "лунн"]) ||
+    /высок[а-я]*\s+прыж/.test(instr);
+  const askedMoving = hasWordPrefix(instr, ["подвиж", "движущ"]);
+  const askedCrumbling = hasWordPrefix(instr, ["хрупк", "рассып", "падающ"]);
+  const askedSwitches = hasWordPrefix(instr, ["мост", "кнопк", "переключат"]);
+  const askedBreakables =
+    hasWordPrefix(instr, ["ящик"]) || /(?:разруш|лома|хрупк)[а-я]*\s+блок/.test(instr);
+  const askedTraps = hasWordPrefix(instr, ["ловуш", "шип", "пушк", "маятник"]);
+  const askedChests = hasWordPrefix(instr, ["сундук", "сокровищ", "клад"]);
+
+  if (!askedSpeed) {
+    next.speed = current.speed;
+  }
+  if (!askedJumpOrGrav) {
+    next.jumpPower = current.jumpPower;
+    next.gravity = current.gravity;
+  }
+
+  next.acts = next.acts.map((act, i) => {
+    const prev = current.acts[i];
+    if (!prev) return act;
+    const locked = { ...act };
+    if (!askedArchetype) locked.archetype = prev.archetype;
+    if (!askedMoving) locked.hasMoving = prev.hasMoving;
+    if (!askedCrumbling) locked.hasCrumbling = prev.hasCrumbling;
+    if (!askedSwitches) locked.hasSwitches = prev.hasSwitches;
+    if (!askedBreakables) locked.hasBreakables = prev.hasBreakables;
+    if (!askedTraps) locked.hasTraps = prev.hasTraps;
+    if (!askedChests) locked.hasChests = prev.hasChests;
+    if (locked.archetype === "boss") {
+      locked.meteors = false;
+    }
+    return locked;
+  });
+
+  return next;
+}
+
 function isSimulatedFailureActive(
   llmClient: LlmClient,
   options?: ReviseGameOptions
@@ -822,7 +885,8 @@ export async function reviseGame(
             ? "Построены новые уровни"
             : det.summary;
   } else {
-    // Guarantee explicit requested mechanics always materialize cleanly even if the LLM forgot a field.
+    // Keep unrequested level geometry untouched, then reinforce explicit requested mechanics cleanly.
+    revisedBp = preserveUnrequestedStructure(revisedBp, currentBp, instrNorm);
     const reinforced = applyDeterministicReviseAdjustments(revisedBp, input);
     if (reinforced.notes.length > 0) {
       revisedBp = reinforced.bp;
@@ -831,6 +895,12 @@ export async function reviseGame(
       }
     }
   }
+
+  revisedBp.acts.forEach((a) => {
+    if (a.archetype === "boss") {
+      a.meteors = false;
+    }
+  });
 
   const existingSprites = snapshot.stickerPlatformer?.sprites;
 
@@ -879,13 +949,14 @@ export async function reviseGame(
     goalLabel: revisedBp.goalName.slice(0, 40),
   };
 
+  const structuralTwist = (tw?: string) =>
+    tw === "floor_is_lava" || tw === "speed_chase" || tw === "trampoline_chaos" ? tw : "other";
   const needsNewLayout =
     wantsRebuild ||
     currentBp.acts.some(
       (a, i) =>
         a.archetype !== revisedBp!.acts[i]?.archetype ||
-        a.twist !== revisedBp!.acts[i]?.twist ||
-        a.biome !== revisedBp!.acts[i]?.biome
+        structuralTwist(a.twist) !== structuralTwist(revisedBp!.acts[i]?.twist)
     );
   const prevSeed = snapshot.stickerPlatformer?.levelSeed;
   const rawNewSeed = Date.now() & 0xffffff;
@@ -928,23 +999,30 @@ export async function reviseGame(
       report = safeValidated.report;
     }
   }
-  if (!report.ok) {
+  if (!report.ok || report.addedBridgesCount > 2) {
     const safeBp: StickerPlatformerBlueprint = {
       ...clampedBp,
       speed: Math.min(315, Math.max(clampedBp.speed ?? 265, 255)),
       jumpPower: Math.min(620, Math.max(clampedBp.jumpPower ?? 562, 562)),
       gravity: Math.max(840, Math.min(clampedBp.gravity ?? 1280, 1280)),
     };
-    for (const salt of [0x9e3779b1, 0x45d9f3b]) {
+    let bestDef = repairedSticker;
+    let bestReport = report;
+    for (const salt of [0x9e3779b1, 0x45d9f3b, 0x27d4eb2d, 0x165667b1]) {
       const retrySeed = (seed ^ salt) & 0xffffff;
       const retryBuilt = buildStickerPlatformer(safeBp, spritesWithLabels, retrySeed);
       const retryValidated = validateAndRepairStickerPlatformer(retryBuilt);
-      if (retryValidated.report.ok) {
-        repairedSticker = retryValidated.definition;
-        report = retryValidated.report;
-        break;
+      if (
+        retryValidated.report.ok &&
+        (!bestReport.ok || retryValidated.report.addedBridgesCount < bestReport.addedBridgesCount)
+      ) {
+        bestDef = retryValidated.definition;
+        bestReport = retryValidated.report;
+        if (bestReport.addedBridgesCount === 0) break;
       }
     }
+    repairedSticker = bestDef;
+    report = bestReport;
   }
 
   const act0 = repairedSticker.acts[0]!;

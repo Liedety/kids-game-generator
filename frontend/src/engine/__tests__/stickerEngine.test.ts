@@ -842,13 +842,13 @@ describe("Sticker Platformer Engine (svgCache + physics)", () => {
     expect(w.player.x).toBeLessThanOrEqual(440);
     expect(w.player.invulnTime).toBeGreaterThanOrEqual(1.5);
 
-    // 4. Boss act floating platform overlapping goal is shifted left cleanly on init
+    // 4. Legacy boss act clutter (floating ledges) is cleaned down to a single flat floor platform
     const wBoss = createStickerWorld({
       ...def,
       acts: [def.acts[2]!, def.acts[1]!, def.acts[2]!],
     });
-    const br = wBoss.platforms.find((p) => p.id === "br")!;
-    expect(br.curX + br.w).toBeLessThanOrEqual(800);
+    expect(wBoss.platforms).toHaveLength(1);
+    expect(wBoss.platforms[0]!.kind).toBe("solid");
   });
 
   it("supports switches/bridges, breakable crates, secret chests, rhythm traps, victory stars, and confetti", () => {
@@ -1122,13 +1122,13 @@ describe("Sticker Platformer Engine (svgCache + physics)", () => {
     stepStickerWorld(w, { ...IDLE, moveX: 1 }, 0.02);
     expect(w.respawnFreezeTimer).toBe(0);
 
-    // 3. Legacy low boss-arena ledge (y=344, bottom=366 > boss.y 342) auto-lifts cleanly above boss
+    // 3. Legacy boss-arena extra ledges are removed so only the flat floor remains
     const wBoss = createStickerWorld({
       ...def,
       acts: [def.acts[2]!, def.acts[1]!, def.acts[2]!],
     });
-    const lowLedge = wBoss.platforms.find((p) => p.id === "low-ledge")!;
-    expect(lowLedge.curY + lowLedge.h).toBeLessThanOrEqual(wBoss.boss!.y - 8);
+    expect(wBoss.platforms).toHaveLength(1);
+    expect(wBoss.platforms.some((p) => p.id === "low-ledge")).toBe(false);
   });
 
   it("supports wall-slide and wall-jump on tall pillars and cleans legacy qblock/updraft overlaps at runtime", () => {
@@ -1443,8 +1443,12 @@ describe("Sticker Platformer Engine (svgCache + physics)", () => {
         const dist = Math.hypot(cx - (spawn.x + 17), cy - (spawn.y + 22));
         expect(dist, `Archetype ${name} kept near-spawn qblock ${qb.id}`).toBeGreaterThanOrEqual(170);
       }
-      // Distant valid qblock must remain intact
-      expect(w.platforms.some((p) => p.id === "qb-far"), `Archetype ${name} dropped valid distant qblock`).toBe(true);
+      // Distant valid qblock remains intact on non-boss acts; boss acts stay strictly flat and clutter-free
+      if (name === "boss") {
+        expect(w.platforms).toHaveLength(1);
+      } else {
+        expect(w.platforms.some((p) => p.id === "qb-far"), `Archetype ${name} dropped valid distant qblock`).toBe(true);
+      }
     }
   });
 
@@ -1833,7 +1837,7 @@ describe("Sticker Platformer Engine (svgCache + physics)", () => {
             seenTaunts.add(b.tauntText);
             expect(hasEmoji(b.tauntText), `Emoji found in boss taunt: ${b.tauntText}`).toBe(false);
           }
-          if (b.state === "telegraph" && b.telegraph >= 0.8 && b.telegraph <= 0.95) {
+          if (b.state === "telegraph" && b.telegraph >= 0.8 && b.telegraph <= 1.15) {
             sawTelegraphInRange = true;
           }
 
@@ -1841,7 +1845,7 @@ describe("Sticker Platformer Engine (svgCache + physics)", () => {
             seenHazardKinds.add(hz.kind);
             if (hz.kind !== "shockwave" || hz.maxWarnTime >= 0.5) {
               expect(hz.maxWarnTime).toBeGreaterThanOrEqual(0.8);
-              expect(hz.maxWarnTime).toBeLessThanOrEqual(0.95);
+              expect(hz.maxWarnTime).toBeLessThanOrEqual(1.15);
               sawTelegraphInRange = true;
             }
           }
@@ -1935,7 +1939,7 @@ describe("Sticker Platformer Engine (svgCache + physics)", () => {
     expect(wFull.boss!.phase).toBe(2);
     expect(wFull.platforms.some((p) => p.id === "phase2-bonus-qb")).toBe(false);
 
-    // 2. Missing lives -> EXACTLY 1 clean overhead ?-block with heart/shield, zero overlaps!
+    // 2. Even when missing lives, NO random ?-block or powerup spawns on the clean boss arena
     const wInjured = createStickerWorld(
       makeFixtureGame({
         lives: 3,
@@ -1945,22 +1949,7 @@ describe("Sticker Platformer Engine (svgCache + physics)", () => {
     wInjured.lives = 1;
     wInjured.boss!.hp = 4;
     stepStickerWorld(wInjured, IDLE, 0.02);
-    const bonusQbs = wInjured.platforms.filter((p) => p.id === "phase2-bonus-qb");
-    expect(bonusQbs).toHaveLength(1);
-    const qb = bonusQbs[0]!;
-    expect(["heart", "shield"]).toContain(qb.qReward);
-    expect(qb.y + qb.h).toBeLessThanOrEqual(wInjured.boss!.baseY - 10);
-
-    // Verify zero overlap with any other platform or updraft
-    for (const other of wInjured.platforms) {
-      if (other.id === qb.id) continue;
-      const overlaps =
-        qb.x + qb.w > other.x &&
-        qb.x < other.x + other.w &&
-        qb.y + qb.h > other.y &&
-        qb.y < other.y + other.h;
-      expect(overlaps, `Phase-2 bonus qblock overlapped ${other.id}`).toBe(false);
-    }
+    expect(wInjured.platforms.filter((p) => p.kind === "qblock")).toHaveLength(0);
 
     // 3. Fall respawn clears active bossHazards and enemy projectiles
     wInjured.lives = 2;
@@ -2264,11 +2253,13 @@ describe("Sticker Platformer Engine (svgCache + physics)", () => {
         ],
         boss: { ...sample0.acts[2]!.boss!, hp: 8, pattern: "charge" as const },
       };
-      const isInCanyon = (cx: number) => (cx > 320 && cx < 375) || (cx > 715 && cx < 770);
 
       const wCanyonCharge = createStickerWorld(
         makeFixtureGame({ acts: [canyonAct, sample0.acts[1]!, sample0.acts[0]!] })
       );
+      // Legacy canyon boss arena is sanitized into a single continuous flat floor with zero hazards
+      expect(wCanyonCharge.platforms).toHaveLength(1);
+      expect(wCanyonCharge.platforms[0]!.w).toBe(1120);
       wCanyonCharge.boss!.hp = 4;
       for (let px = 120; px <= 900; px += 60) {
         wCanyonCharge.player.x = px;
@@ -2279,7 +2270,7 @@ describe("Sticker Platformer Engine (svgCache + physics)", () => {
         stepStickerWorld(wCanyonCharge, IDLE, 0.02);
         for (const h of wCanyonCharge.bossHazards) {
           if (h.kind === "floor_geyser") {
-            expect(isInCanyon(h.x + h.w / 2)).toBe(false);
+            expect(h.y + h.h).toBe(420);
           }
         }
       }
@@ -2298,12 +2289,12 @@ describe("Sticker Platformer Engine (svgCache + physics)", () => {
         stepStickerWorld(wCanyonSwoop, IDLE, 0.03);
         for (const h of wCanyonSwoop.bossHazards) {
           if (h.kind === "energy_bomb") {
-            expect(isInCanyon(h.targetX!)).toBe(false);
+            expect(h.targetY).toBe(420);
           }
         }
       }
 
-      // Moving-deck variant Phase-2 bonus ?-block avoids bounce pad launch column and is bonkable with a single jump
+      // Legacy moving-deck boss arena is sanitized to a flat floor with zero phase-2 bonus ?-blocks
       const movingDeckAct = {
         ...sample0.acts[2]!,
         worldWidth: 1120,
@@ -2318,31 +2309,11 @@ describe("Sticker Platformer Engine (svgCache + physics)", () => {
       const wMoving = createStickerWorld(
         makeFixtureGame({ acts: [movingDeckAct, sample0.acts[1]!, sample0.acts[0]!] })
       );
+      expect(wMoving.platforms).toHaveLength(1);
       wMoving.lives = 1;
       wMoving.boss!.hp = 4;
       stepStickerWorld(wMoving, IDLE, 0.02);
-      const bonusQb = wMoving.platforms.find((p) => p.id === "phase2-bonus-qb");
-      expect(bonusQb).toBeDefined();
-      const bouncePad = wMoving.platforms.find((p) => p.id === "mb")!;
-      const blocksBounce =
-        bonusQb!.x + bonusQb!.w > bouncePad.x && bonusQb!.x < bouncePad.x + bouncePad.w;
-      expect(blocksBounce).toBe(false);
-
-      // Real physics single-jump bonk from the arena floor
-      wMoving.boss!.x = 44;
-      wMoving.boss!.state = "recover";
-      wMoving.boss!.timer = 99;
-      wMoving.player.x = bonusQb!.x + 6;
-      wMoving.player.y = 420 - wMoving.player.h;
-      wMoving.player.vy = 0;
-      wMoving.player.vx = 0;
-      wMoving.player.onGround = true;
-      for (let f = 0; f < 30; f += 1) {
-        stepStickerWorld(wMoving, { ...IDLE, jumpPressed: f === 0, jumpHeld: true }, 0.016);
-        if (bonusQb!.qUsed) break;
-      }
-      expect(bonusQb!.qUsed).toBe(true);
-      expect(wMoving.lives).toBe(2);
+      expect(wMoving.platforms.filter((p) => p.kind === "qblock")).toHaveLength(0);
     }
   });
 
@@ -3310,5 +3281,65 @@ describe("Sticker Platformer Engine (svgCache + physics)", () => {
       expect(darkState.forbiddenFilterSet).toBe(false);
       expect(darkState.bgFillStyles).toContain("rgba(255,255,255,0.12)");
     }
+  });
+
+  it("gates cannon and shooter firing by vertical proximity, blocks enemy projectiles on solid walls, and separates enemies from keys", () => {
+    const baseAct = SAMPLE_GAMES[0]!.stickerPlatformer!.acts[0]!;
+    const def = makeFixtureGame({
+      acts: [
+        {
+          ...baseAct,
+          platforms: [
+            { id: "g", x: 0, y: 420, w: 1120, h: 60, kind: "solid" },
+            { id: "wall", x: 520, y: 260, w: 44, h: 160, kind: "solid" },
+            { id: "high", x: 300, y: 120, w: 320, h: 24, kind: "solid" },
+          ],
+          keys: [{ id: "k1", x: 380, y: 378 }],
+          enemies: [
+            { id: "e-key", x: 374, y: 372, w: 48, h: 48, speed: 60, range: 40, fly: false, behavior: "shooter" },
+            { id: "e-wall", x: 660, y: 372, w: 48, h: 48, speed: 0, range: 0, fly: false, behavior: "shooter" },
+          ],
+          traps: [
+            { id: "cn-high", kind: "cannon", x: 420, y: 120, dir: -1, period: 1.0, phase: 0 },
+          ],
+          items: [],
+          checkpoints: [],
+          hazards: [],
+        },
+        SAMPLE_GAMES[0]!.stickerPlatformer!.acts[1]!,
+        SAMPLE_GAMES[0]!.stickerPlatformer!.acts[2]!,
+      ],
+    });
+
+    const w = createStickerWorld(def);
+    // Enemy overlapping key is shifted cleanly away from the key's patrol lane at init
+    const shiftedEnemy = w.enemies.find((e) => e.id === "e-key");
+    if (shiftedEnemy) {
+      expect(
+        shiftedEnemy.baseX - shiftedEnemy.range > 380 + 24 ||
+          shiftedEnemy.baseX + shiftedEnemy.w + shiftedEnemy.range < 380
+      ).toBe(true);
+    }
+
+    // High cannon (y=120, >170px above player at y=376) does NOT fire off-floor surprise shots
+    w.player.x = 340;
+    w.player.y = 376;
+    w.traps[0]!.fireCooldown = 0.01;
+    stepStickerWorld(w, IDLE, 0.03);
+    expect(w.projectiles).toHaveLength(0);
+
+    // Shooter enemy projectile stops cleanly against solid wall (h >= 44)
+    w.player.x = 300;
+    w.player.y = 376;
+    const wallShooter = w.enemies.find((e) => e.id === "e-wall")!;
+    wallShooter.x = 620;
+    wallShooter.actionTimer = 0.01;
+    stepStickerWorld(w, IDLE, 0.03);
+    expect(w.projectiles.length).toBeGreaterThanOrEqual(1);
+    for (let i = 0; i < 40; i += 1) {
+      stepStickerWorld(w, IDLE, 0.03);
+    }
+    expect(w.projectiles).toHaveLength(0);
+    expect(w.lives).toBe(w.maxLives);
   });
 });

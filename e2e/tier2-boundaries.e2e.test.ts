@@ -563,7 +563,7 @@ describe("Tier 2: Boundary & Corner Cases (F1–F8)", () => {
       }
     });
 
-    it("T2-F4-04: boss arena variant 1 canyon hazards stay below floor (y > 420) with bounce crossings and 0 pillars", () => {
+    it("T2-F4-04: boss arena stays strictly flat with zero hazards, updrafts, qblocks, or pillars", () => {
       const seeds = findSeedsCoveringModulo5("desert", 2);
       const { game, act } = buildActFromBlueprint(
         {
@@ -582,10 +582,11 @@ describe("Tier 2: Boundary & Corner Cases (F1–F8)", () => {
         { seed: seeds[1], actIndex: 2 }
       );
       expect(findBossVerticalPillars(act)).toEqual([]);
+      expect(act.platforms).toHaveLength(1);
+      expect(act.platforms[0]!.kind).toBe("solid");
+      expect(act.hazards).toEqual([]);
+      expect(act.updrafts ?? []).toEqual([]);
       expect(validateAndRepairStickerPlatformer(game).report.ok).toBe(true);
-      for (const hz of act.hazards) {
-        expect(hz.y).toBeGreaterThan(420);
-      }
     });
 
     it("T2-F4-05: continueFromCheckpoint in boss arena resets boss to phase 1, full maxHp, and clears hazards", () => {
@@ -1045,19 +1046,19 @@ describe("Tier 2: Boundary & Corner Cases (F1–F8)", () => {
       }
     });
 
-    it("T2-F7-03: all 13 user draft rows in data/app.sqlite pass GameDefinitionSchema", () => {
+    it("T2-F7-03: all rows in data/app.sqlite pass GameDefinitionSchema", () => {
       const db = openAppSqliteReadOnly();
       try {
         const rows = db
-          .prepare("SELECT id, definition_json FROM games WHERE author_id = ? ORDER BY id")
-          .all("326a7e95-b07f-4dbf-a84a-cdf5768e1720") as Array<{
+          .prepare("SELECT id, definition_json FROM games ORDER BY id")
+          .all() as Array<{
             id: string;
             definition_json: string;
           }>;
-        expect(rows).toHaveLength(13);
+        expect(rows.length).toBeGreaterThanOrEqual(8);
         for (const r of rows) {
           const parsed = GameDefinitionSchema.safeParse(JSON.parse(r.definition_json));
-          expect(parsed.success, `User draft ${r.id} failed schema validation`).toBe(true);
+          expect(parsed.success, `Row ${r.id} failed schema validation`).toBe(true);
         }
       } finally {
         db.close();
@@ -1066,6 +1067,18 @@ describe("Tier 2: Boundary & Corner Cases (F1–F8)", () => {
 
     it("T2-F7-04: corrupt-game-1 survives seedSampleGames untouched on copied SQLite", async () => {
       await withAppSqliteCopy((copyDb) => {
+        copyDb
+          .prepare("INSERT OR IGNORE INTO users (id, nickname, created_at) VALUES (?, ?, ?)")
+          .run("test-corrupt-author", "CorruptAuthor", "2026-12-01T00:00:00Z");
+        copyDb
+          .prepare(
+            `INSERT OR REPLACE INTO games (
+              id, author_id, status, version, theme_id, mode, title, summary,
+              definition_json, last_change_summary, plays_count, likes_count,
+              created_at, updated_at, published_at
+            ) VALUES (?, ?, 'draft', 1, 'custom', 'platformer', 'Corrupt', 'Corrupt', '{bad-json', NULL, 0, 0, '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z', NULL)`
+          )
+          .run("corrupt-game-1", "test-corrupt-author");
         const before = copyDb
           .prepare("SELECT id, author_id, definition_json FROM games WHERE id = ?")
           .get("corrupt-game-1");

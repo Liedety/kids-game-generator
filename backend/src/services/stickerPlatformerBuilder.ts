@@ -269,6 +269,41 @@ function sanitizeActGeometry(params: {
       platforms.splice(i, 1);
     }
   }
+
+  // 3. Remove stray non-structural thin/crumbling/breakable decks clipping inside thick walls or squished 2..38px above another deck
+  for (let i = platforms.length - 1; i >= 0; i -= 1) {
+    const p = platforms[i]!;
+    if (p.kind !== "crumbling" && p.kind !== "breakable" && !(p.kind === "solid" && p.h < 44)) {
+      continue;
+    }
+    if (
+      p.id.includes("-bridge") ||
+      p.id.includes("-tbr") ||
+      p.id.endsWith("-start") ||
+      p.id.endsWith("-goal")
+    ) {
+      continue;
+    }
+    const clipsWallOrSquished = platforms.some((o) => {
+      if (o.id === p.id || o.kind === "bounce" || o.kind === "boost" || o.kind === "qblock") {
+        return false;
+      }
+      const horizOverlap = p.x + p.w > o.x + 6 && p.x < o.x + o.w - 6;
+      if (!horizOverlap) return false;
+      if (o.kind === "solid" && o.h >= 44) {
+        return p.y + p.h > o.y + 4 && p.y < o.y + o.h - 4;
+      }
+      if (p.kind === "breakable") {
+        // Crates intentionally rest flush on top of solid/crumbling platforms; only remove if clipping inside one
+        return p.y + p.h > o.y + 4 && p.y < o.y + o.h - 4;
+      }
+      const gapAbove = o.y - (p.y + p.h);
+      return gapAbove >= -2 && gapAbove < 36;
+    });
+    if (clipsWallOrSquished) {
+      platforms.splice(i, 1);
+    }
+  }
 }
 
 function getPendulumZone(tr: StickerTrap): {
@@ -306,6 +341,7 @@ function placeEnemiesCleanly(params: {
   traps?: StickerTrap[];
   hazards?: StickerHazard[];
   updrafts?: StickerUpdraft[];
+  keys?: StickerKey[];
   rng: () => number;
 }): StickerEnemy[] {
   const {
@@ -327,6 +363,7 @@ function placeEnemiesCleanly(params: {
     traps,
     hazards,
     updrafts,
+    keys,
     rng,
   } = params;
   if (enemyCount <= 0) {
@@ -357,6 +394,13 @@ function placeEnemiesCleanly(params: {
           Math.abs(cp.y - p.y) <= 24
       );
       if (hasCheckpoint) return false;
+      const hasKey = (keys ?? []).some(
+        (k) =>
+          k.x >= p.x - 16 &&
+          k.x <= p.x + p.w + 16 &&
+          Math.abs(k.y - p.y) <= 72
+      );
+      if (hasKey) return false;
       const hasInteractive =
         (switches ?? []).some(
           (sw) => sw.x >= p.x - 12 && sw.x <= p.x + p.w + 12 && Math.abs(sw.y - p.y) <= 24
@@ -465,6 +509,13 @@ function placeEnemiesCleanly(params: {
     if (
       (checkpoints ?? []).some(
         (cp) => Math.hypot(fx - cp.x, fy - (cp.y - 36)) < 120
+      )
+    ) {
+      continue;
+    }
+    if (
+      (keys ?? []).some(
+        (k) => Math.hypot(fx + w / 2 - (k.x + 12), fy + h / 2 - (k.y + 12)) < 90
       )
     ) {
       continue;
@@ -2388,6 +2439,7 @@ function buildModularRunOrObbyAct(
     traps,
     hazards,
     updrafts,
+    keys,
     rng,
   });
 
@@ -2974,6 +3026,7 @@ function buildTowerAct(
     traps,
     hazards: [],
     updrafts,
+    keys,
     rng,
   });
 
@@ -3040,7 +3093,7 @@ function buildBossAct(
   difficulty: "easy" | "normal" | "hard",
   fallbackBossName: string,
   rng: () => number,
-  seed: number
+  _seed: number
 ): StickerActDef {
   const pal = resolveActPalette(actBp);
   const worldWidth = 1120;
@@ -3048,80 +3101,13 @@ function buildBossAct(
   const groundY = 420;
   const hp = difficulty === "easy" ? 6 : difficulty === "hard" ? 10 : 8;
 
-  const biomeBias = actBp.biome.charCodeAt(0) + actBp.biome.length;
-  const arenaVariant = Math.abs(seed + biomeBias + index) % 5;
-  const platforms: StickerPlatform[] = [];
+  // Clean flat boss arena: straight floor, boss, and hero only (no obstacles, bounces, updrafts, or ?-blocks)
+  const platforms: StickerPlatform[] = [
+    { id: `a${index}-arena`, x: 0, y: groundY, w: worldWidth, h: 60, kind: "solid" },
+  ];
   const hazards: StickerHazard[] = [];
-  const updrafts: StickerUpdraft[] = [];
-
-  if (arenaVariant === 1) {
-    // 3 solid islands with narrow canyon gaps + bounce bridges (no vertical wall pillars)
-    platforms.push(
-      { id: `a${index}-i1`, x: 0, y: groundY, w: 320, h: 60, kind: "solid" },
-      { id: `a${index}-i2`, x: 375, y: groundY, w: 340, h: 60, kind: "solid" },
-      { id: `a${index}-i3`, x: 770, y: groundY, w: 350, h: 60, kind: "solid" },
-      { id: `a${index}-ml`, x: 205, y: 310, w: 155, h: 22, kind: "solid" },
-      { id: `a${index}-mr`, x: 640, y: 310, w: 155, h: 22, kind: "solid" },
-      { id: `a${index}-b1`, x: 245, y: groundY - 16, w: 58, h: 16, kind: "bounce" },
-      { id: `a${index}-b2`, x: 790, y: groundY - 16, w: 58, h: 16, kind: "bounce" }
-    );
-    hazards.push(
-      { x: 324, y: 454, w: 48, h: 26 },
-      { x: 719, y: 454, w: 48, h: 26 }
-    );
-  } else if (arenaVariant === 2) {
-    // Updraft twin-ledges for smooth aerial boss stomps (kept far away from spawn & checkpoint!)
-    platforms.push(
-      { id: `a${index}-arena`, x: 0, y: groundY, w: worldWidth, h: 60, kind: "solid" },
-      { id: `a${index}-ul`, x: 145, y: 310, w: 170, h: 22, kind: "solid" },
-      { id: `a${index}-ur`, x: 685, y: 310, w: 170, h: 22, kind: "solid" },
-      { id: `a${index}-uc`, x: 430, y: 214, w: 160, h: 22, kind: "solid" }
-    );
-    updrafts.push(
-      { id: `a${index}-u1`, x: 336, y: 175, w: 72, h: 235, power: 1480 },
-      { id: `a${index}-u2`, x: 882, y: 175, w: 72, h: 235, power: 1480 }
-    );
-  } else if (arenaVariant === 3) {
-    // Moving decks arena + central bounce pad for aerial dive-stomps (no vertical wall pillars)
-    platforms.push(
-      { id: `a${index}-arena`, x: 0, y: groundY, w: worldWidth, h: 60, kind: "solid" },
-      { id: `a${index}-md1`, x: 200, y: 310, w: 150, h: 22, kind: "moving", moveAxis: "x", moveRange: 48, moveSpeed: 58 },
-      { id: `a${index}-md2`, x: 660, y: 256, w: 150, h: 22, kind: "moving", moveAxis: "y", moveRange: 34, moveSpeed: 52 },
-      { id: `a${index}-mb`, x: 480, y: groundY - 16, w: 62, h: 16, kind: "bounce" }
-    );
-  } else if (arenaVariant === 4) {
-    // Sky terraces with clean elevated ?-block above right terrace (far away from spawn/checkpoint!)
-    platforms.push(
-      { id: `a${index}-arena`, x: 0, y: groundY, w: worldWidth, h: 60, kind: "solid" },
-      { id: `a${index}-tl`, x: 130, y: 310, w: 165, h: 22, kind: "solid" },
-      { id: `a${index}-tc`, x: 425, y: 214, w: 170, h: 22, kind: "solid" },
-      { id: `a${index}-tr`, x: 700, y: 310, w: 165, h: 22, kind: "solid" },
-      { id: `a${index}-qb1`, x: 758, y: 204, w: 46, h: 36, kind: "qblock", qReward: "heart" }
-    );
-  } else {
-    // Variant 0: Classic wide stair arena + 2 side bounces
-    platforms.push(
-      { id: `a${index}-arena`, x: 0, y: groundY, w: worldWidth, h: 60, kind: "solid" },
-      { id: `a${index}-bl`, x: 120, y: 310, w: 160, h: 22, kind: "solid" },
-      { id: `a${index}-bm`, x: 420, y: 214, w: 180, h: 22, kind: "solid" },
-      { id: `a${index}-br`, x: 705, y: 310, w: 160, h: 22, kind: "solid" },
-      { id: `a${index}-bb1`, x: 310, y: groundY - 16, w: 58, h: 16, kind: "bounce" },
-      { id: `a${index}-bb2`, x: 642, y: groundY - 16, w: 58, h: 16, kind: "bounce" }
-    );
-  }
-
   const spawn = { x: 70, y: groundY - 60 };
   const goal = { x: 1010, y: groundY - 64 };
-  const checkpoints: Array<{ id: string; x: number; y: number }> = [];
-
-  sanitizeActGeometry({
-    platforms,
-    updrafts,
-    checkpoints,
-    spawn,
-    goal,
-    worldWidth,
-  });
 
   return {
     index,
@@ -3131,7 +3117,6 @@ function buildBossAct(
     biome: actBp.biome,
     twist: actBp.twist ?? "boss_rush",
     storyBubble: (actBp.storyBubble ?? actBp.introLine).slice(0, 88),
-    ...(actBp.meteors ? { meteors: true } : {}),
     ...pal,
     worldWidth,
     worldHeight,
@@ -3141,8 +3126,7 @@ function buildBossAct(
     hazards,
     enemies: [],
     items: [],
-    checkpoints,
-    ...(updrafts.length > 0 ? { updrafts } : {}),
+    checkpoints: [],
     boss: {
       name: (actBp.bossName?.trim() || `Босс ${fallbackBossName}`).slice(0, 40),
       x: 720,

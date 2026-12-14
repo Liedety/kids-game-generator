@@ -380,53 +380,85 @@ function initActState(
   const act = game.acts[safeIndex]!;
 
   const isBossAct = act.archetype === "boss";
+  const bossGroundY = act.boss ? act.boss.y + act.boss.h : act.worldHeight - 60;
 
-  const platforms: RuntimePlatform[] = act.platforms
-    .filter((p) => !(isBossAct && (p.kind === "breakable" || p.kind === "bridge")))
-    .map((p, idx) => ({
-      ...p,
-      baseX: p.x,
-      baseY: p.y,
-      curX: p.x,
-      curY: p.y,
-      dx: 0,
-      dy: 0,
-      phase: idx * 0.9,
-      crumbleState: "idle",
-      crumbleTimer: 0,
-      qUsed: false,
-      qBumpTimer: 0,
-      crumbleFallAnim: 0,
-      crumbleRespawnAnim: 0,
-      crumbleDustTimer: 0,
-      bounceAnimTimer: 0,
-      broken: false,
-      bridgeOpen: p.kind === "bridge" ? !p.triggerId : true,
-      bridgeAnim: p.kind === "bridge" && p.triggerId ? 0 : 1,
-    }));
+  const platforms: RuntimePlatform[] = isBossAct
+    ? [
+        {
+          id: `a${act.index}-arena`,
+          x: 0,
+          y: bossGroundY,
+          w: act.worldWidth,
+          h: 60,
+          kind: "solid",
+          baseX: 0,
+          baseY: bossGroundY,
+          curX: 0,
+          curY: bossGroundY,
+          dx: 0,
+          dy: 0,
+          phase: 0,
+          crumbleState: "idle",
+          crumbleTimer: 0,
+          qUsed: false,
+          qBumpTimer: 0,
+          crumbleFallAnim: 0,
+          crumbleRespawnAnim: 0,
+          crumbleDustTimer: 0,
+          bounceAnimTimer: 0,
+          broken: false,
+          bridgeOpen: true,
+          bridgeAnim: 1,
+        },
+      ]
+    : act.platforms.map((p, idx) => ({
+        ...p,
+        baseX: p.x,
+        baseY: p.y,
+        curX: p.x,
+        curY: p.y,
+        dx: 0,
+        dy: 0,
+        phase: idx * 0.9,
+        crumbleState: "idle",
+        crumbleTimer: 0,
+        qUsed: false,
+        qBumpTimer: 0,
+        crumbleFallAnim: 0,
+        crumbleRespawnAnim: 0,
+        crumbleDustTimer: 0,
+        bounceAnimTimer: 0,
+        broken: false,
+        bridgeOpen: p.kind === "bridge" ? !p.triggerId : true,
+        bridgeAnim: p.kind === "bridge" && p.triggerId ? 0 : 1,
+      }));
 
-  // Separate any floating ledge overlapping the goal portal (e.g. boss arena right shelf)
-  for (const p of platforms) {
-    if (
-      p.kind === "solid" &&
-      p.h < 40 &&
-      p.curX < act.goal.x + 46 &&
-      p.curX + p.w > act.goal.x - 16 &&
-      p.curY < act.goal.y + 52 &&
-      p.curY + p.h > act.goal.y - 16
-    ) {
-      const shiftedX = Math.max(24, act.goal.x - p.w - 42);
-      p.x = shiftedX;
-      p.baseX = shiftedX;
-      p.curX = shiftedX;
+  // Separate any floating ledge overlapping the goal portal on non-boss acts
+  if (!isBossAct) {
+    for (const p of platforms) {
+      if (
+        p.kind === "solid" &&
+        p.h < 40 &&
+        p.curX < act.goal.x + 46 &&
+        p.curX + p.w > act.goal.x - 16 &&
+        p.curY < act.goal.y + 52 &&
+        p.curY + p.h > act.goal.y - 16
+      ) {
+        const shiftedX = Math.max(24, act.goal.x - p.w - 42);
+        p.x = shiftedX;
+        p.baseX = shiftedX;
+        p.curX = shiftedX;
+      }
     }
   }
 
-  const updrafts: RuntimeUpdraft[] = (act.updrafts ?? []).map((u) => ({ ...u }));
-  const keys: RuntimeKey[] = (act.keys ?? []).map((k) => ({
-    ...k,
-    collected: false,
-  }));
+  const updrafts: RuntimeUpdraft[] = isBossAct ? [] : (act.updrafts ?? []).map((u) => ({ ...u }));
+  const keys: RuntimeKey[] = isBossAct
+    ? []
+    : (act.keys ?? []).map((k) => ({
+        ...k,
+        collected: false,
+      }));
   const switches: RuntimeSwitch[] = isBossAct
     ? []
     : (act.switches ?? []).map((sw) => ({
@@ -491,41 +523,6 @@ function initActState(
           ch.x <= p.x + p.w + 130
         ) {
           ch.y += dy;
-        }
-      }
-    }
-  }
-
-  // Runtime auto-lift for legacy low boss-arena platforms so the boss walks cleanly underneath
-  if (isBossAct && act.boss) {
-    const bossClearBottom = act.boss.y - 10;
-    let maxLiftApplied = 0;
-    const liftedIds = new Set<string>();
-    const lowerLiftedBottoms: number[] = [];
-
-    for (const p of platforms) {
-      if (p.h >= 40 || p.kind === "bounce" || p.kind === "boost") continue;
-      const yRange = p.kind === "moving" && p.moveAxis === "y" ? (p.moveRange ?? 38) : 0;
-      const lowestBottom = p.y + p.h + yRange;
-      if (lowestBottom > bossClearBottom) {
-        const lift = lowestBottom - bossClearBottom;
-        p.y -= lift;
-        p.baseY -= lift;
-        p.curY -= lift;
-        liftedIds.add(p.id);
-        lowerLiftedBottoms.push(p.y);
-        maxLiftApplied = Math.max(maxLiftApplied, lift);
-      }
-    }
-    if (maxLiftApplied > 0) {
-      for (const p of platforms) {
-        if (liftedIds.has(p.id) || p.h >= 40 || p.kind === "bounce" || p.kind === "boost") continue;
-        const tooCloseToLower = lowerLiftedBottoms.some((ly) => Math.abs(ly - (p.y + p.h)) < 74);
-        if (tooCloseToLower) {
-          const nextY = Math.max(150, p.y - maxLiftApplied);
-          p.y = nextY;
-          p.baseY = nextY;
-          p.curY = nextY;
         }
       }
     }
@@ -659,17 +656,19 @@ function initActState(
     }
   }
 
-  const enemies: RuntimeEnemy[] = act.enemies.map((e, idx) => ({
-    ...e,
-    baseX: e.x,
-    baseY: e.y,
-    behavior: e.behavior ?? (e.fly ? "fly" : "patrol"),
-    vy: 0,
-    actionTimer: 1.1 + (idx % 3) * 0.45,
-    dir: idx % 2 === 0 ? 1 : -1,
-    alive: true,
-    bobPhase: idx * 1.1,
-  }));
+  const enemies: RuntimeEnemy[] = isBossAct
+    ? []
+    : act.enemies.map((e, idx) => ({
+        ...e,
+        baseX: e.x,
+        baseY: e.y,
+        behavior: e.behavior ?? (e.fly ? "fly" : "patrol"),
+        vy: 0,
+        actionTimer: 1.1 + (idx % 3) * 0.45,
+        dir: idx % 2 === 0 ? 1 : -1,
+        alive: true,
+        bobPhase: idx * 1.1,
+      }));
 
   const items: RuntimeItem[] = isBossAct
     ? []
@@ -1008,6 +1007,62 @@ function initActState(
     } else if (leftSpace >= 24) {
       const minX = host.x + 10;
       const maxX = conflictCp.x - 60 - en.w;
+      if (maxX > minX + 12) {
+        en.baseX = Math.round((minX + maxX) / 2);
+        en.x = en.baseX;
+        en.range = Math.min(en.range, Math.max(12, Math.floor((maxX - minX) / 2)));
+      } else {
+        enemies.splice(i, 1);
+      }
+    } else {
+      enemies.splice(i, 1);
+    }
+  }
+
+  // De-conflict enemies from keys on legacy saved games
+  for (let i = enemies.length - 1; i >= 0; i -= 1) {
+    const en = enemies[i]!;
+    const hitKey = keys.find((k) => {
+      const kx = k.x + 12;
+      const ky = k.y + 12;
+      const eCy = en.baseY + en.h / 2;
+      if (en.fly) {
+        return Math.hypot(en.baseX + en.w / 2 - kx, eCy - ky) < 64;
+      }
+      return (
+        Math.abs(eCy - ky) <= 56 &&
+        kx >= en.baseX - en.range - 26 &&
+        kx <= en.baseX + en.w + en.range + 26
+      );
+    });
+    if (!hitKey) continue;
+    if (en.fly) {
+      enemies.splice(i, 1);
+      continue;
+    }
+    const host = platforms.find(
+      (p) =>
+        p.kind === "solid" &&
+        en.baseX + en.w / 2 >= p.x - 8 &&
+        en.baseX + en.w / 2 <= p.x + p.w + 8 &&
+        Math.abs(p.y - (en.baseY + en.h)) <= 12
+    );
+    if (!host || host.w < 240) {
+      enemies.splice(i, 1);
+      continue;
+    }
+    const kx = hitKey.x + 12;
+    const leftSpace = kx - 52 - (host.x + 10);
+    const rightSpace = host.x + host.w - en.w - 10 - (kx + 52);
+    if (rightSpace >= 24 && rightSpace >= leftSpace) {
+      const minX = kx + 52;
+      const maxX = host.x + host.w - en.w - 10;
+      en.baseX = Math.round((minX + maxX) / 2);
+      en.x = en.baseX;
+      en.range = Math.min(en.range, Math.max(12, Math.floor((maxX - minX) / 2)));
+    } else if (leftSpace >= 24) {
+      const minX = host.x + 10;
+      const maxX = kx - 52 - en.w;
       if (maxX > minX + 12) {
         en.baseX = Math.round((minX + maxX) / 2);
         en.x = en.baseX;
@@ -1723,133 +1778,6 @@ function snapXToArenaGround(
     }
   }
   return Math.round(bestX);
-}
-
-function spawnPhase2BonusQBlock(world: StickerWorldState, b: RuntimeBoss): void {
-  if (b.phase2BonusSpawned || world.lives >= world.maxLives) return;
-  b.phase2BonusSpawned = true;
-
-  const { act, player } = world;
-  const qbW = 46;
-  const qbH = 36;
-  const groundY = b.baseY + b.h;
-  const minY = 84;
-  const maxY = Math.min(groundY - 122, b.baseY - qbH - 12);
-  if (maxY < minY) return;
-
-  const isCleanSpot = (cx: number, cy: number): boolean => {
-    if (cx < 72 || cx + qbW > act.worldWidth - 72 || cy < minY || cy > maxY) {
-      return false;
-    }
-    const midX = cx + qbW / 2;
-    const midY = cy + qbH / 2;
-    if (Math.hypot(midX - (act.spawn.x + 17), midY - (act.spawn.y + 22)) < 165) {
-      return false;
-    }
-    if (rectsOverlap(cx - 8, cy - 8, qbW + 16, qbH + 16, player.x, player.y, player.w, player.h)) {
-      return false;
-    }
-    const hitsPlat = world.platforms.some((p) => {
-      if (p.broken) return false;
-      // Never obstruct the vertical launch lane above a bounce pad
-      if (
-        p.kind === "bounce" &&
-        cx + qbW + 10 > p.baseX &&
-        cx - 10 < p.baseX + p.w &&
-        cy < p.baseY
-      ) {
-        return true;
-      }
-      const rx = p.kind === "moving" && p.moveAxis === "x" ? (p.moveRange ?? 60) : 0;
-      const ry = p.kind === "moving" && p.moveAxis === "y" ? (p.moveRange ?? 48) : 0;
-      const topClear = p.kind === "moving" ? 54 : 12;
-      return (
-        cx + qbW + 12 > p.baseX - rx &&
-        cx - 12 < p.baseX + p.w + rx &&
-        cy + qbH + topClear > p.baseY - ry &&
-        cy - 12 < p.baseY + p.h + ry
-      );
-    });
-    if (hitsPlat) return false;
-
-    const hitsUpdraft = world.updrafts.some(
-      (u) =>
-        cx + qbW + 12 > u.x &&
-        cx - 12 < u.x + u.w &&
-        cy + qbH + 12 > u.y &&
-        cy - 12 < u.y + u.h
-    );
-    if (hitsUpdraft) return false;
-
-    return true;
-  };
-
-  const candidates: Array<{ x: number; y: number }> = [];
-  const arenaMidX = act.worldWidth * 0.5;
-  const elevatedLedges = world.platforms
-    .filter(
-      (p) =>
-        p.kind === "solid" &&
-        p.h < 40 &&
-        p.w >= 110 &&
-        p.baseY >= 190 &&
-        p.baseY <= groundY - 60
-    )
-    .sort(
-      (a, c) =>
-        Math.abs(a.baseX + a.w / 2 - arenaMidX) - Math.abs(c.baseX + c.w / 2 - arenaMidX)
-    );
-
-  for (const ledge of elevatedLedges) {
-    const baseCx = Math.round(ledge.baseX + (ledge.w - qbW) / 2);
-    const cy = Math.round(ledge.baseY - 104);
-    candidates.push({ x: baseCx, y: cy });
-    candidates.push({ x: baseCx - 48, y: cy });
-    candidates.push({ x: baseCx + 48, y: cy });
-  }
-
-  const singleJumpY = Math.min(maxY, Math.max(minY, groundY - 136));
-  for (const ry of [singleJumpY, 204, 248, 224, 148]) {
-    for (const frac of [0.54, 0.42, 0.62, 0.34, 0.72, 0.25]) {
-      candidates.push({ x: Math.round(act.worldWidth * frac - qbW / 2), y: ry });
-    }
-  }
-
-  const chosen = candidates.find((c) => isCleanSpot(c.x, c.y));
-  if (!chosen) return;
-
-  const reward: StickerQBlockReward =
-    world.lives <= 1 || player.hasShield ? "heart" : "shield";
-  world.platforms.push({
-    id: "phase2-bonus-qb",
-    x: chosen.x,
-    y: chosen.y,
-    w: qbW,
-    h: qbH,
-    kind: "qblock",
-    qReward: reward,
-    baseX: chosen.x,
-    baseY: chosen.y,
-    curX: chosen.x,
-    curY: chosen.y,
-    dx: 0,
-    dy: 0,
-    phase: 0,
-    crumbleState: "idle",
-    crumbleTimer: 0,
-    qUsed: false,
-    qBumpTimer: 0.26,
-    crumbleFallAnim: 0,
-    crumbleRespawnAnim: 0,
-    crumbleDustTimer: 0,
-    bounceAnimTimer: 0,
-    broken: false,
-    bridgeOpen: true,
-    bridgeAnim: 1,
-  });
-  spawnRing(world, chosen.x + qbW / 2, chosen.y + qbH / 2, 42, "#FACC15", 0.34);
-  spawnParticles(world, chosen.x + qbW / 2, chosen.y + qbH / 2, "#00A896", 12, 160);
-  spawnPopup(world, chosen.x + qbW / 2, chosen.y - 12, "БОНУС!", "#00A896");
 }
 
 function spawnSafeColumnPattern(
@@ -2913,7 +2841,7 @@ export function stepStickerWorld(
     }
   }
 
-  if (act.meteors) {
+  if (act.meteors && act.archetype !== "boss") {
     world.meteorSpawnTimer -= dt;
     if (world.meteorSpawnTimer <= 0) {
       world.meteorSpawnTimer = 1.65;
@@ -2940,25 +2868,27 @@ export function stepStickerWorld(
     }
   }
 
-  // 4. Hazards
-  for (const hz of act.hazards) {
-    if (
-      rectsOverlap(
-        player.x + 4,
-        player.y + 4,
-        player.w - 8,
-        player.h - 4,
-        hz.x + 2,
-        hz.y + 2,
-        hz.w - 4,
-        hz.h - 2
-      )
-    ) {
-      damagePlayer(world);
-      if (world.status === "playing") {
-        player.vy = -game.jumpPower * 0.65;
+  // 4. Hazards (disabled on flat boss arenas)
+  if (act.archetype !== "boss") {
+    for (const hz of act.hazards) {
+      if (
+        rectsOverlap(
+          player.x + 4,
+          player.y + 4,
+          player.w - 8,
+          player.h - 4,
+          hz.x + 2,
+          hz.y + 2,
+          hz.w - 4,
+          hz.h - 2
+        )
+      ) {
+        damagePlayer(world);
+        if (world.status === "playing") {
+          player.vy = -game.jumpPower * 0.65;
+        }
+        break;
       }
-      break;
     }
   }
 
@@ -3185,7 +3115,7 @@ export function stepStickerWorld(
         trap.fireCooldown = trap.period ?? 3.2;
         trap.state = "active";
         trap.anim = 0;
-        if (Math.abs(player.x - trap.x) <= 620) {
+        if (Math.abs(player.x - trap.x) <= 480 && Math.abs(player.y - (trap.y - 16)) <= 170) {
           const dir = trap.dir ?? -1;
           world.projectiles.push({
             x: trap.x + dir * 18,
@@ -3230,7 +3160,8 @@ export function stepStickerWorld(
     } else if (en.behavior === "shooter") {
       en.actionTimer -= dt;
       const dist = Math.abs(player.x - en.x);
-      if (en.actionTimer <= 0 && dist < 420) {
+      const dy = Math.abs(player.y - en.y);
+      if (en.actionTimer <= 0 && dist < 380 && dy <= 165) {
         en.actionTimer = 2.25;
         const aimDir = player.x < en.x ? -1 : 1;
         world.projectiles.push({
@@ -3322,7 +3253,6 @@ export function stepStickerWorld(
     spawnRing(w, bCx, bCy, 62, "#DC2626", 0.34);
     spawnParticles(w, bCx, bCy, "#FF5A36", 16, 200);
     setBossTaunt(b, BOSS_PHASE2_TAUNTS[b.pattern], 2.2, true);
-    spawnPhase2BonusQBlock(w, b);
   }
 
   function applyBossDamage(
@@ -3460,14 +3390,14 @@ export function stepStickerWorld(
     const groundY = b.baseY + b.h;
     const minX = 44;
     const maxX = Math.max(minX + 60, act.worldWidth - b.w - 44);
-    const hoverY = Math.max(76, b.baseY - 196);
+    const hoverY = Math.max(96, b.baseY - 148);
     const pCx = player.x + player.w / 2;
     const bCx = b.x + b.w / 2;
     const bCy = b.y + b.h / 2;
     const toPlayer = pCx - bCx;
     const absDist = Math.abs(toPlayer);
     const isPhase2 = b.phase === 2;
-    const speedMul = isPhase2 ? 1.24 : 1;
+    const speedMul = isPhase2 ? 1.14 : 1;
 
     // Anti-camping vertical awareness for grounded bosses
     if (b.pattern !== "swoop" && player.y + player.h < b.y - 24) {
@@ -3493,7 +3423,7 @@ export function stepStickerWorld(
       }
       if (b.stunTimer <= 0) {
         b.state = "chase";
-        b.timer = isPhase2 ? 0.56 : 0.78;
+        b.timer = isPhase2 ? 0.82 : 1.1;
         b.vx = 0;
       }
     } else if (b.state === "chase") {
@@ -3503,15 +3433,15 @@ export function stepStickerWorld(
         b.vy = 0;
         if (b.x <= minX + 36) b.dir = 1;
         else if (b.x >= maxX - 36) b.dir = -1;
-        b.vx = b.dir * (isPhase2 ? 205 : 170);
+        b.vx = b.dir * (isPhase2 ? 165 : 140);
         b.x = clamp(b.x + b.vx * dt, minX, maxX);
       } else {
         b.dir = toPlayer >= 0 ? 1 : -1;
         if (b.pattern === "shoot" || b.pattern === "laser") {
           const moveSign = absDist > 320 ? b.dir : absDist < 170 ? -b.dir : 0;
-          b.vx = moveSign * 110 * speedMul;
+          b.vx = moveSign * 94 * speedMul;
         } else {
-          b.vx = b.dir * (b.pattern === "charge" ? 96 : 108) * speedMul;
+          b.vx = b.dir * (b.pattern === "charge" ? 82 : 92) * speedMul;
         }
         const nextBx = clamp(b.x + b.vx * dt, minX, maxX);
         if (b.y >= b.baseY - 2 && !hasGroundAt(nextBx + b.w / 2)) {
@@ -3519,7 +3449,7 @@ export function stepStickerWorld(
         }
         b.x = nextBx;
 
-        if (b.campTimer > 1.9) {
+        if (b.campTimer > 2.6) {
           b.campTimer = 0;
           if (b.pattern === "shoot" || b.pattern === "laser") {
             const dx = pCx - bCx;
@@ -3528,16 +3458,16 @@ export function stepStickerWorld(
             world.projectiles.push({
               x: bCx,
               y: b.y + b.h * 0.45,
-              vx: (dx / mag) * 255 * speedMul,
-              vy: (dy / mag) * 255 * speedMul,
+              vx: (dx / mag) * 205 * speedMul,
+              vy: (dy / mag) * 205 * speedMul,
               r: 9,
               fromPlayer: false,
               ttl: 2.3,
             });
             world.sfxEvents.push("shoot");
           } else if (b.y >= b.baseY - 2) {
-            b.vy = -505;
-            b.vx = b.dir * clamp(absDist * 0.9, 110, 225);
+            b.vy = -495;
+            b.vx = b.dir * clamp(absDist * 0.85, 100, 195);
           }
         }
       }
@@ -3548,12 +3478,12 @@ export function stepStickerWorld(
         if (b.pattern === "hop") {
           if (b.attackStep % 2 === 0) {
             b.attackSubKind = "hop_slam";
-            b.telegraph = isPhase2 ? 0.38 : 0.44;
+            b.telegraph = isPhase2 ? 0.5 : 0.58;
             b.comboCount = isPhase2 ? 2 : 1;
             setBossTaunt(b, "Лови волну!", 1.5);
           } else {
             b.attackSubKind = "ceiling_lasers";
-            const warn = isPhase2 ? 0.84 : 0.88;
+            const warn = isPhase2 ? 1.02 : 1.08;
             b.telegraph = warn;
             spawnSafeColumnPattern(
               world,
@@ -3571,11 +3501,11 @@ export function stepStickerWorld(
           if (!isPhase2 || b.attackStep % 2 === 0) {
             b.attackSubKind = "charge_ram";
             b.dir = toPlayer >= 0 ? 1 : -1;
-            b.telegraph = isPhase2 ? 0.8 : 0.84;
+            b.telegraph = isPhase2 ? 0.94 : 1.02;
             setBossTaunt(b, "Берегись тарана!", 1.6);
           } else {
             b.attackSubKind = "floor_geysers";
-            const warn = 0.88;
+            const warn = 1.06;
             b.telegraph = warn;
             spawnSafeColumnPattern(world, "floor_geyser", 4, 52, warn, 0.48, "#F97316");
             setBossTaunt(b, "Пол вспыхнет!", 1.7);
@@ -3585,7 +3515,7 @@ export function stepStickerWorld(
           if (b.attackStep % 2 === 0) {
             b.attackSubKind = isPhase2 ? "teleport_hop" : "fan_volley";
             if (isPhase2) {
-              // Phase 2 teleport-hop to a solid grounded spot (both feet clear of canyon lips!)
+              // Phase 2 teleport-hop to a solid grounded spot
               const oldCx = bCx;
               const oldCy = bCy;
               const candidates = [
@@ -3617,17 +3547,17 @@ export function stepStickerWorld(
                 world.sfxEvents.push("teleport");
               }
               b.dir = pCx >= b.x + b.w / 2 ? 1 : -1;
-              b.telegraph = 0.46;
+              b.telegraph = 0.6;
               setBossTaunt(b, "Угадай, где я!", 1.6);
             } else {
               b.dir = toPlayer >= 0 ? 1 : -1;
-              b.telegraph = 0.42;
+              b.telegraph = 0.58;
               setBossTaunt(b, "Лови залп!", 1.5);
             }
           } else {
             b.attackSubKind = "aimed_laser";
             b.dir = toPlayer >= 0 ? 1 : -1;
-            const warn = 0.85;
+            const warn = 1.04;
             b.telegraph = warn;
             const beamH = 26;
             const lockY = clamp(
@@ -3660,13 +3590,13 @@ export function stepStickerWorld(
         } else if (b.pattern === "swoop") {
           if (b.attackStep % 2 === 0) {
             b.attackSubKind = "bomb_run";
-            b.telegraph = 0.34;
+            b.telegraph = 0.5;
             b.comboCount = isPhase2 ? 4 : 3;
-            b.subTimer = 0.06;
+            b.subTimer = 0.08;
             setBossTaunt(b, "Сбрасываю бомбы!", 1.7);
           } else {
             b.attackSubKind = "swoop_dive";
-            b.telegraph = isPhase2 ? 0.8 : 0.84;
+            b.telegraph = isPhase2 ? 0.96 : 1.04;
             b.swoopStartX = b.x;
             const rawTargetX = b.x < act.worldWidth * 0.5 ? maxX - 44 : minX + 44;
             const snappedMid = snapXToArenaGround(
@@ -3690,7 +3620,7 @@ export function stepStickerWorld(
               spawnRing(world, bCx, bCy, 56, "#22D3EE", 0.3);
             }
             b.attackSubKind = "laser_columns";
-            const warn = isPhase2 ? 0.84 : 0.88;
+            const warn = isPhase2 ? 1.02 : 1.08;
             b.telegraph = warn;
             spawnSafeColumnPattern(
               world,
@@ -3704,16 +3634,16 @@ export function stepStickerWorld(
             setBossTaunt(b, "Лазерный шторм!", 1.7);
           } else {
             b.attackSubKind = "energy_waves";
-            const warn = 0.82;
+            const warn = 1.02;
             b.telegraph = warn;
             b.comboCount = isPhase2 ? 1 : 0;
-            b.subTimer = 0.22;
+            b.subTimer = 0.28;
             const waveOffset = Math.round(b.w * 0.5 + 14);
             spawnBossShockwavePair(
               world,
               bCx,
               groundY,
-              isPhase2 ? 250 : 215,
+              isPhase2 ? 200 : 175,
               warn,
               "#22D3EE",
               waveOffset
@@ -3745,23 +3675,23 @@ export function stepStickerWorld(
 
         if (b.pattern === "hop") {
           if (b.attackSubKind === "hop_slam") {
-            b.vy = isPhase2 ? -515 : -475;
-            b.vx = b.dir * clamp(absDist * 1.05, 130, 265) * speedMul;
-            b.timer = 1.35;
+            b.vy = isPhase2 ? -505 : -465;
+            b.vx = b.dir * clamp(absDist * 0.95, 115, 225) * speedMul;
+            b.timer = 1.45;
           } else {
             // ceiling_lasers firing now
-            b.vy = -260;
+            b.vy = -250;
             b.vx = 0;
-            b.timer = 0.46;
+            b.timer = 0.52;
           }
         } else if (b.pattern === "charge") {
           if (b.attackSubKind === "charge_ram") {
-            b.vx = b.dir * (isPhase2 ? 440 : 380);
-            b.timer = 3.2;
+            b.vx = b.dir * (isPhase2 ? 350 : 305);
+            b.timer = 3.4;
           } else {
             // floor_geysers erupting now
             b.vx = 0;
-            b.timer = 0.52;
+            b.timer = 0.56;
           }
         } else if (b.pattern === "shoot") {
           if (b.attackSubKind === "aimed_laser") {
@@ -3771,7 +3701,7 @@ export function stepStickerWorld(
             // Fan volley (3 shots in Phase 1, 4 shots in Phase 2)
             const aimX = toPlayer >= 0 ? 1 : -1;
             const angles = isPhase2 ? [-0.36, -0.12, 0.12, 0.36] : [-0.28, 0, 0.28];
-            const spd = isPhase2 ? 270 : 240;
+            const spd = isPhase2 ? 220 : 195;
             for (const ang of angles) {
               world.projectiles.push({
                 x: bCx + aimX * 14,
@@ -3786,20 +3716,20 @@ export function stepStickerWorld(
             world.sfxEvents.push("shoot");
             b.attackStep += 1;
             b.state = "recover";
-            b.timer = isPhase2 ? 0.62 : 0.78;
+            b.timer = isPhase2 ? 0.85 : 1.05;
           }
         } else if (b.pattern === "swoop") {
           if (b.attackSubKind === "bomb_run") {
-            b.vx = b.dir * (isPhase2 ? 245 : 195);
-            b.timer = isPhase2 ? 1.85 : 1.45;
+            b.vx = b.dir * (isPhase2 ? 195 : 155);
+            b.timer = isPhase2 ? 2.25 : 1.85;
           } else {
             b.swoopProgress = 0;
-            b.timer = isPhase2 ? 0.82 : 0.95;
+            b.timer = isPhase2 ? 0.98 : 1.12;
           }
         } else {
           // laser
           b.vx = 0;
-          b.timer = b.attackSubKind === "energy_waves" ? (isPhase2 ? 1.18 : 0.56) : 0.48;
+          b.timer = b.attackSubKind === "energy_waves" ? (isPhase2 ? 1.28 : 0.64) : 0.54;
         }
       }
     } else if (b.state === "attack") {
@@ -3818,7 +3748,7 @@ export function stepStickerWorld(
               world,
               bCx,
               groundY,
-              isPhase2 ? 245 : 210,
+              isPhase2 ? 195 : 170,
               0,
               "#F59E0B",
               Math.round(b.w * 0.5 + 4)
@@ -3826,12 +3756,12 @@ export function stepStickerWorld(
             b.comboCount -= 1;
             if (b.comboCount > 0) {
               b.dir = toPlayer >= 0 ? 1 : -1;
-              b.vy = -495;
-              b.vx = b.dir * clamp(absDist * 1.05, 130, 265) * speedMul;
+              b.vy = -485;
+              b.vx = b.dir * clamp(absDist * 0.95, 115, 225) * speedMul;
             } else {
               b.attackStep += 1;
               b.state = "recover";
-              b.timer = isPhase2 ? 0.55 : 0.72;
+              b.timer = isPhase2 ? 0.82 : 1.02;
             }
           }
         } else if (b.timer <= 0) {
@@ -3839,7 +3769,7 @@ export function stepStickerWorld(
           enterBossStun(
             world,
             b,
-            isPhase2 ? 1.25 : 1.35,
+            isPhase2 ? 1.45 : 1.55,
             "Ой, голова кружится!"
           );
         }
@@ -3866,14 +3796,14 @@ export function stepStickerWorld(
             enterBossStun(
               world,
               b,
-              isPhase2 ? 1.75 : 1.8,
+              isPhase2 ? 1.85 : 1.95,
               hitWall ? "Ой, стена крепкая!" : "Уф, выдохся!"
             );
           }
         } else if (b.timer <= 0) {
           b.attackStep += 1;
           b.state = "recover";
-          b.timer = 0.6;
+          b.timer = 0.9;
         }
       } else if (b.pattern === "shoot") {
         if (b.attackSubKind === "aimed_laser") {
@@ -3888,7 +3818,7 @@ export function stepStickerWorld(
           enterBossStun(
             world,
             b,
-            isPhase2 ? 1.45 : 1.25,
+            isPhase2 ? 1.6 : 1.45,
             "Перезарядка..."
           );
         }
@@ -3910,11 +3840,11 @@ export function stepStickerWorld(
           b.subTimer -= dt;
           if (b.subTimer <= 0 && b.comboCount > 0) {
             b.comboCount -= 1;
-            b.subTimer = isPhase2 ? 0.38 : 0.42;
+            b.subTimer = isPhase2 ? 0.5 : 0.56;
             const rawDropX = clamp(b.x + b.w / 2 + b.vx * 0.14, 72, act.worldWidth - 72);
             const dropX = snapXToArenaGround(world, rawDropX, groundY, 26);
             const dropStartY = b.y + b.h * 0.85;
-            const warn = isPhase2 ? 0.82 : 0.86;
+            const warn = isPhase2 ? 0.98 : 1.04;
             bossHazardSeq += 1;
             world.bossHazards.push({
               id: `bh-${bossHazardSeq}`,
@@ -3938,11 +3868,11 @@ export function stepStickerWorld(
           if (b.comboCount <= 0 && b.timer <= 0) {
             b.attackStep += 1;
             b.state = "recover";
-            b.timer = isPhase2 ? 0.46 : 0.56;
+            b.timer = isPhase2 ? 0.76 : 0.92;
           }
         } else {
           // swoop_dive
-          const diveDuration = isPhase2 ? 0.82 : 0.95;
+          const diveDuration = isPhase2 ? 0.98 : 1.12;
           b.swoopProgress = Math.min(1, b.swoopProgress + dt / diveDuration);
           b.x = clamp(
             b.swoopStartX + (b.swoopTargetX - b.swoopStartX) * b.swoopProgress,
@@ -3961,7 +3891,7 @@ export function stepStickerWorld(
             enterBossStun(
               world,
               b,
-              isPhase2 ? 1.55 : 1.6,
+              isPhase2 ? 1.85 : 1.95,
               "Ой, перегрев!"
             );
           }
@@ -3973,7 +3903,7 @@ export function stepStickerWorld(
           if (b.subTimer <= 0) {
             b.comboCount -= 1;
             const waveOffset = Math.round(b.w * 0.5 + 14);
-            spawnBossShockwavePair(world, bCx, groundY, 255, 0.8, "#38BDF8", waveOffset);
+            spawnBossShockwavePair(world, bCx, groundY, 205, 0.98, "#38BDF8", waveOffset);
           }
         }
         if (b.timer <= 0) {
@@ -3982,12 +3912,12 @@ export function stepStickerWorld(
             enterBossStun(
               world,
               b,
-              isPhase2 ? 1.7 : 1.45,
+              isPhase2 ? 1.85 : 1.65,
               isPhase2 ? "Перегрев! Щит упал!" : "Ой, перегрев!"
             );
           } else {
             b.state = "recover";
-            b.timer = isPhase2 ? 0.5 : 0.62;
+            b.timer = isPhase2 ? 0.78 : 0.96;
           }
         }
       }
@@ -4004,7 +3934,7 @@ export function stepStickerWorld(
       }
       if (b.timer <= 0) {
         b.state = "chase";
-        b.timer = isPhase2 ? 0.55 : 0.78;
+        b.timer = isPhase2 ? 0.82 : 1.1;
       }
     }
 
@@ -4228,7 +4158,16 @@ export function stepStickerWorld(
         }
       }
     } else if (!remove && !pr.fromPlayer) {
-      if (rectsOverlap(pr.x - pr.r, pr.y - pr.r, pr.r * 2, pr.r * 2, player.x, player.y, player.w, player.h)) {
+      const hitObstacle = world.platforms.some(
+        (p) =>
+          !p.broken &&
+          ((p.kind === "solid" && p.h >= 44) || p.kind === "breakable") &&
+          rectsOverlap(pr.x - pr.r, pr.y - pr.r, pr.r * 2, pr.r * 2, p.curX, p.curY, p.w, p.h)
+      );
+      if (hitObstacle) {
+        remove = true;
+        spawnParticles(world, pr.x, pr.y, "#F97316", 4, 85);
+      } else if (rectsOverlap(pr.x - pr.r, pr.y - pr.r, pr.r * 2, pr.r * 2, player.x, player.y, player.w, player.h)) {
         remove = true;
         damagePlayer(world);
       }

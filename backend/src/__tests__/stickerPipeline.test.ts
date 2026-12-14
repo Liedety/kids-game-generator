@@ -1702,7 +1702,7 @@ describe("Sticker Platformer Pipeline & Trends", () => {
     }
   });
 
-  it("R3: removes vertical wall pillars from all 5 boss arena variants and balances normal vs trampoline_chaos bounce frequency", async () => {
+  it("R3: enforces clean flat boss arenas across seeds and balances normal vs trampoline_chaos bounce frequency", async () => {
     const sprites = await generateStickerSprites({
       idea: "космический герой на батутах",
       heroName: "Кот",
@@ -1713,8 +1713,7 @@ describe("Sticker Platformer Pipeline & Trends", () => {
       seed: 313,
     });
 
-    // 1. All 5 boss arena variants across 15 seeds have zero solid walls with h >= 60 && w <= 130
-    const seenBossVariants = new Set<string>();
+    // 1. All boss arenas across 15 seeds are strictly flat (single floor platform, 0 hazards/updrafts/qblocks/meteors)
     for (let seed = 100; seed < 115; seed += 1) {
       const bp = buildOfflineStickerBlueprint({ freeIdea: "битва с боссом" }, seed);
       bp.acts[2]!.archetype = "boss";
@@ -1723,13 +1722,12 @@ describe("Sticker Platformer Pipeline & Trends", () => {
       expect(report.ok).toBe(true);
       expect(report.repairedActs).toEqual([]);
       const bossAct = definition.acts[2]!;
-      const verticalWalls = bossAct.platforms.filter(
-        (p) => p.kind === "solid" && p.h >= 60 && p.w <= 130
-      );
-      expect(verticalWalls).toEqual([]);
-      seenBossVariants.add(bossAct.platforms.map((p) => p.id).join(","));
+      expect(bossAct.platforms).toHaveLength(1);
+      expect(bossAct.platforms[0]!.kind).toBe("solid");
+      expect(bossAct.hazards).toEqual([]);
+      expect(bossAct.updrafts ?? []).toEqual([]);
+      expect(bossAct.meteors).toBeFalsy();
     }
-    expect(seenBossVariants.size).toBeGreaterThanOrEqual(4);
 
     // 2. Normal horizontal bounce avg (< 2.2, >= 1 per act) vs trampoline_chaos horizontal (>= 5.0)
     let normalHorizBounces = 0;

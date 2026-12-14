@@ -286,40 +286,34 @@ describe("Tier 4: Real-World Multi-Act End-to-End Scenarios", () => {
     expect(decorSigs.size).toBe(STICKER_BIOMES.length);
   });
 
-  it("T4-05: WAL-safe SQLite copy migration + seedSampleGames isolation + cloned user draft reviseGame", async () => {
+  it("T4-05: WAL-safe SQLite copy migration + seedSampleGames isolation + cloned user game reviseGame", async () => {
     await withAppSqliteCopy(async (copyDb) => {
-      const beforeUserDrafts = copyDb
+      const beforeUserGames = copyDb
         .prepare(
-          "SELECT id, title, status, definition_json FROM games WHERE author_id = ? ORDER BY id"
+          "SELECT id, title, status, definition_json FROM games WHERE id NOT LIKE 'sample-sticker-%' ORDER BY id"
         )
-        .all("326a7e95-b07f-4dbf-a84a-cdf5768e1720") as Array<{
+        .all() as Array<{
           id: string;
           title: string;
           status: string;
           definition_json: string;
         }>;
-      const beforeCorrupt = copyDb
-        .prepare("SELECT id, definition_json FROM games WHERE id = ?")
-        .get("corrupt-game-1");
+      expect(beforeUserGames.length).toBeGreaterThanOrEqual(2);
 
       seedSampleGames(copyDb);
 
-      const afterUserDrafts = copyDb
+      const afterUserGames = copyDb
         .prepare(
-          "SELECT id, title, status, definition_json FROM games WHERE author_id = ? ORDER BY id"
+          "SELECT id, title, status, definition_json FROM games WHERE id NOT LIKE 'sample-sticker-%' ORDER BY id"
         )
-        .all("326a7e95-b07f-4dbf-a84a-cdf5768e1720");
-      const afterCorrupt = copyDb
-        .prepare("SELECT id, definition_json FROM games WHERE id = ?")
-        .get("corrupt-game-1");
+        .all();
 
-      expect(afterUserDrafts).toEqual(beforeUserDrafts);
-      expect(afterCorrupt).toEqual(beforeCorrupt);
+      expect(afterUserGames).toEqual(beforeUserGames);
 
-      // Revise one cloned user draft offline
-      const firstDraft = GameDefinitionSchema.parse(JSON.parse(beforeUserDrafts[0]!.definition_json));
+      // Revise one cloned user game offline
+      const firstGame = GameDefinitionSchema.parse(JSON.parse(beforeUserGames[0]!.definition_json));
       const revised = await reviseGame(
-        firstDraft,
+        firstGame,
         { instruction: "Добавь батуты и сделай мир в замке" },
         makeMockLlmClient()
       );

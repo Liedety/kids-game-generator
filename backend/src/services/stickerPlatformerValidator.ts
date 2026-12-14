@@ -8,6 +8,7 @@ export interface StickerValidationReport {
   ok: boolean;
   repairedActs: number[];
   actReachable: boolean[];
+  addedBridgesCount: number;
 }
 
 function effectiveYRange(plat: StickerPlatform): { minY: number; maxY: number } {
@@ -635,8 +636,55 @@ function hasRepairSpotConflict(
   by: number,
   w: number,
   h: number,
-  act: StickerActDef
+  act: StickerActDef,
+  strictHeadroom = true
 ): boolean {
+  if (
+    bx < act.spawn.x + 76 &&
+    bx + w > act.spawn.x - 42 &&
+    by + h > act.spawn.y - 28 &&
+    by < act.spawn.y + 68
+  ) {
+    return true;
+  }
+  if (
+    bx < act.goal.x + 68 &&
+    bx + w > act.goal.x - 36 &&
+    by + h > act.goal.y - 28 &&
+    by < act.goal.y + 72
+  ) {
+    return true;
+  }
+  for (const k of act.keys ?? []) {
+    if (bx < k.x + 34 && bx + w > k.x - 24 && by + h > k.y - 24 && by < k.y + 42) {
+      return true;
+    }
+  }
+  for (const cp of act.checkpoints) {
+    if (bx < cp.x + 36 && bx + w > cp.x - 36 && by + h > cp.y - 60 && by < cp.y + 18) {
+      return true;
+    }
+  }
+  for (const sw of act.switches ?? []) {
+    if (bx < sw.x + 36 && bx + w > sw.x - 36 && by + h > sw.y - 36 && by < sw.y + 16) {
+      return true;
+    }
+  }
+  for (const ch of act.chests ?? []) {
+    if (bx < ch.x + 40 && bx + w > ch.x - 40 && by + h > ch.y - 40 && by < ch.y + 16) {
+      return true;
+    }
+  }
+  for (const en of act.enemies) {
+    if (
+      bx < en.x + en.w + 16 &&
+      bx + w > en.x - 16 &&
+      by + h > en.y - 16 &&
+      by < en.y + en.h + 12
+    ) {
+      return true;
+    }
+  }
   for (const hz of act.hazards) {
     if (bx < hz.x + hz.w + 4 && bx + w > hz.x - 4 && by + h > hz.y - 4 && by < hz.y + hz.h + 4) {
       return true;
@@ -675,13 +723,14 @@ function hasRepairSpotConflict(
     }
     const rx = p.kind === "moving" && p.moveAxis === "x" ? (p.moveRange ?? 60) : 0;
     const ry = p.kind === "moving" && p.moveAxis === "y" ? (p.moveRange ?? 48) : 0;
-    const padX = p.kind === "qblock" || p.kind === "breakable" ? 8 : 4;
-    const padY = 8;
+    const padX = p.kind === "qblock" || p.kind === "breakable" ? 8 : 6;
+    const padTop = strictHeadroom ? 44 : 14;
+    const padBot = strictHeadroom ? 30 : 12;
     if (
       bx < p.x + p.w + rx + padX &&
       bx + w > p.x - rx - padX &&
-      by + h > p.y - ry - padY &&
-      by < p.y + p.h + ry + padY
+      by + h > p.y - ry - padTop &&
+      by < p.y + p.h + ry + padBot
     ) {
       return true;
     }
@@ -860,7 +909,7 @@ function repairTargetReachability(
                 };
                 if (!canJumpBetween(pFrom, candPlat, def, nextAct, evalCtx)) continue;
                 if (sharesBridgeColumn(candX, candY, w, nextAct.platforms, allowFarVertical)) continue;
-                if (hasRepairSpotConflict(candX, candY, w, 22, nextAct)) continue;
+                if (hasRepairSpotConflict(candX, candY, w, 22, nextAct, !allowFarVertical)) continue;
 
                 const reachesTarget = canJumpBetween(candPlat, targetPlat, def, nextAct, evalCtx);
                 const unlocksStep =
@@ -938,14 +987,19 @@ export function validateAndRepairStickerPlatformer(
 ): { definition: StickerGameDef; report: StickerValidationReport } {
   const repairedActs: number[] = [];
   const actReachable: boolean[] = [];
+  let addedBridgesCount = 0;
 
   const nextActs = def.acts.map((act, idx) => {
     if (isActReachableBfs(act, def)) {
       actReachable.push(true);
       return act;
     }
+    const prevIds = new Set(act.platforms.map((p) => p.id));
     const fixed = repairActBridges(act, def);
     const nowOk = isActReachableBfs(fixed, def);
+    addedBridgesCount += fixed.platforms.filter(
+      (p) => !prevIds.has(p.id) && p.id.includes("-bridge-")
+    ).length;
     repairedActs.push(idx);
     actReachable.push(nowOk);
     return fixed;
@@ -960,6 +1014,7 @@ export function validateAndRepairStickerPlatformer(
       ok: actReachable.every(Boolean),
       repairedActs,
       actReachable,
+      addedBridgesCount,
     },
   };
 }

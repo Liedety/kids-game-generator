@@ -877,4 +877,34 @@ describe("Sticker Platformer gameGenerator, validator & gameReviser", () => {
       db.close();
     }
   });
+
+  it("R4: reviseGame preserves act archetypes, levelSeed, and flags when making cosmetic/enemy tweaks and ignores generic 'блок' word", async () => {
+    const db = createDbClient(":memory:");
+    try {
+      const base = structuredClone(SAMPLE_GAMES[2]!); // Блок-Крафтер
+      const prevSeed = base.stickerPlatformer!.levelSeed;
+      const prevArchs = base.stickerPlatformer!.acts.map((a) => a.archetype);
+      const brokenLlm = new LlmClient({
+        baseUrl: "http://localhost:11434/v1",
+        maxRetries: 0,
+        fetchImpl: async () => {
+          throw new Error("ECONNREFUSED");
+        },
+      });
+
+      const rev = await reviseGame(
+        base,
+        { instruction: "Сделай ночь с фонариком и убери врагов" },
+        brokenLlm,
+        { db }
+      );
+      const revSp = rev.definition.stickerPlatformer!;
+      expect(revSp.levelSeed).toBe(prevSeed);
+      expect(revSp.acts.map((a) => a.archetype)).toEqual(prevArchs);
+      expect(revSp.acts[2]!.meteors).toBeFalsy();
+      expect(revSp.acts.every((a) => a.enemies.length === 0)).toBe(true);
+    } finally {
+      db.close();
+    }
+  });
 });

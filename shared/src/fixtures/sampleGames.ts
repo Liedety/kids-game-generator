@@ -473,15 +473,15 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
             "groundTop": "#14B8A6",
             "groundBody": "#0F766E",
             "platColor": "#06B6D4",
-            "worldWidth": 5225,
+            "worldWidth": 5008,
             "worldHeight": 640,
             "spawn": {
               "x": 75,
               "y": 485
             },
             "goal": {
-              "x": 5110,
-              "y": 216
+              "x": 4893,
+              "y": 221
             },
             "platforms": [
               {
@@ -706,32 +706,24 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-c5-mid",
-                "x": 4217,
-                "y": 235,
-                "w": 150,
-                "h": 22,
-                "kind": "solid"
-              },
-              {
-                "id": "a1-c5-pk",
-                "x": 4475,
-                "y": 165,
-                "w": 155,
+                "x": 4213,
+                "y": 225,
+                "w": 145,
                 "h": 22,
                 "kind": "solid"
               },
               {
                 "id": "a1-c5-out",
-                "x": 4685,
-                "y": 265,
-                "w": 170,
+                "x": 4463,
+                "y": 270,
+                "w": 175,
                 "h": 26,
                 "kind": "solid"
               },
               {
                 "id": "a1-goalplat",
-                "x": 4925,
-                "y": 280,
+                "x": 4708,
+                "y": 285,
                 "w": 300,
                 "h": 32,
                 "kind": "solid"
@@ -763,8 +755,8 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-ef2",
-                "x": 1042,
-                "y": 179,
+                "x": 997,
+                "y": 75,
                 "w": 48,
                 "h": 48,
                 "speed": 78,
@@ -806,33 +798,38 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-i6",
+                "x": 2536,
+                "y": 186
+              },
+              {
+                "id": "a1-i7",
                 "x": 2785,
                 "y": 331
               },
               {
-                "id": "a1-i7",
+                "id": "a1-i8",
                 "x": 3594,
                 "y": 245
               },
               {
-                "id": "a1-i8",
+                "id": "a1-i9",
                 "x": 4037,
                 "y": 326
               },
               {
-                "id": "a1-i9",
-                "x": 4292,
-                "y": 201
-              },
-              {
                 "id": "a1-i10",
-                "x": 4552,
-                "y": 131
+                "x": 4285,
+                "y": 191
               },
               {
                 "id": "a1-i11",
-                "x": 4770,
-                "y": 231
+                "x": 4550,
+                "y": 236
+              },
+              {
+                "id": "a1-i12",
+                "x": 4783,
+                "y": 251
               }
             ],
             "checkpoints": [
@@ -850,19 +847,19 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
             "updrafts": [
               {
                 "id": "a1-c5-up1",
-                "x": 4125,
-                "y": 223,
+                "x": 4123,
+                "y": 215,
                 "w": 74,
-                "h": 197,
-                "power": 1540
+                "h": 215,
+                "power": 1500
               },
               {
                 "id": "a1-c5-up2",
-                "x": 4383,
-                "y": 151,
+                "x": 4373,
+                "y": 195,
                 "w": 74,
-                "h": 158,
-                "power": 1520
+                "h": 150,
+                "power": 1480
               }
             ],
             "keys": [
@@ -918,46 +915,6 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
                 "w": 1120,
                 "h": 60,
                 "kind": "solid"
-              },
-              {
-                "id": "a2-bl",
-                "x": 120,
-                "y": 310,
-                "w": 160,
-                "h": 22,
-                "kind": "solid"
-              },
-              {
-                "id": "a2-bm",
-                "x": 420,
-                "y": 214,
-                "w": 180,
-                "h": 22,
-                "kind": "solid"
-              },
-              {
-                "id": "a2-br",
-                "x": 705,
-                "y": 310,
-                "w": 160,
-                "h": 22,
-                "kind": "solid"
-              },
-              {
-                "id": "a2-bb1",
-                "x": 310,
-                "y": 404,
-                "w": 58,
-                "h": 16,
-                "kind": "bounce"
-              },
-              {
-                "id": "a2-bb2",
-                "x": 642,
-                "y": 404,
-                "w": 58,
-                "h": 16,
-                "kind": "bounce"
               }
             ],
             "hazards": [],
@@ -1575,17 +1532,17 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               {
                 "id": "a1-twm0",
                 "x": 377,
-                "y": 1304,
+                "y": 1270,
                 "w": 44,
-                "h": 124,
+                "h": 158,
                 "kind": "solid"
               },
               {
                 "id": "a1-twm1",
                 "x": 511,
-                "y": 1304,
+                "y": 1270,
                 "w": 44,
-                "h": 124,
+                "h": 158,
                 "kind": "solid"
               },
               {
@@ -1670,7 +1627,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
                 "speed": 78,
                 "range": 58,
                 "fly": false,
-                "behavior": "patrol"
+                "behavior": "hop"
               },
               {
                 "id": "a1-ef2",
@@ -1784,46 +1741,6 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
                 "w": 1120,
                 "h": 60,
                 "kind": "solid"
-              },
-              {
-                "id": "a2-bl",
-                "x": 120,
-                "y": 310,
-                "w": 160,
-                "h": 22,
-                "kind": "solid"
-              },
-              {
-                "id": "a2-bm",
-                "x": 420,
-                "y": 214,
-                "w": 180,
-                "h": 22,
-                "kind": "solid"
-              },
-              {
-                "id": "a2-br",
-                "x": 705,
-                "y": 310,
-                "w": 160,
-                "h": 22,
-                "kind": "solid"
-              },
-              {
-                "id": "a2-bb1",
-                "x": 310,
-                "y": 404,
-                "w": 58,
-                "h": 16,
-                "kind": "bounce"
-              },
-              {
-                "id": "a2-bb2",
-                "x": 642,
-                "y": 404,
-                "w": 58,
-                "h": 16,
-                "kind": "bounce"
               }
             ],
             "hazards": [],
@@ -2010,7 +1927,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a0-t8",
-                "x": 308,
+                "x": 218,
                 "y": 700,
                 "w": 185,
                 "h": 22,
@@ -2018,7 +1935,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a0-t9",
-                "x": 108,
+                "x": 70,
                 "y": 596,
                 "w": 185,
                 "h": 22,
@@ -2026,7 +1943,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a0-t10",
-                "x": 308,
+                "x": 218,
                 "y": 492,
                 "w": 185,
                 "h": 22,
@@ -2061,16 +1978,16 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a0-tbr1",
-                "x": 476,
+                "x": 311,
                 "y": 908,
-                "w": 375,
+                "w": 540,
                 "h": 22,
                 "kind": "bridge",
                 "triggerId": "a0-tbr1"
               },
               {
                 "id": "a0-talc1",
-                "x": 311,
+                "x": 146,
                 "y": 908,
                 "w": 160,
                 "h": 22,
@@ -2086,7 +2003,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a0-twall1",
-                "x": 32,
+                "x": 479,
                 "y": 355,
                 "w": 44,
                 "h": 185,
@@ -2115,8 +2032,19 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
             "enemies": [
               {
                 "id": "a0-e0",
-                "x": 376,
-                "y": 652,
+                "x": 176,
+                "y": 340,
+                "w": 48,
+                "h": 48,
+                "speed": 79,
+                "range": 58,
+                "fly": false,
+                "behavior": "hop"
+              },
+              {
+                "id": "a0-e1",
+                "x": 176,
+                "y": 756,
                 "w": 48,
                 "h": 48,
                 "speed": 83,
@@ -2125,26 +2053,15 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
                 "behavior": "hop"
               },
               {
-                "id": "a0-e1",
-                "x": 176,
-                "y": 340,
+                "id": "a0-ef2",
+                "x": 761,
+                "y": 1323,
                 "w": 48,
                 "h": 48,
-                "speed": 88,
-                "range": 58,
-                "fly": false,
-                "behavior": "hop"
-              },
-              {
-                "id": "a0-e2",
-                "x": 176,
-                "y": 756,
-                "w": 48,
-                "h": 48,
-                "speed": 82,
-                "range": 58,
-                "fly": false,
-                "behavior": "hop"
+                "speed": 78,
+                "range": 56,
+                "fly": true,
+                "behavior": "fly"
               }
             ],
             "items": [
@@ -2162,7 +2079,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a0-tcp2",
-                "x": 191,
+                "x": 153,
                 "y": 596
               }
             ],
@@ -2179,7 +2096,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
             "keys": [
               {
                 "id": "a0-tk1",
-                "x": 401,
+                "x": 311,
                 "y": 658
               }
             ],
@@ -2194,7 +2111,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
             "chests": [
               {
                 "id": "a0-tch1",
-                "x": 391,
+                "x": 226,
                 "y": 908,
                 "reward": "shield"
               }
@@ -2225,14 +2142,14 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
             "groundTop": "#E0F2FE",
             "groundBody": "#475569",
             "platColor": "#38BDF8",
-            "worldWidth": 4850,
+            "worldWidth": 4435,
             "worldHeight": 640,
             "spawn": {
               "x": 75,
               "y": 485
             },
             "goal": {
-              "x": 4735,
+              "x": 4320,
               "y": 300
             },
             "platforms": [
@@ -2269,121 +2186,149 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
                 "kind": "solid"
               },
               {
-                "id": "a1-c1-in",
+                "id": "a1-c1-g",
                 "x": 1000,
                 "y": 490,
-                "w": 145,
+                "w": 380,
                 "h": 26,
                 "kind": "solid"
               },
               {
-                "id": "a1-c1-mid",
-                "x": 1252,
-                "y": 365,
-                "w": 150,
-                "h": 22,
-                "kind": "solid"
-              },
-              {
-                "id": "a1-c1-pk",
-                "x": 1510,
-                "y": 295,
-                "w": 155,
-                "h": 22,
-                "kind": "solid"
-              },
-              {
-                "id": "a1-c1-out",
-                "x": 1720,
-                "y": 395,
-                "w": 170,
-                "h": 26,
-                "kind": "solid"
-              },
-              {
-                "id": "a1-c2-in",
-                "x": 1950,
-                "y": 416,
-                "w": 135,
-                "h": 26,
-                "kind": "solid"
-              },
-              {
-                "id": "a1-c2-floor",
-                "x": 2095,
-                "y": 434,
-                "w": 195,
-                "h": 26,
-                "kind": "solid"
-              },
-              {
-                "id": "a1-c2-wl",
-                "x": 2130,
-                "y": 194,
-                "w": 46,
-                "h": 175,
-                "kind": "solid"
-              },
-              {
-                "id": "a1-c2-wr",
-                "x": 2292,
-                "y": 236,
-                "w": 46,
-                "h": 200,
-                "kind": "solid"
-              },
-              {
-                "id": "a1-c2-out",
-                "x": 2385,
-                "y": 248,
-                "w": 185,
-                "h": 26,
-                "kind": "solid"
-              },
-              {
-                "id": "a1-c3-in",
-                "x": 2630,
-                "y": 400,
-                "w": 185,
-                "h": 26,
-                "kind": "solid"
-              },
-              {
-                "id": "a1-c3-bnc",
-                "x": 2720,
-                "y": 384,
-                "w": 64,
-                "h": 16,
-                "kind": "bounce"
-              },
-              {
-                "id": "a1-c3-sky",
-                "x": 2845,
-                "y": 196,
-                "w": 165,
-                "h": 22,
-                "kind": "solid"
-              },
-              {
-                "id": "a1-c3-out",
-                "x": 3065,
-                "y": 214,
-                "w": 185,
-                "h": 26,
-                "kind": "solid"
-              },
-              {
-                "id": "a1-c3-outcr",
-                "x": 3145,
-                "y": 178,
+                "id": "a1-c1-cr1",
+                "x": 1085,
+                "y": 454,
                 "w": 36,
                 "h": 36,
                 "kind": "breakable",
                 "qReward": "coins"
               },
               {
+                "id": "a1-c1-cr2",
+                "x": 1125,
+                "y": 454,
+                "w": 36,
+                "h": 36,
+                "kind": "breakable",
+                "qReward": "boost"
+              },
+              {
+                "id": "a1-c1-cr3",
+                "x": 1105,
+                "y": 416,
+                "w": 36,
+                "h": 36,
+                "kind": "breakable",
+                "qReward": "shield"
+              },
+              {
+                "id": "a1-c1-top",
+                "x": 1195,
+                "y": 375,
+                "w": 145,
+                "h": 22,
+                "kind": "solid"
+              },
+              {
+                "id": "a1-c2-in",
+                "x": 1440,
+                "y": 419,
+                "w": 135,
+                "h": 26,
+                "kind": "solid"
+              },
+              {
+                "id": "a1-c2-floor",
+                "x": 1585,
+                "y": 437,
+                "w": 195,
+                "h": 26,
+                "kind": "solid"
+              },
+              {
+                "id": "a1-c2-wl",
+                "x": 1620,
+                "y": 163,
+                "w": 46,
+                "h": 200,
+                "kind": "solid"
+              },
+              {
+                "id": "a1-c2-wr",
+                "x": 1782,
+                "y": 211,
+                "w": 46,
+                "h": 200,
+                "kind": "solid"
+              },
+              {
+                "id": "a1-c2-out",
+                "x": 1875,
+                "y": 251,
+                "w": 185,
+                "h": 26,
+                "kind": "solid"
+              },
+              {
+                "id": "a1-c3-in",
+                "x": 2120,
+                "y": 339,
+                "w": 140,
+                "h": 24,
+                "kind": "solid"
+              },
+              {
+                "id": "a1-c3-cr1",
+                "x": 2270,
+                "y": 339,
+                "w": 36,
+                "h": 36,
+                "kind": "breakable",
+                "qReward": "coins"
+              },
+              {
+                "id": "a1-c3-cr2",
+                "x": 2312,
+                "y": 339,
+                "w": 36,
+                "h": 36,
+                "kind": "breakable",
+                "qReward": "boost"
+              },
+              {
+                "id": "a1-c3-wall",
+                "x": 2358,
+                "y": 167,
+                "w": 46,
+                "h": 200,
+                "kind": "solid"
+              },
+              {
+                "id": "a1-c3-pit",
+                "x": 2265,
+                "y": 494,
+                "w": 335,
+                "h": 26,
+                "kind": "solid"
+              },
+              {
+                "id": "a1-c3-bnc",
+                "x": 2522,
+                "y": 478,
+                "w": 62,
+                "h": 16,
+                "kind": "bounce"
+              },
+              {
+                "id": "a1-c3-out",
+                "x": 2655,
+                "y": 406,
+                "w": 180,
+                "h": 26,
+                "kind": "solid"
+              },
+              {
                 "id": "a1-c4-in",
-                "x": 3310,
+                "x": 2895,
                 "y": 365,
                 "w": 200,
                 "h": 26,
@@ -2391,7 +2336,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-c4-bst",
-                "x": 3400,
+                "x": 2985,
                 "y": 351,
                 "w": 96,
                 "h": 14,
@@ -2399,7 +2344,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-c4-sky1",
-                "x": 3682,
+                "x": 3267,
                 "y": 293,
                 "w": 210,
                 "h": 22,
@@ -2407,7 +2352,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-c4-cr1",
-                "x": 3702,
+                "x": 3287,
                 "y": 257,
                 "w": 36,
                 "h": 36,
@@ -2416,7 +2361,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-c4-cr2",
-                "x": 3702,
+                "x": 3287,
                 "y": 219,
                 "w": 36,
                 "h": 36,
@@ -2425,7 +2370,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-c4-bst2",
-                "x": 3786,
+                "x": 3371,
                 "y": 279,
                 "w": 86,
                 "h": 14,
@@ -2433,7 +2378,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-c4-sky2",
-                "x": 4097,
+                "x": 3682,
                 "y": 279,
                 "w": 145,
                 "h": 22,
@@ -2441,7 +2386,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-c4-out",
-                "x": 4295,
+                "x": 3880,
                 "y": 349,
                 "w": 185,
                 "h": 26,
@@ -2449,7 +2394,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-goalplat",
-                "x": 4550,
+                "x": 4135,
                 "y": 364,
                 "w": 300,
                 "h": 32,
@@ -2460,33 +2405,33 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
             "enemies": [
               {
                 "id": "a1-e0",
-                "x": 831,
-                "y": 472,
+                "x": 2721,
+                "y": 358,
                 "w": 48,
                 "h": 48,
                 "speed": 84,
-                "range": 51,
+                "range": 56,
                 "fly": false,
                 "behavior": "patrol"
               },
               {
                 "id": "a1-e1",
-                "x": 1563,
-                "y": 247,
+                "x": 1658,
+                "y": 389,
                 "w": 48,
                 "h": 48,
-                "speed": 89,
-                "range": 43,
+                "speed": 84,
+                "range": 63,
                 "fly": false,
                 "behavior": "hop"
               },
               {
                 "id": "a1-e2",
-                "x": 1781,
-                "y": 347,
+                "x": 831,
+                "y": 472,
                 "w": 48,
                 "h": 48,
-                "speed": 83,
+                "speed": 89,
                 "range": 51,
                 "fly": false,
                 "behavior": "patrol"
@@ -2510,99 +2455,64 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-i3",
-                "x": 1072,
+                "x": 1190,
                 "y": 456
               },
               {
                 "id": "a1-i4",
-                "x": 1327,
-                "y": 331
+                "x": 1507,
+                "y": 385
               },
               {
                 "id": "a1-i5",
-                "x": 2017,
-                "y": 382
+                "x": 2190,
+                "y": 305
               },
               {
                 "id": "a1-i6",
-                "x": 2241,
-                "y": 400
+                "x": 2432,
+                "y": 460
               },
               {
                 "id": "a1-i7",
-                "x": 2676,
-                "y": 366
-              },
-              {
-                "id": "a1-i8",
-                "x": 3111,
-                "y": 180
-              },
-              {
-                "id": "a1-i9",
-                "x": 3360,
+                "x": 2945,
                 "y": 331
               },
               {
-                "id": "a1-i10",
-                "x": 4169,
+                "id": "a1-i8",
+                "x": 3754,
                 "y": 245
               },
               {
-                "id": "a1-i11",
-                "x": 4625,
+                "id": "a1-i9",
+                "x": 4210,
                 "y": 330
               }
             ],
             "checkpoints": [
               {
                 "id": "a1-cp1",
-                "x": 2425,
-                "y": 248
+                "x": 1915,
+                "y": 251
               },
               {
                 "id": "a1-cp2",
-                "x": 4378,
+                "x": 3963,
                 "y": 349
-              }
-            ],
-            "updrafts": [
-              {
-                "id": "a1-c1-up1",
-                "x": 1160,
-                "y": 353,
-                "w": 74,
-                "h": 197,
-                "power": 1540
-              },
-              {
-                "id": "a1-c1-up2",
-                "x": 1418,
-                "y": 281,
-                "w": 74,
-                "h": 158,
-                "power": 1520
-              }
-            ],
-            "keys": [
-              {
-                "id": "a1-c1-k",
-                "x": 1588,
-                "y": 253
               }
             ],
             "chests": [
               {
-                "id": "a1-c2-ch",
-                "x": 2475,
-                "y": 248,
-                "reward": "shield"
+                "id": "a1-c1-ch",
+                "x": 1268,
+                "y": 375,
+                "reward": "heart"
               },
               {
-                "id": "a1-c3-ch",
-                "x": 2927,
-                "y": 196,
-                "reward": "boost"
+                "id": "a1-c2-ch",
+                "x": 1965,
+                "y": 251,
+                "reward": "shield"
               }
             ],
             "twist": "ice_slip",
@@ -2637,54 +2547,12 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
                 "w": 1120,
                 "h": 60,
                 "kind": "solid"
-              },
-              {
-                "id": "a2-ul",
-                "x": 145,
-                "y": 310,
-                "w": 170,
-                "h": 22,
-                "kind": "solid"
-              },
-              {
-                "id": "a2-ur",
-                "x": 685,
-                "y": 310,
-                "w": 170,
-                "h": 22,
-                "kind": "solid"
-              },
-              {
-                "id": "a2-uc",
-                "x": 430,
-                "y": 214,
-                "w": 160,
-                "h": 22,
-                "kind": "solid"
               }
             ],
             "hazards": [],
             "enemies": [],
             "items": [],
             "checkpoints": [],
-            "updrafts": [
-              {
-                "id": "a2-u1",
-                "x": 336,
-                "y": 175,
-                "w": 72,
-                "h": 235,
-                "power": 1480
-              },
-              {
-                "id": "a2-u2",
-                "x": 882,
-                "y": 175,
-                "w": 72,
-                "h": 235,
-                "power": 1480
-              }
-            ],
             "boss": {
               "name": "Король Слаймов",
               "x": 720,
@@ -3169,14 +3037,14 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
             "groundTop": "#38BDF8",
             "groundBody": "#1E293B",
             "platColor": "#818CF8",
-            "worldWidth": 4605,
+            "worldWidth": 5150,
             "worldHeight": 640,
             "spawn": {
               "x": 75,
               "y": 485
             },
             "goal": {
-              "x": 4490,
+              "x": 5035,
               "y": 300
             },
             "platforms": [
@@ -3213,99 +3081,89 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
                 "kind": "solid"
               },
               {
-                "id": "a1-c1-g",
-                "x": 990,
-                "y": 477,
-                "w": 380,
-                "h": 26,
+                "id": "a1-c1-in",
+                "x": 995,
+                "y": 510,
+                "w": 185,
+                "h": 24,
                 "kind": "solid"
               },
               {
-                "id": "a1-c1-cr1",
-                "x": 1075,
-                "y": 441,
-                "w": 36,
-                "h": 36,
-                "kind": "breakable",
-                "qReward": "coins"
+                "id": "a1-c1-bridge",
+                "x": 1185,
+                "y": 510,
+                "w": 540,
+                "h": 22,
+                "kind": "bridge",
+                "triggerId": "a1-c1-br"
               },
               {
-                "id": "a1-c1-cr2",
-                "x": 1115,
-                "y": 441,
-                "w": 36,
-                "h": 36,
-                "kind": "breakable",
-                "qReward": "boost"
-              },
-              {
-                "id": "a1-c1-cr3",
-                "x": 1095,
-                "y": 403,
-                "w": 36,
-                "h": 36,
-                "kind": "breakable",
-                "qReward": "shield"
+                "id": "a1-c1-out",
+                "x": 1730,
+                "y": 510,
+                "w": 185,
+                "h": 24,
+                "kind": "solid"
               },
               {
                 "id": "a1-c1-top",
-                "x": 1185,
-                "y": 362,
-                "w": 145,
+                "x": 1755,
+                "y": 422,
+                "w": 135,
                 "h": 22,
                 "kind": "solid"
               },
               {
                 "id": "a1-c2-in",
-                "x": 1430,
-                "y": 418,
+                "x": 1975,
+                "y": 438,
                 "w": 135,
                 "h": 26,
                 "kind": "solid"
               },
               {
                 "id": "a1-c2-w1",
-                "x": 1615,
-                "y": 380,
+                "x": 2160,
+                "y": 400,
                 "w": 52,
                 "h": 165,
                 "kind": "solid"
               },
               {
                 "id": "a1-c2-floor",
-                "x": 1672,
-                "y": 453,
+                "x": 2217,
+                "y": 473,
                 "w": 108,
                 "h": 24,
                 "kind": "solid"
               },
               {
                 "id": "a1-c2-w2",
-                "x": 1785,
-                "y": 220,
+                "x": 2330,
+                "y": 240,
                 "w": 54,
                 "h": 200,
                 "kind": "solid"
               },
               {
                 "id": "a1-c2-w3",
-                "x": 1915,
-                "y": 283,
+                "x": 2460,
+                "y": 303,
                 "w": 54,
                 "h": 170,
                 "kind": "solid"
               },
               {
                 "id": "a1-c2-out",
-                "x": 2045,
-                "y": 343,
+                "x": 2590,
+                "y": 363,
                 "w": 185,
                 "h": 26,
                 "kind": "solid"
               },
               {
                 "id": "a1-c3-in",
-                "x": 2290,
+                "x": 2835,
                 "y": 339,
                 "w": 140,
                 "h": 24,
@@ -3313,7 +3171,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-c3-cr1",
-                "x": 2440,
+                "x": 2985,
                 "y": 339,
                 "w": 36,
                 "h": 36,
@@ -3322,7 +3180,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-c3-cr2",
-                "x": 2482,
+                "x": 3027,
                 "y": 339,
                 "w": 36,
                 "h": 36,
@@ -3331,7 +3189,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-c3-wall",
-                "x": 2528,
+                "x": 3073,
                 "y": 167,
                 "w": 46,
                 "h": 200,
@@ -3339,7 +3197,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-c3-pit",
-                "x": 2435,
+                "x": 2980,
                 "y": 494,
                 "w": 335,
                 "h": 26,
@@ -3347,7 +3205,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-c3-bnc",
-                "x": 2692,
+                "x": 3237,
                 "y": 478,
                 "w": 62,
                 "h": 16,
@@ -3355,7 +3213,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-c3-out",
-                "x": 2825,
+                "x": 3370,
                 "y": 406,
                 "w": 180,
                 "h": 26,
@@ -3363,7 +3221,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-c4-in",
-                "x": 3065,
+                "x": 3610,
                 "y": 365,
                 "w": 200,
                 "h": 26,
@@ -3371,7 +3229,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-c4-bst",
-                "x": 3155,
+                "x": 3700,
                 "y": 351,
                 "w": 96,
                 "h": 14,
@@ -3379,7 +3237,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-c4-sky1",
-                "x": 3437,
+                "x": 3982,
                 "y": 293,
                 "w": 210,
                 "h": 22,
@@ -3387,7 +3245,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-c4-cr1",
-                "x": 3457,
+                "x": 4002,
                 "y": 257,
                 "w": 36,
                 "h": 36,
@@ -3396,7 +3254,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-c4-cr2",
-                "x": 3457,
+                "x": 4002,
                 "y": 219,
                 "w": 36,
                 "h": 36,
@@ -3405,7 +3263,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-c4-bst2",
-                "x": 3541,
+                "x": 4086,
                 "y": 279,
                 "w": 86,
                 "h": 14,
@@ -3413,7 +3271,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-c4-sky2",
-                "x": 3852,
+                "x": 4397,
                 "y": 279,
                 "w": 145,
                 "h": 22,
@@ -3421,7 +3279,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-c4-out",
-                "x": 4050,
+                "x": 4595,
                 "y": 349,
                 "w": 185,
                 "h": 26,
@@ -3429,7 +3287,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-goalplat",
-                "x": 4305,
+                "x": 4850,
                 "y": 364,
                 "w": 300,
                 "h": 32,
@@ -3480,73 +3338,81 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-i1",
-                "x": 1180,
-                "y": 443
+                "x": 1133,
+                "y": 476
               },
               {
                 "id": "a1-i2",
-                "x": 1497,
-                "y": 384
+                "x": 2042,
+                "y": 404
               },
               {
                 "id": "a1-i3",
-                "x": 1726,
-                "y": 419
+                "x": 2271,
+                "y": 439
               },
               {
                 "id": "a1-i4",
-                "x": 2360,
+                "x": 2905,
                 "y": 305
               },
               {
                 "id": "a1-i5",
-                "x": 2602,
+                "x": 3147,
                 "y": 460
               },
               {
                 "id": "a1-i6",
-                "x": 2915,
-                "y": 372
-              },
-              {
-                "id": "a1-i7",
-                "x": 3115,
+                "x": 3660,
                 "y": 331
               },
               {
-                "id": "a1-i8",
-                "x": 3924,
+                "id": "a1-i7",
+                "x": 4469,
                 "y": 245
               },
               {
+                "id": "a1-i8",
+                "x": 4687,
+                "y": 315
+              },
+              {
                 "id": "a1-i9",
-                "x": 4380,
+                "x": 4925,
                 "y": 330
               }
             ],
             "checkpoints": [
               {
                 "id": "a1-cp1",
-                "x": 2128,
-                "y": 343
+                "x": 2673,
+                "y": 363
               },
               {
                 "id": "a1-cp2",
-                "x": 4133,
-                "y": 349
+                "x": 3451,
+                "y": 406
+              }
+            ],
+            "switches": [
+              {
+                "id": "a1-c1-sw",
+                "x": 1055,
+                "y": 510,
+                "targetId": "a1-c1-br"
               }
             ],
             "chests": [
               {
                 "id": "a1-c1-ch",
-                "x": 1258,
-                "y": 362,
-                "reward": "heart"
+                "x": 1822,
+                "y": 422,
+                "reward": "shield"
               },
               {
                 "id": "a1-c2-ch",
-                "x": 1812,
-                "y": 220,
+                "x": 2357,
+                "y": 240,
                 "reward": "boost"
               }
             ],
@@ -3583,54 +3449,12 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
                 "w": 1120,
                 "h": 60,
                 "kind": "solid"
-              },
-              {
-                "id": "a2-ul",
-                "x": 145,
-                "y": 310,
-                "w": 170,
-                "h": 22,
-                "kind": "solid"
-              },
-              {
-                "id": "a2-ur",
-                "x": 685,
-                "y": 310,
-                "w": 170,
-                "h": 22,
-                "kind": "solid"
-              },
-              {
-                "id": "a2-uc",
-                "x": 430,
-                "y": 214,
-                "w": 160,
-                "h": 22,
-                "kind": "solid"
               }
             ],
             "hazards": [],
             "enemies": [],
             "items": [],
             "checkpoints": [],
-            "updrafts": [
-              {
-                "id": "a2-u1",
-                "x": 336,
-                "y": 175,
-                "w": 72,
-                "h": 235,
-                "power": 1480
-              },
-              {
-                "id": "a2-u2",
-                "x": 882,
-                "y": 175,
-                "w": 72,
-                "h": 235,
-                "power": 1480
-              }
-            ],
             "boss": {
               "name": "Командир НЛО",
               "x": 720,
@@ -3820,9 +3644,9 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               {
                 "id": "a0-c2-wl",
                 "x": 2169,
-                "y": 263,
+                "y": 199,
                 "w": 46,
-                "h": 100,
+                "h": 164,
                 "kind": "solid"
               },
               {
@@ -3836,9 +3660,9 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               {
                 "id": "a0-c2-wr",
                 "x": 2327,
-                "y": 260,
+                "y": 224,
                 "w": 46,
-                "h": 151,
+                "h": 187,
                 "kind": "solid"
               },
               {
@@ -4090,14 +3914,14 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
             "groundTop": "#F472B6",
             "groundBody": "#9D174D",
             "platColor": "#FB7185",
-            "worldWidth": 5120,
+            "worldWidth": 5080,
             "worldHeight": 640,
             "spawn": {
               "x": 75,
               "y": 500
             },
             "goal": {
-              "x": 5005,
+              "x": 4965,
               "y": 300
             },
             "platforms": [
@@ -4139,7 +3963,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
                 "y": 470,
                 "w": 145,
                 "h": 24,
-                "kind": "solid"
+                "kind": "bounce"
               },
               {
                 "id": "a1-c0-s3",
@@ -4174,40 +3998,51 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
                 "kind": "solid"
               },
               {
-                "id": "a1-c1-bot",
+                "id": "a1-c1-g",
                 "x": 1465,
                 "y": 465,
-                "w": 420,
+                "w": 380,
                 "h": 26,
                 "kind": "solid"
               },
               {
-                "id": "a1-c1-bnc",
-                "x": 1505,
-                "y": 449,
-                "w": 62,
-                "h": 16,
-                "kind": "bounce"
+                "id": "a1-c1-cr1",
+                "x": 1550,
+                "y": 429,
+                "w": 36,
+                "h": 36,
+                "kind": "breakable",
+                "qReward": "coins"
               },
               {
-                "id": "a1-c1-mid",
+                "id": "a1-c1-cr2",
                 "x": 1590,
-                "y": 350,
-                "w": 120,
-                "h": 22,
-                "kind": "bounce"
+                "y": 429,
+                "w": 36,
+                "h": 36,
+                "kind": "breakable",
+                "qReward": "boost"
               },
               {
-                "id": "a1-c1-sky",
-                "x": 1730,
-                "y": 255,
-                "w": 155,
+                "id": "a1-c1-cr3",
+                "x": 1570,
+                "y": 391,
+                "w": 36,
+                "h": 36,
+                "kind": "breakable",
+                "qReward": "shield"
+              },
+              {
+                "id": "a1-c1-top",
+                "x": 1660,
+                "y": 350,
+                "w": 145,
                 "h": 22,
                 "kind": "solid"
               },
               {
                 "id": "a1-c2-in",
-                "x": 1945,
+                "x": 1905,
                 "y": 400,
                 "w": 135,
                 "h": 26,
@@ -4215,7 +4050,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-c2-w1",
-                "x": 2130,
+                "x": 2090,
                 "y": 362,
                 "w": 52,
                 "h": 165,
@@ -4223,7 +4058,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-c2-floor",
-                "x": 2187,
+                "x": 2147,
                 "y": 435,
                 "w": 108,
                 "h": 24,
@@ -4231,7 +4066,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-c2-w2",
-                "x": 2300,
+                "x": 2260,
                 "y": 202,
                 "w": 54,
                 "h": 200,
@@ -4239,7 +4074,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-c2-w3",
-                "x": 2430,
+                "x": 2390,
                 "y": 265,
                 "w": 54,
                 "h": 170,
@@ -4247,7 +4082,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-c2-out",
-                "x": 2560,
+                "x": 2520,
                 "y": 325,
                 "w": 185,
                 "h": 26,
@@ -4255,15 +4090,15 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-c3-in",
-                "x": 2805,
+                "x": 2765,
                 "y": 340,
                 "w": 140,
                 "h": 24,
-                "kind": "solid"
+                "kind": "bounce"
               },
               {
                 "id": "a1-c3-cr1",
-                "x": 2955,
+                "x": 2915,
                 "y": 340,
                 "w": 36,
                 "h": 36,
@@ -4272,7 +4107,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-c3-cr2",
-                "x": 2997,
+                "x": 2957,
                 "y": 340,
                 "w": 36,
                 "h": 36,
@@ -4281,7 +4116,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-c3-wall",
-                "x": 3043,
+                "x": 3003,
                 "y": 168,
                 "w": 46,
                 "h": 200,
@@ -4289,7 +4124,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-c3-pit",
-                "x": 2950,
+                "x": 2910,
                 "y": 495,
                 "w": 335,
                 "h": 26,
@@ -4297,7 +4132,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-c3-bnc",
-                "x": 3207,
+                "x": 3167,
                 "y": 479,
                 "w": 62,
                 "h": 16,
@@ -4305,7 +4140,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-c3-out",
-                "x": 3340,
+                "x": 3300,
                 "y": 407,
                 "w": 180,
                 "h": 26,
@@ -4313,7 +4148,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-c4-in",
-                "x": 3580,
+                "x": 3540,
                 "y": 365,
                 "w": 200,
                 "h": 26,
@@ -4321,7 +4156,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-c4-bst",
-                "x": 3670,
+                "x": 3630,
                 "y": 351,
                 "w": 96,
                 "h": 14,
@@ -4329,7 +4164,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-c4-sky1",
-                "x": 3952,
+                "x": 3912,
                 "y": 293,
                 "w": 210,
                 "h": 22,
@@ -4337,7 +4172,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-c4-cr1",
-                "x": 3972,
+                "x": 3932,
                 "y": 257,
                 "w": 36,
                 "h": 36,
@@ -4346,7 +4181,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-c4-cr2",
-                "x": 3972,
+                "x": 3932,
                 "y": 219,
                 "w": 36,
                 "h": 36,
@@ -4355,7 +4190,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-c4-bst2",
-                "x": 4056,
+                "x": 4016,
                 "y": 279,
                 "w": 86,
                 "h": 14,
@@ -4363,7 +4198,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-c4-sky2",
-                "x": 4367,
+                "x": 4327,
                 "y": 279,
                 "w": 145,
                 "h": 22,
@@ -4371,7 +4206,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-c4-out",
-                "x": 4565,
+                "x": 4525,
                 "y": 349,
                 "w": 185,
                 "h": 26,
@@ -4379,7 +4214,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-goalplat",
-                "x": 4820,
+                "x": 4780,
                 "y": 364,
                 "w": 300,
                 "h": 32,
@@ -4390,7 +4225,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
             "enemies": [
               {
                 "id": "a1-e0",
-                "x": 4633,
+                "x": 4593,
                 "y": 301,
                 "w": 48,
                 "h": 48,
@@ -4430,62 +4265,57 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-i1",
-                "x": 842,
-                "y": 436
+                "x": 657,
+                "y": 366
               },
               {
                 "id": "a1-i2",
-                "x": 1675,
+                "x": 1655,
                 "y": 431
               },
               {
                 "id": "a1-i3",
-                "x": 2875,
-                "y": 306
-              },
-              {
-                "id": "a1-i4",
-                "x": 3117,
+                "x": 3077,
                 "y": 461
               },
               {
-                "id": "a1-i5",
-                "x": 3630,
+                "id": "a1-i4",
+                "x": 3590,
                 "y": 331
               },
               {
-                "id": "a1-i6",
-                "x": 4439,
+                "id": "a1-i5",
+                "x": 4399,
                 "y": 245
               },
               {
-                "id": "a1-i7",
-                "x": 4895,
+                "id": "a1-i6",
+                "x": 4855,
                 "y": 330
               }
             ],
             "checkpoints": [
               {
                 "id": "a1-cp1",
-                "x": 2643,
+                "x": 2603,
                 "y": 325
               },
               {
                 "id": "a1-cp2",
-                "x": 3421,
+                "x": 3381,
                 "y": 407
               }
             ],
             "chests": [
               {
                 "id": "a1-c1-ch",
-                "x": 1807,
-                "y": 255,
-                "reward": "heart"
+                "x": 1733,
+                "y": 350,
+                "reward": "coins"
               },
               {
                 "id": "a1-c2-ch",
-                "x": 2327,
+                "x": 2287,
                 "y": 202,
                 "reward": "shield"
               }
@@ -4652,17 +4482,17 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               {
                 "id": "a2-twm0",
                 "x": 377,
-                "y": 1264,
+                "y": 1230,
                 "w": 44,
-                "h": 128,
+                "h": 188,
                 "kind": "solid"
               },
               {
                 "id": "a2-twm1",
                 "x": 511,
-                "y": 1264,
+                "y": 1230,
                 "w": 44,
-                "h": 128,
+                "h": 188,
                 "kind": "solid"
               },
               {
@@ -4884,15 +4714,15 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
             "groundTop": "#F59E0B",
             "groundBody": "#92400E",
             "platColor": "#D97706",
-            "worldWidth": 4345,
+            "worldWidth": 4675,
             "worldHeight": 640,
             "spawn": {
               "x": 75,
               "y": 500
             },
             "goal": {
-              "x": 4230,
-              "y": 317
+              "x": 4560,
+              "y": 292
             },
             "platforms": [
               {
@@ -4938,89 +4768,81 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
                 "kind": "solid"
               },
               {
-                "id": "a0-c1-in",
+                "id": "a0-c1-bot",
                 "x": 800,
-                "y": 525,
-                "w": 185,
-                "h": 24,
+                "y": 481,
+                "w": 335,
+                "h": 26,
                 "kind": "solid"
               },
               {
-                "id": "a0-c1-bridge",
-                "x": 990,
-                "y": 525,
-                "w": 375,
-                "h": 22,
-                "kind": "bridge",
-                "triggerId": "a0-c1-br"
-              },
-              {
-                "id": "a0-c1-out",
-                "x": 1370,
-                "y": 525,
-                "w": 185,
-                "h": 24,
-                "kind": "solid"
-              },
-              {
-                "id": "a0-c1-top",
-                "x": 1395,
-                "y": 437,
-                "w": 135,
+                "id": "a0-c1-step",
+                "x": 830,
+                "y": 413,
+                "w": 115,
                 "h": 22,
                 "kind": "solid"
+              },
+              {
+                "id": "a0-c1-vault",
+                "x": 965,
+                "y": 347,
+                "w": 168,
+                "h": 22,
+                "kind": "solid"
+              },
+              {
+                "id": "a0-c1-qb",
+                "x": 980,
+                "y": 243,
+                "w": 46,
+                "h": 36,
+                "kind": "qblock",
+                "qReward": "shield"
               },
               {
                 "id": "a0-c2-in",
-                "x": 1615,
-                "y": 453,
-                "w": 145,
-                "h": 26,
-                "kind": "solid"
-              },
-              {
-                "id": "a0-c2-wl",
-                "x": 1799,
-                "y": 321,
-                "w": 46,
-                "h": 100,
-                "kind": "solid"
-              },
-              {
-                "id": "a0-c2-floor",
-                "x": 1851,
-                "y": 471,
-                "w": 100,
-                "h": 26,
-                "kind": "solid"
-              },
-              {
-                "id": "a0-c2-wr",
-                "x": 1957,
-                "y": 318,
-                "w": 46,
-                "h": 151,
-                "kind": "solid"
-              },
-              {
-                "id": "a0-c2-crown",
-                "x": 2053,
-                "y": 318,
+                "x": 1195,
+                "y": 410,
                 "w": 140,
-                "h": 22,
+                "h": 26,
+                "kind": "solid"
+              },
+              {
+                "id": "a0-c2-w1",
+                "x": 1410,
+                "y": 368,
+                "w": 58,
+                "h": 155,
+                "kind": "solid"
+              },
+              {
+                "id": "a0-c2-w2",
+                "x": 1553,
+                "y": 322,
+                "w": 62,
+                "h": 185,
+                "kind": "solid"
+              },
+              {
+                "id": "a0-c2-w3",
+                "x": 1700,
+                "y": 364,
+                "w": 58,
+                "h": 160,
                 "kind": "solid"
               },
               {
                 "id": "a0-c2-out",
-                "x": 2065,
-                "y": 417,
+                "x": 1840,
+                "y": 410,
                 "w": 185,
                 "h": 26,
                 "kind": "solid"
               },
               {
                 "id": "a0-c3-in",
-                "x": 2310,
+                "x": 2085,
                 "y": 390,
                 "w": 150,
                 "h": 24,
@@ -5028,7 +4850,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a0-c3-pit",
-                "x": 2468,
+                "x": 2243,
                 "y": 515,
                 "w": 325,
                 "h": 26,
@@ -5036,7 +4858,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a0-c3-cr1",
-                "x": 2520,
+                "x": 2295,
                 "y": 479,
                 "w": 36,
                 "h": 36,
@@ -5045,7 +4867,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a0-c3-cr2",
-                "x": 2560,
+                "x": 2335,
                 "y": 479,
                 "w": 36,
                 "h": 36,
@@ -5054,7 +4876,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a0-c3-cr3",
-                "x": 2600,
+                "x": 2375,
                 "y": 479,
                 "w": 36,
                 "h": 36,
@@ -5063,7 +4885,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a0-c3-cr4",
-                "x": 2560,
+                "x": 2335,
                 "y": 441,
                 "w": 36,
                 "h": 36,
@@ -5072,7 +4894,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a0-c3-bnc",
-                "x": 2712,
+                "x": 2487,
                 "y": 499,
                 "w": 62,
                 "h": 16,
@@ -5080,90 +4902,72 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a0-c3-out",
-                "x": 2845,
+                "x": 2620,
                 "y": 427,
                 "w": 180,
                 "h": 26,
                 "kind": "solid"
               },
               {
-                "id": "a0-c4-in",
-                "x": 3085,
-                "y": 366,
+                "id": "a0-c4-launch",
+                "x": 2865,
+                "y": 364,
                 "w": 200,
                 "h": 26,
                 "kind": "solid"
               },
               {
-                "id": "a0-c4-bst",
-                "x": 3150,
-                "y": 352,
-                "w": 88,
+                "id": "a0-c4-boost",
+                "x": 2925,
+                "y": 350,
+                "w": 96,
                 "h": 14,
                 "kind": "boost"
               },
               {
-                "id": "a0-c4-sky1",
-                "x": 3370,
-                "y": 270,
-                "w": 185,
-                "h": 22,
+                "id": "a0-c4-land",
+                "x": 3145,
+                "y": 340,
+                "w": 210,
+                "h": 28,
                 "kind": "solid"
               },
               {
-                "id": "a0-c4-cr1",
-                "x": 3447,
-                "y": 234,
-                "w": 36,
-                "h": 36,
-                "kind": "breakable",
-                "qReward": "coins"
-              },
-              {
-                "id": "a0-c4-cr2",
-                "x": 3447,
-                "y": 196,
-                "w": 36,
-                "h": 36,
-                "kind": "breakable",
-                "qReward": "boost"
-              },
-              {
-                "id": "a0-c4-sky2",
-                "x": 3640,
-                "y": 254,
+                "id": "a0-c5-in",
+                "x": 3415,
+                "y": 436,
                 "w": 145,
+                "h": 26,
+                "kind": "solid"
+              },
+              {
+                "id": "a0-c5-step",
+                "x": 3667,
+                "y": 311,
+                "w": 150,
                 "h": 22,
                 "kind": "solid"
               },
               {
-                "id": "a0-c4-low1",
-                "x": 3350,
-                "y": 378,
-                "w": 145,
+                "id": "a0-c5-pk",
+                "x": 3925,
+                "y": 241,
+                "w": 155,
                 "h": 22,
                 "kind": "solid"
               },
               {
-                "id": "a0-c4-low2",
-                "x": 3570,
-                "y": 372,
-                "w": 145,
-                "h": 22,
-                "kind": "solid"
-              },
-              {
-                "id": "a0-c4-out",
-                "x": 3790,
-                "y": 366,
-                "w": 185,
+                "id": "a0-c5-out",
+                "x": 4135,
+                "y": 341,
+                "w": 170,
                 "h": 26,
                 "kind": "solid"
               },
               {
                 "id": "a0-goalplat",
-                "x": 4045,
-                "y": 381,
+                "x": 4375,
+                "y": 356,
                 "w": 300,
                 "h": 32,
                 "kind": "solid"
@@ -5173,36 +4977,36 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
             "enemies": [
               {
                 "id": "a0-e0",
-                "x": 2361,
-                "y": 342,
+                "x": 1025,
+                "y": 299,
                 "w": 48,
                 "h": 48,
                 "speed": 79,
-                "range": 41,
+                "range": 50,
                 "fly": false,
                 "behavior": "patrol"
               },
               {
                 "id": "a0-e1",
-                "x": 2911,
-                "y": 379,
+                "x": 3718,
+                "y": 263,
                 "w": 48,
                 "h": 48,
-                "speed": 82,
-                "range": 56,
+                "speed": 84,
+                "range": 41,
                 "fly": false,
                 "behavior": "patrol"
               },
               {
-                "id": "a0-ef2",
-                "x": 879,
-                "y": 420,
+                "id": "a0-e2",
+                "x": 4196,
+                "y": 293,
                 "w": 48,
                 "h": 48,
-                "speed": 78,
-                "range": 56,
-                "fly": true,
-                "behavior": "fly"
+                "speed": 86,
+                "range": 51,
+                "fly": false,
+                "behavior": "patrol"
               }
             ],
             "items": [
@@ -5218,77 +5022,86 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a0-i2",
-                "x": 1687,
-                "y": 419
+                "x": 967,
+                "y": 447
               },
               {
                 "id": "a0-i3",
-                "x": 1901,
-                "y": 437
+                "x": 887,
+                "y": 379
               },
               {
                 "id": "a0-i4",
-                "x": 2669,
-                "y": 481
+                "x": 1265,
+                "y": 376
               },
               {
                 "id": "a0-i5",
-                "x": 3416,
-                "y": 236
+                "x": 2160,
+                "y": 356
               },
               {
                 "id": "a0-i6",
-                "x": 3712,
-                "y": 220
+                "x": 2444,
+                "y": 481
               },
               {
                 "id": "a0-i7",
-                "x": 3422,
-                "y": 344
+                "x": 2710,
+                "y": 393
               },
               {
                 "id": "a0-i8",
-                "x": 3642,
-                "y": 338
+                "x": 3487,
+                "y": 402
               },
               {
                 "id": "a0-i9",
-                "x": 4120,
-                "y": 347
+                "x": 4002,
+                "y": 207
+              },
+              {
+                "id": "a0-i10",
+                "x": 4450,
+                "y": 322
               }
             ],
             "checkpoints": [
               {
                 "id": "a0-cp1",
-                "x": 2148,
-                "y": 417
+                "x": 1923,
+                "y": 410
               },
               {
                 "id": "a0-cp2",
-                "x": 3422,
-                "y": 378
+                "x": 3239,
+                "y": 340
               }
             ],
-            "switches": [
+            "updrafts": [
               {
-                "id": "a0-c1-sw",
-                "x": 860,
-                "y": 525,
-                "targetId": "a0-c1-br"
+                "id": "a0-c5-up1",
+                "x": 3575,
+                "y": 299,
+                "w": 74,
+                "h": 197,
+                "power": 1540
+              },
+              {
+                "id": "a0-c5-up2",
+                "x": 3833,
+                "y": 227,
+                "w": 74,
+                "h": 158,
+                "power": 1520
               }
             ],
             "chests": [
               {
-                "id": "a0-c1-ch",
-                "x": 1462,
-                "y": 437,
-                "reward": "boost"
-              },
-              {
                 "id": "a0-c2-ch",
-                "x": 2123,
-                "y": 318,
-                "reward": "boost"
+                "x": 1584,
+                "y": 322,
+                "reward": "shield"
               }
             ],
             "twist": "classic",
@@ -5308,11 +5121,11 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
             "worldWidth": 1120,
             "worldHeight": 1970,
             "spawn": {
-              "x": 985,
+              "x": 95,
               "y": 1830
             },
             "goal": {
-              "x": 363,
+              "x": 798,
               "y": 116
             },
             "platforms": [
@@ -5326,7 +5139,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-t0",
-                "x": 815,
+                "x": 95,
                 "y": 1786,
                 "w": 210,
                 "h": 22,
@@ -5334,7 +5147,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-t1",
-                "x": 568,
+                "x": 368,
                 "y": 1682,
                 "w": 185,
                 "h": 22,
@@ -5342,7 +5155,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-t2",
-                "x": 805,
+                "x": 105,
                 "y": 1578,
                 "w": 210,
                 "h": 22,
@@ -5350,7 +5163,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-t3",
-                "x": 558,
+                "x": 378,
                 "y": 1474,
                 "w": 185,
                 "h": 22,
@@ -5358,7 +5171,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-t4",
-                "x": 278,
+                "x": 658,
                 "y": 1318,
                 "w": 185,
                 "h": 22,
@@ -5366,7 +5179,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-t5",
-                "x": 148,
+                "x": 788,
                 "y": 1214,
                 "w": 185,
                 "h": 22,
@@ -5377,7 +5190,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-t6",
-                "x": 308,
+                "x": 628,
                 "y": 1110,
                 "w": 185,
                 "h": 22,
@@ -5385,7 +5198,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-tb6",
-                "x": 370,
+                "x": 690,
                 "y": 1094,
                 "w": 62,
                 "h": 16,
@@ -5393,7 +5206,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-t7",
-                "x": 568,
+                "x": 368,
                 "y": 908,
                 "w": 185,
                 "h": 22,
@@ -5401,7 +5214,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-t8",
-                "x": 318,
+                "x": 618,
                 "y": 804,
                 "w": 185,
                 "h": 22,
@@ -5409,7 +5222,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-t9",
-                "x": 578,
+                "x": 358,
                 "y": 700,
                 "w": 185,
                 "h": 22,
@@ -5420,7 +5233,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-t10",
-                "x": 308,
+                "x": 628,
                 "y": 596,
                 "w": 185,
                 "h": 22,
@@ -5428,7 +5241,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-t11",
-                "x": 643,
+                "x": 293,
                 "y": 492,
                 "w": 185,
                 "h": 22,
@@ -5436,7 +5249,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-tbst11",
-                "x": 694,
+                "x": 344,
                 "y": 478,
                 "w": 84,
                 "h": 14,
@@ -5444,7 +5257,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-t12",
-                "x": 248,
+                "x": 688,
                 "y": 388,
                 "w": 185,
                 "h": 22,
@@ -5452,7 +5265,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-t13",
-                "x": 558,
+                "x": 378,
                 "y": 284,
                 "w": 185,
                 "h": 22,
@@ -5460,23 +5273,23 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-twm0",
-                "x": 566,
-                "y": 1304,
+                "x": 377,
+                "y": 1270,
                 "w": 44,
-                "h": 124,
+                "h": 158,
                 "kind": "solid"
               },
               {
                 "id": "a1-twm1",
-                "x": 700,
-                "y": 1304,
+                "x": 511,
+                "y": 1270,
                 "w": 44,
-                "h": 124,
+                "h": 158,
                 "kind": "solid"
               },
               {
                 "id": "a1-top",
-                "x": 173,
+                "x": 608,
                 "y": 180,
                 "w": 340,
                 "h": 26,
@@ -5484,7 +5297,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-tw1",
-                "x": 328,
+                "x": 648,
                 "y": 1670,
                 "w": 145,
                 "h": 22,
@@ -5492,7 +5305,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-tqb1",
-                "x": 378,
+                "x": 698,
                 "y": 1568,
                 "w": 46,
                 "h": 36,
@@ -5501,7 +5314,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-twall0",
-                "x": 198,
+                "x": 879,
                 "y": 677,
                 "w": 44,
                 "h": 175,
@@ -5509,7 +5322,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-twall1",
-                "x": 188,
+                "x": 889,
                 "y": 459,
                 "w": 44,
                 "h": 185,
@@ -5517,7 +5330,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-tcr1",
-                "x": 833,
+                "x": 133,
                 "y": 1542,
                 "w": 36,
                 "h": 36,
@@ -5526,7 +5339,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-tcr2",
-                "x": 873,
+                "x": 173,
                 "y": 1542,
                 "w": 36,
                 "h": 36,
@@ -5538,18 +5351,18 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
             "enemies": [
               {
                 "id": "a1-e0",
-                "x": 896,
-                "y": 1738,
+                "x": 436,
+                "y": 1634,
                 "w": 48,
                 "h": 48,
-                "speed": 84,
-                "range": 68,
+                "speed": 88,
+                "range": 58,
                 "fly": false,
                 "behavior": "patrol"
               },
               {
                 "id": "a1-e1",
-                "x": 626,
+                "x": 446,
                 "y": 236,
                 "w": 48,
                 "h": 48,
@@ -5559,15 +5372,15 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
                 "behavior": "hop"
               },
               {
-                "id": "a1-e2",
-                "x": 636,
-                "y": 1634,
+                "id": "a1-ef2",
+                "x": 189,
+                "y": 1681,
                 "w": 48,
                 "h": 48,
-                "speed": 88,
-                "range": 58,
-                "fly": false,
-                "behavior": "patrol"
+                "speed": 78,
+                "range": 56,
+                "fly": true,
+                "behavior": "fly"
               }
             ],
             "items": [
@@ -5575,24 +5388,44 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
                 "id": "a1-i0",
                 "x": 560,
                 "y": 1856
+              },
+              {
+                "id": "a1-i1",
+                "x": 262,
+                "y": 1544
+              },
+              {
+                "id": "a1-i2",
+                "x": 470,
+                "y": 1440
+              },
+              {
+                "id": "a1-i3",
+                "x": 460,
+                "y": 874
+              },
+              {
+                "id": "a1-i4",
+                "x": 693,
+                "y": 146
               }
             ],
             "checkpoints": [
               {
                 "id": "a1-tcp1",
-                "x": 361,
+                "x": 741,
                 "y": 1318
               },
               {
                 "id": "a1-tcp2",
-                "x": 391,
+                "x": 711,
                 "y": 596
               }
             ],
             "updrafts": [
               {
                 "id": "a1-tup1",
-                "x": 28,
+                "x": 1016,
                 "y": 388,
                 "w": 76,
                 "h": 352,
@@ -5602,7 +5435,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
             "keys": [
               {
                 "id": "a1-tk1",
-                "x": 411,
+                "x": 711,
                 "y": 762
               }
             ],
@@ -5610,7 +5443,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               {
                 "id": "a1-ttr1",
                 "kind": "pendulum",
-                "x": 341,
+                "x": 781,
                 "y": 286,
                 "length": 74,
                 "swingAngle": 0.65,
@@ -5650,54 +5483,12 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
                 "w": 1120,
                 "h": 60,
                 "kind": "solid"
-              },
-              {
-                "id": "a2-ul",
-                "x": 145,
-                "y": 310,
-                "w": 170,
-                "h": 22,
-                "kind": "solid"
-              },
-              {
-                "id": "a2-ur",
-                "x": 685,
-                "y": 310,
-                "w": 170,
-                "h": 22,
-                "kind": "solid"
-              },
-              {
-                "id": "a2-uc",
-                "x": 430,
-                "y": 214,
-                "w": 160,
-                "h": 22,
-                "kind": "solid"
               }
             ],
             "hazards": [],
             "enemies": [],
             "items": [],
             "checkpoints": [],
-            "updrafts": [
-              {
-                "id": "a2-u1",
-                "x": 336,
-                "y": 175,
-                "w": 72,
-                "h": 235,
-                "power": 1480
-              },
-              {
-                "id": "a2-u2",
-                "x": 882,
-                "y": 175,
-                "w": 72,
-                "h": 235,
-                "power": 1480
-              }
-            ],
             "boss": {
               "name": "Главный Голем",
               "x": 720,

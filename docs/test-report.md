@@ -5,10 +5,10 @@
 ## Сводка автотестов
 
 - `@kids-game/shared` (3 файла: `schemas.test.ts`, `svgSanitizer.test.ts`, `freeMode.test.ts`): **26 / 26 пройдены**
-- `@kids-game/backend` (10 файлов: `aiRoutes.test.ts`, `backendAuditFixes.test.ts`, `e2eCycle.test.ts`, `catalog.test.ts`, `auth.test.ts`, `themes.test.ts`, `stickerPipeline.test.ts`, `aiPipeline.test.ts`, `moderation.test.ts`, `genreRouter.test.ts`): **123 / 123 пройдены**
-- `@kids-game/frontend` (6 файлов: `freeStage.test.ts`, `paletteShade.test.ts`, `stickerEngine.test.ts`, `pwaConfig.test.ts`, `t6.test.ts`, `t9.test.ts`): **64 / 64 пройдены**
-- `e2e/` (4 уровня `tier1`–`tier4`): **97 сценариев** сквозной проверки механик, границ и гигиены репозитория
-- **Итого:** **213 / 213 юнит-/интеграционных тестов** (19 тестовых файлов), eval генератора (`runGeneratorEval.ts`) — **30 / 30 идей (100%, 0 геом. ошибок, 0 вертикальных стен у боссов, 0 ошибок паркура и мостов)**, сборка `npm run build` (`shared`, `backend`, `frontend` + PWA) завершена с кодом `0`.
+- `@kids-game/backend` (10 файлов: `aiRoutes.test.ts`, `backendAuditFixes.test.ts`, `e2eCycle.test.ts`, `catalog.test.ts`, `auth.test.ts`, `themes.test.ts`, `stickerPipeline.test.ts`, `aiPipeline.test.ts`, `moderation.test.ts`, `genreRouter.test.ts`): **124 / 124 пройдены**
+- `@kids-game/frontend` (6 файлов: `freeStage.test.ts`, `paletteShade.test.ts`, `stickerEngine.test.ts`, `pwaConfig.test.ts`, `t6.test.ts`, `t9.test.ts`): **65 / 65 пройдены**
+- `e2e/` (4 уровня `tier1`–`tier4`): **97 / 97 сценариев** сквозной проверки механик, границ и гигиены репозитория
+- **Итого:** **215 / 215 юнит-/интеграционных тестов** (19 тестовых файлов), eval генератора (`runGeneratorEval.ts`) — **30 / 30 идей (100%, 0 геом. ошибок, 0 лишних платформ/стен у боссов, 0 ошибок паркура и мостов)**, сборка `npm run build` (`shared`, `backend`, `frontend` + PWA) завершена с кодом `0`.
 
 ---
 

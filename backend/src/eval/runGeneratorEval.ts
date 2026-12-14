@@ -210,6 +210,10 @@ async function main() {
           (p) => p.kind === "solid" && p.h >= 60 && p.w <= 130
         ).length;
         if (
+          act.platforms.length !== 1 ||
+          act.hazards.length > 0 ||
+          (act.updrafts?.length ?? 0) > 0 ||
+          Boolean(act.meteors) ||
           (act.switches?.length ?? 0) > 0 ||
           (act.chests?.length ?? 0) > 0 ||
           (act.traps?.length ?? 0) > 0 ||

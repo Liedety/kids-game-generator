@@ -1169,22 +1169,24 @@ export function renderStickerWorld(
     ctx.restore();
   }
 
-  // Hazards (stylized vector spikes)
-  for (const hz of act.hazards) {
-    const spikeW = 14;
-    const count = Math.max(1, Math.floor(hz.w / spikeW));
-    ctx.fillStyle = "#EF4444";
-    ctx.strokeStyle = INK_COLOR;
-    ctx.lineWidth = 2;
-    for (let i = 0; i < count; i += 1) {
-      const sx = hz.x + i * spikeW;
-      ctx.beginPath();
-      ctx.moveTo(sx, hz.y + hz.h);
-      ctx.lineTo(sx + spikeW / 2, hz.y);
-      ctx.lineTo(sx + spikeW, hz.y + hz.h);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
+  // Hazards (stylized vector spikes, skipped on flat boss arenas)
+  if (act.archetype !== "boss") {
+    for (const hz of act.hazards) {
+      const spikeW = 14;
+      const count = Math.max(1, Math.floor(hz.w / spikeW));
+      ctx.fillStyle = "#EF4444";
+      ctx.strokeStyle = INK_COLOR;
+      ctx.lineWidth = 2;
+      for (let i = 0; i < count; i += 1) {
+        const sx = hz.x + i * spikeW;
+        ctx.beginPath();
+        ctx.moveTo(sx, hz.y + hz.h);
+        ctx.lineTo(sx + spikeW / 2, hz.y);
+        ctx.lineTo(sx + spikeW, hz.y + hz.h);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      }
     }
   }
 
@@ -1269,33 +1271,39 @@ export function renderStickerWorld(
       const dir = trap.dir ?? -1;
       const swell = trap.state === "warn" ? 1 + trap.anim * 0.2 : 1;
       ctx.save();
-      ctx.translate(trap.x, trap.y - 14);
+      ctx.translate(trap.x, trap.y - 15);
       ctx.scale(dir * swell, swell);
-      drawRoundedRect(ctx, -12, -10, 28, 20, 7);
-      ctx.fillStyle = trap.state === "warn" ? "#EA580C" : "#334155";
+      drawRoundedRect(ctx, -13, -11, 30, 22, 7);
+      ctx.fillStyle = trap.state === "warn" ? "#EA580C" : "#475569";
       ctx.fill();
-      ctx.lineWidth = 2.4;
+      ctx.lineWidth = 2.6;
       ctx.strokeStyle = INK_COLOR;
       ctx.stroke();
 
-      drawRoundedRect(ctx, 10, -7, 10, 14, 4);
-      ctx.fillStyle = "#1E293B";
+      // Bright trim stripe so cannon reads clearly on dark/night backgrounds
+      drawRoundedRect(ctx, -8, -7, 16, 4, 2);
+      ctx.fillStyle = trap.state === "warn" ? "#FEF08A" : "#F59E0B";
       ctx.fill();
+
+      drawRoundedRect(ctx, 11, -8, 12, 16, 4);
+      ctx.fillStyle = "#334155";
+      ctx.fill();
+      ctx.strokeStyle = INK_COLOR;
+      ctx.lineWidth = 2.4;
       ctx.stroke();
 
-      if (trap.state === "warn") {
-        ctx.fillStyle = "#FACC15";
-        ctx.beginPath();
-        ctx.arc(21, 0, 4 + trap.anim * 3, 0, Math.PI * 2);
-        ctx.fill();
-      }
+      // Always-visible glowing muzzle core (brightens during warn)
+      ctx.fillStyle = trap.state === "warn" ? "#FEF08A" : "#FB923C";
+      ctx.beginPath();
+      ctx.arc(22, 0, trap.state === "warn" ? 4.5 + trap.anim * 3 : 3.2, 0, Math.PI * 2);
+      ctx.fill();
       ctx.restore();
 
       ctx.save();
-      drawRoundedRect(ctx, trap.x - 14, trap.y - 6, 28, 7, 3);
-      ctx.fillStyle = "#64748B";
+      drawRoundedRect(ctx, trap.x - 15, trap.y - 6, 30, 7, 3);
+      ctx.fillStyle = "#94A3B8";
       ctx.fill();
-      ctx.lineWidth = 2;
+      ctx.lineWidth = 2.2;
       ctx.strokeStyle = INK_COLOR;
       ctx.stroke();
       ctx.restore();
@@ -1548,6 +1556,26 @@ export function renderStickerWorld(
         tilt: Math.sin(world.time * 8 + en.bobPhase) * 0.06,
       }
     );
+
+    // Readable side-mounted blaster on shooter enemies so kids immediately see who shoots
+    if (en.behavior === "shooter") {
+      const aimDir = world.player.x < en.x ? -1 : 1;
+      const chargeWarn = en.actionTimer <= 0.5;
+      ctx.save();
+      ctx.translate(en.x + en.w / 2 + aimDir * (en.w * 0.36), en.y + en.h * 0.48);
+      ctx.scale(aimDir, 1);
+      drawRoundedRect(ctx, -4, -6, 16, 12, 4);
+      ctx.fillStyle = chargeWarn ? "#EA580C" : "#475569";
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = INK_COLOR;
+      ctx.stroke();
+      ctx.fillStyle = chargeWarn ? "#FEF08A" : "#FB923C";
+      ctx.beginPath();
+      ctx.arc(12, 0, chargeWarn ? 4.2 : 2.8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
   }
 
   // Telegraphed & Active Boss Special Attacks (drawn cleanly with crisp dark-ink vector markers)

@@ -249,7 +249,7 @@ export const StickerActDefSchema = z.object({
     x: z.number().min(0).max(5600),
     y: z.number().min(0).max(2400),
   }),
-  platforms: z.array(StickerPlatformSchema).min(3).max(150),
+  platforms: z.array(StickerPlatformSchema).min(1).max(150),
   hazards: z.array(StickerHazardSchema).max(40).default([]),
   enemies: z.array(StickerEnemySchema).max(32).default([]),
   items: z.array(StickerItemSchema).max(90).default([]),

@@ -624,7 +624,7 @@ export function buildOfflineStickerBlueprint(
                 : flavor.twist
             : flavor.twist,
         enemyBehavior: flavor.enemyBehavior,
-        meteors: flavor.meteors || flavor.twist === "floor_is_lava",
+        meteors: thirdArchetype === "boss" ? false : flavor.meteors || flavor.twist === "floor_is_lava",
         ...(flavor.palette ?? {}),
         enemyCount: 3,
         itemCount: 8,
@@ -758,6 +758,7 @@ export async function generateGame(
     (bp.gravity !== undefined && bp.gravity < 840);
   const clampedBp: StickerPlatformerBlueprint = {
     ...bp,
+    acts: bp.acts.map((a) => (a.archetype === "boss" ? { ...a, meteors: false } : a)),
     ...(bp.speed !== undefined ? { speed: Math.min(315, bp.speed) } : {}),
     ...(bp.jumpPower !== undefined ? { jumpPower: Math.min(620, bp.jumpPower) } : {}),
     ...(bp.gravity !== undefined ? { gravity: Math.max(840, bp.gravity) } : {}),
@@ -790,24 +791,31 @@ export async function generateGame(
       report = safeValidated.report;
     }
   }
-  if (!report.ok) {
+  if (!report.ok || report.addedBridgesCount > 2) {
     const safeBp: StickerPlatformerBlueprint = {
       ...clampedBp,
       speed: Math.min(315, Math.max(clampedBp.speed ?? 265, 255)),
       jumpPower: Math.min(620, Math.max(clampedBp.jumpPower ?? 562, 562)),
       gravity: Math.max(840, Math.min(clampedBp.gravity ?? 1280, 1280)),
     };
-    for (const salt of [0x9e3779b1, 0x45d9f3b]) {
+    let bestDef = repairedSticker;
+    let bestReport = report;
+    for (const salt of [0x9e3779b1, 0x45d9f3b, 0x27d4eb2d, 0x165667b1]) {
       const retrySeed = (seed ^ salt) & 0xffffff;
       const retryBuilt = buildStickerPlatformer(safeBp, sprites, retrySeed);
       const retryValidated = validateAndRepairStickerPlatformer(retryBuilt);
-      if (retryValidated.report.ok) {
+      if (
+        retryValidated.report.ok &&
+        (!bestReport.ok || retryValidated.report.addedBridgesCount < bestReport.addedBridgesCount)
+      ) {
         physicsNormalized = true;
-        repairedSticker = retryValidated.definition;
-        report = retryValidated.report;
-        break;
+        bestDef = retryValidated.definition;
+        bestReport = retryValidated.report;
+        if (bestReport.addedBridgesCount === 0) break;
       }
     }
+    repairedSticker = bestDef;
+    report = bestReport;
   }
   const validationMs = Math.max(0, Date.now() - valStartMs);
 

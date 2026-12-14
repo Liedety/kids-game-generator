@@ -54,7 +54,9 @@ describe("@kids-game/shared schemas & fixtures", () => {
       abilities.add(sp.ability);
       for (const act of sp.acts) {
         archetypes.add(act.archetype);
-        expect(act.platforms.length).toBeGreaterThanOrEqual(3);
+        expect(act.platforms.length).toBeGreaterThanOrEqual(
+          act.archetype === "boss" ? 1 : 3
+        );
       }
       expect(parsed.introLine).toBeTruthy();
       expect(parsed.victoryLine).toBeTruthy();
@@ -103,7 +105,10 @@ describe("@kids-game/shared schemas & fixtures", () => {
 
       for (const act of sp.acts) {
         if (act.archetype === "boss") {
-          expect(act.platforms.some((p) => p.kind === "solid" && p.h >= 60 && p.w <= 130)).toBe(false);
+          expect(act.platforms).toHaveLength(1);
+          expect(act.hazards).toHaveLength(0);
+          expect(act.updrafts ?? []).toHaveLength(0);
+          expect(act.meteors).toBeFalsy();
         } else if (act.index >= 1) {
           expect(act.platforms.some((p) => p.kind === "solid" && p.h >= 60 && p.w <= 130)).toBe(true);
           expect(act.platforms.some((p) => p.kind === "breakable")).toBe(true);
