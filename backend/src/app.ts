@@ -269,21 +269,48 @@ export async function buildApp(
       }
     );
 
-    app.setErrorHandler((err, _request, reply) => {
+    app.setErrorHandler((err, request, reply) => {
       if (err instanceof AppError) {
         return reply.code(err.statusCode).send(toApiErrorResponse(err));
       }
 
       if (err instanceof LlmError) {
         const statusCode =
-          err.code === "LLM_TIMEOUT" ? 504 : (err.statusCode ?? 502);
+          err.code === "LLM_TIMEOUT"
+            ? 504
+            : err.code === "LLM_HTTP_ERROR"
+              ? err.statusCode === 429
+                ? 429
+                : 502
+              : (err.statusCode ?? 502);
+        const clientRetryable =
+          err.retryable ||
+          (err.code === "LLM_HTTP_ERROR" &&
+            err.statusCode !== 401 &&
+            err.statusCode !== 400);
+        request.log.warn(
+          {
+            event: "llm_error",
+            code: err.code,
+            upstreamStatus: err.statusCode,
+            statusCode,
+            retryable: clientRetryable,
+            cause:
+              typeof err.cause === "string"
+                ? err.cause
+                : err.cause instanceof Error
+                  ? err.cause.message
+                  : undefined,
+          },
+          err.message
+        );
         return reply.code(statusCode).send(
           toApiErrorResponse(
             new AppError({
               statusCode,
               code: err.code,
               message: err.message,
-              retryable: err.retryable,
+              retryable: clientRetryable,
             })
           )
         );

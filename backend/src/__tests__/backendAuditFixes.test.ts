@@ -868,7 +868,7 @@ describe("Backend Audit P0/P1/P2 Fixes", () => {
     expect(moderation.moderateGameDefinition(badTextDef).ok).toBe(false);
 
     const emojiDef = structuredClone(entry.definition);
-    emojiDef.summary = "Супер платформер 🚀";
+    emojiDef.summary = "Супер платформер " + String.fromCodePoint(0x1F680);
     const emojiRes = moderation.moderateGameDefinition(emojiDef);
     expect(emojiRes.ok).toBe(false);
     expect(emojiRes.violations.some((v) => v.type === "invalid_schema")).toBe(true);

@@ -15,11 +15,30 @@ import { LlmClient } from "../services/llmClient.js";
 import {
   composeStickerFromRecipe,
   inferStickerRecipeFromText,
+  SAMPLE_GAME_ENTRIES,
   SAMPLE_GAMES,
   sanitizeStickerSvg,
+  STICKER_BOSS_PATTERNS,
   STICKER_HERO_SVGS,
   StickerPlatformerBlueprintSchema,
+  type StickerPlatform,
 } from "@kids-game/shared";
+
+function findVerticalBridgeColumns(platforms: readonly StickerPlatform[]) {
+  const bridges = platforms.filter((p) => p.id.includes("bridge-"));
+  const columns: Array<{ bridges: StickerPlatform[] }> = [];
+  for (const b of bridges) {
+    const col = columns.find((c) =>
+      c.bridges.some((prev) => Math.abs(prev.x - b.x) <= 30 && Math.abs(prev.y - b.y) < 260)
+    );
+    if (col) {
+      col.bridges.push(b);
+    } else {
+      columns.push({ bridges: [b] });
+    }
+  }
+  return columns.filter((c) => c.bridges.length >= 2);
+}
 
 describe("Sticker Platformer Pipeline & Trends", () => {
   it("loads curated trend characters and matches child queries", () => {
@@ -623,6 +642,7 @@ describe("Sticker Platformer Pipeline & Trends", () => {
     expect(report.actReachable).toEqual([true, true, true]);
     for (const act of definition.acts) {
       expect(act.platforms.length).toBeLessThanOrEqual(80);
+      expect(findVerticalBridgeColumns(act.platforms)).toEqual([]);
     }
   });
 
@@ -1228,5 +1248,857 @@ describe("Sticker Platformer Pipeline & Trends", () => {
     expect(openerSet.size).toBeGreaterThanOrEqual(4);
     const avgElev = elevationSpans.reduce((a, b) => a + b, 0) / Math.max(1, elevationSpans.length);
     expect(avgElev).toBeGreaterThanOrEqual(180);
+  });
+
+  it("adapts horizontal, tower (all 5 variants), boss, and sample acts for wall-jump, air-dive, and momentum", async () => {
+    const sprites = await generateStickerSprites({
+      idea: "кот паркур по башням",
+      heroName: "Кот",
+      enemyName: "Слайм",
+      itemName: "Звезда",
+      goalName: "Флаг",
+      bossName: "Мега-Босс",
+      seed: 4242,
+    });
+
+    const biomes = ["sky", "forest", "candy", "space", "desert", "snow", "castle", "underwater"] as const;
+    for (let i = 0; i < biomes.length; i += 1) {
+      const biome = biomes[i]!;
+      const seed = 7100 + i * 97;
+      const bp = {
+        title: `Тест ${biome}`,
+        summary: "Тестовая игра",
+        victoryLine: "Победа!",
+        heroName: "Кот",
+        enemyName: "Слайм",
+        itemName: "Звезда",
+        goalName: "Флаг",
+        themeId: "custom",
+        ability: "double_jump" as const,
+        difficulty: "normal" as const,
+        ambient: "adventure" as const,
+        acts: [
+          {
+            title: "Акт 1",
+            introLine: "Старт",
+            archetype: "run" as const,
+            biome,
+            twist: "classic" as const,
+            enemyCount: 2,
+            itemCount: 8,
+            hasBounce: true,
+            hasMoving: true,
+            hasCrumbling: true,
+            hasSwitches: true,
+            hasBreakables: true,
+            hasChests: true,
+            hasTraps: true,
+          },
+          {
+            title: "Акт 2",
+            introLine: "Башня",
+            archetype: "tower" as const,
+            biome,
+            twist: "classic" as const,
+            enemyCount: 2,
+            itemCount: 8,
+            hasBounce: true,
+            hasMoving: true,
+            hasCrumbling: true,
+            hasSwitches: true,
+            hasBreakables: true,
+            hasChests: true,
+            hasTraps: true,
+          },
+          {
+            title: "Акт 3",
+            introLine: "Босс",
+            archetype: "boss" as const,
+            biome,
+            twist: "boss_rush" as const,
+            enemyCount: 0,
+            itemCount: 0,
+            hasBounce: true,
+            hasMoving: true,
+            hasCrumbling: false,
+            hasSwitches: false,
+            hasBreakables: false,
+            hasChests: false,
+            hasTraps: false,
+            bossName: "Мега-Босс",
+          },
+        ],
+      };
+      const built = buildStickerPlatformer(bp, sprites, seed);
+      const { definition, report } = validateAndRepairStickerPlatformer(built);
+      expect(report.ok).toBe(true);
+      expect(report.repairedActs).toEqual([]);
+
+      const runAct = definition.acts[0]!;
+      expect(runAct.worldWidth).toBeLessThanOrEqual(5600);
+      expect(runAct.platforms.some((p) => p.kind === "solid" && p.h >= 60 && p.w <= 130)).toBe(true);
+      expect(runAct.platforms.some((p) => p.kind === "breakable")).toBe(true);
+      expect(runAct.platforms.some((p) => p.kind === "bounce")).toBe(true);
+      expect(runAct.platforms.some((p) => p.kind === "boost")).toBe(true);
+
+      const towerAct = definition.acts[1]!;
+      expect(towerAct.platforms.some((p) => p.kind === "solid" && p.h >= 60 && p.w <= 130)).toBe(true);
+
+      const bossAct = definition.acts[2]!;
+      expect(bossAct.boss?.hp).toBe(8);
+      expect(bossAct.checkpoints).toEqual([]);
+
+      // Zero checkpoint-vs-trap conflicts (never on a cannon platform or in a cannon/spike/pendulum zone)
+      for (const act of definition.acts) {
+        for (const cp of act.checkpoints) {
+          const host = act.platforms.find(
+            (p) =>
+              p.kind === "solid" &&
+              cp.x >= p.x - 16 &&
+              cp.x <= p.x + p.w + 16 &&
+              Math.abs(p.y - cp.y) <= 8
+          );
+          for (const tr of act.traps ?? []) {
+            if (tr.kind === "cannon") {
+              const onSameHost =
+                host &&
+                tr.x >= host.x - 24 &&
+                tr.x <= host.x + host.w + 24 &&
+                Math.abs(tr.y - host.y) <= 28;
+              expect(Boolean(onSameHost), `checkpoint ${cp.id} shared platform with cannon ${tr.id}`).toBe(false);
+              const laneLeft = tr.dir === 1 ? tr.x - 36 : tr.x - 160;
+              const laneRight = tr.dir === 1 ? tr.x + 160 : tr.x + 36;
+              expect(
+                cp.x >= laneLeft && cp.x <= laneRight && Math.abs(tr.y - cp.y) <= 28,
+                `checkpoint ${cp.id} in cannon ${tr.id} firing lane`
+              ).toBe(false);
+            } else if (tr.kind === "timed_spikes") {
+              expect(
+                cp.x > tr.x - 36 && cp.x < tr.x + (tr.w ?? 48) + 36 && Math.abs(tr.y - cp.y) <= 28
+              ).toBe(false);
+            }
+          }
+        }
+      }
+    }
+
+    // All 6 starter games have zero repairs, mandatory bridges, and climbable wall-jump surfaces
+    for (const entry of SAMPLE_GAME_ENTRIES) {
+      const sp = entry.definition.stickerPlatformer!;
+      const { report } = validateAndRepairStickerPlatformer(sp);
+      expect(report.ok).toBe(true);
+      expect(report.repairedActs).toEqual([]);
+      for (const act of sp.acts) {
+        if (act.archetype === "run" || act.archetype === "tower") {
+          expect(act.platforms.some((p) => p.kind === "solid" && p.h >= 60 && p.w <= 130)).toBe(true);
+        }
+        for (const cp of act.checkpoints) {
+          const host = act.platforms.find(
+            (p) =>
+              p.kind === "solid" &&
+              cp.x >= p.x - 16 &&
+              cp.x <= p.x + p.w + 16 &&
+              Math.abs(p.y - cp.y) <= 8
+          );
+          for (const tr of act.traps ?? []) {
+            if (tr.kind === "cannon") {
+              const onSameHost =
+                host &&
+                tr.x >= host.x - 24 &&
+                tr.x <= host.x + host.w + 24 &&
+                Math.abs(tr.y - host.y) <= 28;
+              expect(Boolean(onSameHost)).toBe(false);
+            }
+          }
+        }
+        for (const br of act.platforms.filter((p) => p.kind === "bridge" && p.triggerId)) {
+          const without = validateAndRepairStickerPlatformer({
+            ...sp,
+            acts: [{ ...act, platforms: act.platforms.filter((p) => p.id !== br.id) }],
+          }).report;
+          expect(without.repairedActs.length).toBeGreaterThan(0);
+        }
+      }
+    }
+  });
+
+  it("builds all 5 boss archetypes with 6/8/10 HP scaling, coerces boss pattern synonyms, and revises swoop/laser deterministically", async () => {
+    const sprites = await generateStickerSprites({
+      idea: "битва с штормовым боссом в космосе",
+      heroName: "Космо-Кот",
+      enemyName: "Дрон",
+      itemName: "Звезда",
+      goalName: "Портал",
+      bossName: "Штормовой Босс",
+      seed: 909,
+    });
+
+    // 1. HP scaling: easy=6, normal=8, hard=10 across all 5 boss archetypes
+    const diffExpectations: Array<["easy" | "normal" | "hard", number]> = [
+      ["easy", 6],
+      ["normal", 8],
+      ["hard", 10],
+    ];
+    for (const [difficulty, expectedHp] of diffExpectations) {
+      for (let i = 0; i < STICKER_BOSS_PATTERNS.length; i += 1) {
+        const pattern = STICKER_BOSS_PATTERNS[i]!;
+        const bp = buildOfflineStickerBlueprint(
+          { freeIdea: "арена босса", difficulty },
+          101 + i * 17
+        );
+        bp.acts[2] = {
+          ...bp.acts[2]!,
+          archetype: "boss",
+          bossName: `Босс ${pattern}`,
+          bossPattern: pattern,
+        };
+        const built = buildStickerPlatformer(bp, sprites, 200 + i);
+        const { definition, report } = validateAndRepairStickerPlatformer(built);
+        expect(report.ok).toBe(true);
+        const bossAct = definition.acts[2]!;
+        expect(bossAct.boss?.pattern).toBe(pattern);
+        expect(bossAct.boss?.hp).toBe(expectedHp);
+        for (const p of bossAct.platforms) {
+          if (p.h >= 40 || p.kind === "bounce" || p.kind === "boost") continue;
+          const yRange = p.kind === "moving" && p.moveAxis === "y" ? (p.moveRange ?? 38) : 0;
+          expect(p.y + p.h + yRange).toBeLessThanOrEqual(bossAct.boss!.y - 8);
+        }
+      }
+    }
+
+    // 2. blueprintCoercer accepts all 5 patterns and repairs common LLM aliases
+    const aliasPairs: Array<[string, string]> = [
+      ["swoop", "swoop"],
+      ["laser", "laser"],
+      ["fly", "swoop"],
+      ["storm", "laser"],
+      ["ram", "charge"],
+      ["jump", "hop"],
+      ["ranged", "shoot"],
+    ];
+    for (const [rawPattern, expected] of aliasPairs) {
+      const { value } = coerceRawBlueprint({
+        title: "Тест Босса",
+        heroName: "Кот",
+        acts: [
+          { title: "Акт 1", introLine: "Старт", archetype: "run", biome: "sky" },
+          { title: "Акт 2", introLine: "Башня", archetype: "tower", biome: "sky" },
+          {
+            title: "Акт 3",
+            introLine: "Босс",
+            archetype: "boss",
+            biome: "space",
+            bossName: "Мега-Босс",
+            bossPattern: rawPattern,
+          },
+        ],
+      });
+      const parsed = StickerPlatformerBlueprintSchema.parse(value);
+      expect(parsed.acts[2]!.bossPattern).toBe(expected);
+    }
+
+    // 3. Offline blueprint infers swoop and laser patterns from thematic ideas
+    const swoopBp = buildOfflineStickerBlueprint({ freeIdea: "летающий дракон-босс над облаками" }, 7);
+    expect(swoopBp.acts[2]!.bossPattern).toBe("swoop");
+    const laserBp = buildOfflineStickerBlueprint({ freeIdea: "штормовой кибер-босс с щитом" }, 11);
+    expect(laserBp.acts[2]!.bossPattern).toBe("laser");
+
+    // 4. Deterministic gameReviser switches boss to swoop/laser without corrupting hero ability or regular enemies
+    const offlineLlm = new LlmClient({
+      baseUrl: "http://mock-llm.local/v1",
+      apiKey: "test",
+      model: "mock-dead-model",
+      timeoutMs: 2000,
+      maxRetries: 0,
+      allowTestHeaders: false,
+      fetchImpl: (async () =>
+        new Response(JSON.stringify({ error: { message: "offline" } }), {
+          status: 404,
+        })) as typeof fetch,
+    });
+    const base = structuredClone(SAMPLE_GAMES[0]!);
+    base.stickerPlatformer!.ability = "double_jump";
+
+    const revSwoop = await reviseGame(base, { instruction: "Сделай летающего босса с бомбами" }, offlineLlm);
+    expect(revSwoop.definition.stickerPlatformer?.acts[2]?.boss?.pattern).toBe("swoop");
+    expect(revSwoop.definition.stickerPlatformer?.acts[0]?.enemies[0]?.behavior).not.toBe("fly");
+
+    const revLaser = await reviseGame(base, { instruction: "Сделай штормового босса с щитом" }, offlineLlm);
+    expect(revLaser.definition.stickerPlatformer?.acts[2]?.boss?.pattern).toBe("laser");
+    expect(revLaser.definition.stickerPlatformer?.ability).toBe("double_jump");
+
+    // 5. Additional adversarial Russian boss revision & offline space-UFO boss inference checks
+    const revHopBoss = await reviseGame(base, { instruction: "Сделай прыгающего босса" }, offlineLlm);
+    expect(revHopBoss.definition.stickerPlatformer?.acts[2]?.boss?.pattern).toBe("hop");
+    expect(revHopBoss.definition.stickerPlatformer?.acts[0]?.enemies[0]?.behavior).not.toBe("hop");
+
+    const revFlyBoss = await reviseGame(base, { instruction: "Сделай босса который летает" }, offlineLlm);
+    expect(revFlyBoss.definition.stickerPlatformer?.acts[2]?.boss?.pattern).toBe("swoop");
+    expect(revFlyBoss.definition.stickerPlatformer?.acts[0]?.enemies[0]?.behavior).not.toBe("fly");
+
+    const revChargeBoss = await reviseGame(base, { instruction: "Пусть босс делает рывок по арене" }, offlineLlm);
+    expect(revChargeBoss.definition.stickerPlatformer?.acts[2]?.boss?.pattern).toBe("charge");
+    expect(revChargeBoss.definition.stickerPlatformer?.ability).toBe("double_jump");
+
+    const ufoSpaceBp = buildOfflineStickerBlueprint({ freeIdea: "космический кот против НЛО" }, 7);
+    expect(ufoSpaceBp.acts[2]!.bossPattern).toBe("laser");
+  });
+
+  it("R2: repairTargetReachability never creates stacked bridge columns or overlaps across low-jump/high-gravity sweeps", () => {
+    const sprites = {
+      heroSvg: STICKER_HERO_SVGS.cat_ninja,
+      enemySvg: STICKER_HERO_SVGS.creeper_block,
+      itemSvg: STICKER_HERO_SVGS.electric_mouse,
+      goalSvg: STICKER_HERO_SVGS.ballerina_cappuccina,
+      heroLabel: "Герой",
+      enemyLabel: "Враг",
+      itemLabel: "Звезда",
+      goalLabel: "Портал",
+    };
+
+    const combos: Array<[number, number, number]> = [
+      [450, 1650, 240],
+      [480, 1550, 240],
+      [520, 1400, 220],
+    ];
+    const seeds = [55, 137, 548, 701];
+    const archetypes: Array<"run" | "obby" | "tower"> = ["run", "obby", "tower"];
+
+    for (const [jumpPower, gravity, speed] of combos) {
+      for (const seed of seeds) {
+        for (const arch of archetypes) {
+          const bp = buildOfflineStickerBlueprint({ freeIdea: "башня и паркур" }, seed);
+          bp.jumpPower = jumpPower;
+          bp.gravity = gravity;
+          bp.speed = speed;
+          bp.acts[0]!.archetype = arch;
+          bp.acts[1]!.archetype = arch;
+
+          const built = buildStickerPlatformer(bp, sprites, seed);
+          const { definition, report } = validateAndRepairStickerPlatformer(built);
+          expect(report.ok, `failed ok for ${arch} seed=${seed} jp=${jumpPower}`).toBe(true);
+          expect(report.actReachable).toEqual([true, true, true]);
+
+          for (const act of definition.acts) {
+            expect(
+              findVerticalBridgeColumns(act.platforms),
+              `stacked bridge column in ${arch} act=${act.index} seed=${seed} jp=${jumpPower}`
+            ).toEqual([]);
+
+            for (const br of act.platforms.filter((p) => p.id.includes("bridge-"))) {
+              for (const hz of act.hazards) {
+                const hitsHz =
+                  br.x < hz.x + hz.w &&
+                  br.x + br.w > hz.x &&
+                  br.y + br.h > hz.y &&
+                  br.y < hz.y + hz.h;
+                expect(hitsHz).toBe(false);
+              }
+              for (const up of act.updrafts ?? []) {
+                const hitsUp =
+                  br.x < up.x + up.w &&
+                  br.x + br.w > up.x &&
+                  br.y + br.h > up.y &&
+                  br.y < up.y + up.h;
+                expect(hitsUp).toBe(false);
+              }
+              for (const p of act.platforms) {
+                if (p.id === br.id || p.kind === "bounce" || p.kind === "boost") continue;
+                const rx = p.kind === "moving" && p.moveAxis === "x" ? (p.moveRange ?? 60) : 0;
+                const ry = p.kind === "moving" && p.moveAxis === "y" ? (p.moveRange ?? 48) : 0;
+                const overlapsPlat =
+                  br.x < p.x + p.w + rx &&
+                  br.x + br.w > p.x - rx &&
+                  br.y + br.h > p.y - ry &&
+                  br.y < p.y + p.h + ry;
+                expect(overlapsPlat, `bridge ${br.id} overlapped ${p.id}`).toBe(false);
+              }
+            }
+          }
+        }
+      }
+    }
+  }, 20_000);
+
+  it("R2: reviseGame normalizes unsafe physics, prevents stacked bridges, and preserves blueprint flags/behaviors", async () => {
+    const db = createDbClient(":memory:");
+    seedSampleGames(db);
+    try {
+      const base = structuredClone(SAMPLE_GAMES[0]!);
+      const bp = buildOfflineStickerBlueprint({ freeIdea: "приключение в лесу с сундуками и ящиками" }, 404);
+      bp.acts[0]!.hasSwitches = true;
+      bp.acts[0]!.hasBreakables = true;
+      bp.acts[0]!.hasChests = true;
+      bp.acts[0]!.hasTraps = true;
+      bp.acts[0]!.enemyBehavior = "patrol";
+      bp.acts[0]!.secondaryEnemyBehavior = "hop";
+      bp.acts[0]!.enemyCount = 4;
+
+      // Case A: LLM returns unsafe physics -> reviseGame normalizes and keeps 0 repair acts & 0 columns
+      const unsafeBp = structuredClone(bp);
+      unsafeBp.jumpPower = 460;
+      unsafeBp.gravity = 1620;
+      unsafeBp.speed = 200;
+
+      const unsafeLlm = {
+        isConfigured: () => true,
+        config: { baseUrl: "http://mock", apiKey: "test", model: "mock", timeoutMs: 2000, maxRetries: 0, allowTestHeaders: false },
+        chatJson: async () => ({
+          blueprint: unsafeBp,
+          changeSummary: "Изменена физика и препятствия",
+        }),
+      } as unknown as LlmClient;
+
+      const revA = await reviseGame(base, { instruction: "Сделай сложный паркур в лесу" }, unsafeLlm, { db });
+      const spA = revA.definition.stickerPlatformer!;
+      expect(spA.jumpPower).toBeGreaterThanOrEqual(560);
+      expect(spA.gravity).toBeLessThanOrEqual(1280);
+      const valA = validateAndRepairStickerPlatformer(spA);
+      expect(valA.report.ok).toBe(true);
+      expect(valA.report.repairedActs).toEqual([]);
+      for (const act of spA.acts) {
+        expect(findVerticalBridgeColumns(act.platforms)).toEqual([]);
+      }
+
+      // Case B: Legacy snapshot with unsafe physics + deterministic edit heals physics cleanly
+      const legacySnapshot = structuredClone(base);
+      legacySnapshot.stickerPlatformer!.jumpPower = 465;
+      legacySnapshot.stickerPlatformer!.gravity = 1580;
+      legacySnapshot.stickerPlatformer!.speed = 210;
+
+      const offlineLlm = {
+        isConfigured: () => false,
+        config: { baseUrl: "", apiKey: "", model: "test", timeoutMs: 2000, maxRetries: 0, allowTestHeaders: false },
+        chatJson: async () => {
+          throw new Error("Should not call LLM on deterministic night edit");
+        },
+      } as unknown as LlmClient;
+
+      const revB = await reviseGame(legacySnapshot, { instruction: "Сделай ночь с фонариком" }, offlineLlm, { db });
+      const spB = revB.definition.stickerPlatformer!;
+      expect(spB.jumpPower).toBeGreaterThanOrEqual(560);
+      expect(spB.gravity).toBeLessThanOrEqual(1280);
+      const valB = validateAndRepairStickerPlatformer(spB);
+      expect(valB.report.ok).toBe(true);
+      expect(valB.report.repairedActs).toEqual([]);
+      for (const act of spB.acts) {
+        expect(findVerticalBridgeColumns(act.platforms)).toEqual([]);
+      }
+
+      // Case C: Flag & secondaryEnemyBehavior & low_gravity preservation
+      const richSp = buildStickerPlatformer(bp, base.stickerPlatformer!.sprites, 404);
+      const richGame = { ...structuredClone(base), stickerPlatformer: richSp };
+      const revC = await reviseGame(richGame, { instruction: "Сделай невесомость" }, offlineLlm, { db });
+      const spC = revC.definition.stickerPlatformer!;
+      expect(spC.gravity).toBeLessThanOrEqual(840);
+      expect(spC.acts[0]!.twist).toBe("low_gravity");
+      expect(spC.acts[0]!.platforms.some((p) => p.kind === "breakable")).toBe(true);
+      expect((spC.acts[0]!.chests?.length ?? 0)).toBeGreaterThan(0);
+      const behaviors = new Set(spC.acts[0]!.enemies.map((e) => e.behavior));
+      expect(behaviors.size).toBeGreaterThanOrEqual(1);
+      expect(validateAndRepairStickerPlatformer(spC).report.repairedActs).toEqual([]);
+    } finally {
+      db.close();
+    }
+  });
+
+  it("R3: removes vertical wall pillars from all 5 boss arena variants and balances normal vs trampoline_chaos bounce frequency", async () => {
+    const sprites = await generateStickerSprites({
+      idea: "космический герой на батутах",
+      heroName: "Кот",
+      enemyName: "Слайм",
+      itemName: "Звезда",
+      goalName: "Портал",
+      bossName: "Мега-Босс",
+      seed: 313,
+    });
+
+    // 1. All 5 boss arena variants across 15 seeds have zero solid walls with h >= 60 && w <= 130
+    const seenBossVariants = new Set<string>();
+    for (let seed = 100; seed < 115; seed += 1) {
+      const bp = buildOfflineStickerBlueprint({ freeIdea: "битва с боссом" }, seed);
+      bp.acts[2]!.archetype = "boss";
+      const built = buildStickerPlatformer(bp, sprites, seed);
+      const { definition, report } = validateAndRepairStickerPlatformer(built);
+      expect(report.ok).toBe(true);
+      expect(report.repairedActs).toEqual([]);
+      const bossAct = definition.acts[2]!;
+      const verticalWalls = bossAct.platforms.filter(
+        (p) => p.kind === "solid" && p.h >= 60 && p.w <= 130
+      );
+      expect(verticalWalls).toEqual([]);
+      seenBossVariants.add(bossAct.platforms.map((p) => p.id).join(","));
+    }
+    expect(seenBossVariants.size).toBeGreaterThanOrEqual(4);
+
+    // 2. Normal horizontal bounce avg (< 2.2, >= 1 per act) vs trampoline_chaos horizontal (>= 5.0)
+    let normalHorizBounces = 0;
+    let normalHorizActs = 0;
+    let chaosHorizBounces = 0;
+    let chaosHorizActs = 0;
+
+    for (let i = 0; i < 12; i += 1) {
+      const seed = 700 + i * 31;
+      const normalBp = buildOfflineStickerBlueprint({ freeIdea: "бег по лесу" }, seed);
+      normalBp.acts[0]!.archetype = "run";
+      normalBp.acts[0]!.twist = "classic";
+      normalBp.acts[0]!.hasBounce = true;
+      normalBp.acts[1]!.archetype = "obby";
+      normalBp.acts[1]!.twist = "classic";
+      normalBp.acts[1]!.hasBounce = true;
+      const normalDef = validateAndRepairStickerPlatformer(
+        buildStickerPlatformer(normalBp, sprites, seed)
+      ).definition;
+      for (const actIdx of [0, 1] as const) {
+        const count = normalDef.acts[actIdx]!.platforms.filter((p) => p.kind === "bounce").length;
+        expect(count).toBeGreaterThanOrEqual(1);
+        normalHorizBounces += count;
+        normalHorizActs += 1;
+      }
+
+      const chaosBp = structuredClone(normalBp);
+      chaosBp.acts[0]!.twist = "trampoline_chaos";
+      chaosBp.acts[1]!.twist = "trampoline_chaos";
+      const chaosDef = validateAndRepairStickerPlatformer(
+        buildStickerPlatformer(chaosBp, sprites, seed)
+      ).definition;
+      for (const actIdx of [0, 1] as const) {
+        const count = chaosDef.acts[actIdx]!.platforms.filter((p) => p.kind === "bounce").length;
+        expect(count).toBeGreaterThanOrEqual(4);
+        chaosHorizBounces += count;
+        chaosHorizActs += 1;
+      }
+    }
+    const normalHorizAvg = normalHorizBounces / normalHorizActs;
+    const chaosHorizAvg = chaosHorizBounces / chaosHorizActs;
+    expect(normalHorizAvg).toBeLessThan(2.2);
+    expect(chaosHorizAvg).toBeGreaterThanOrEqual(5.0);
+
+    // 3. Tower normal (<= 2.0 avg) vs trampoline_chaos (>= 4.0 avg) across all 5 tower variants
+    let normalTowerBounces = 0;
+    let chaosTowerBounces = 0;
+    const towerSeeds = [10, 11, 12, 13, 14];
+    for (const seed of towerSeeds) {
+      const bp = buildOfflineStickerBlueprint({ freeIdea: "башня в небе" }, seed);
+      bp.acts[1]!.archetype = "tower";
+      bp.acts[1]!.biome = "sky";
+      bp.acts[1]!.twist = "classic";
+      bp.acts[1]!.hasBounce = true;
+      bp.acts[1]!.hasSwitches = true;
+      const normalTower = validateAndRepairStickerPlatformer(
+        buildStickerPlatformer(bp, sprites, seed)
+      );
+      expect(normalTower.report.ok).toBe(true);
+      expect(normalTower.report.repairedActs).toEqual([]);
+      normalTowerBounces += normalTower.definition.acts[1]!.platforms.filter(
+        (p) => p.kind === "bounce"
+      ).length;
+
+      const chaosBp = structuredClone(bp);
+      chaosBp.acts[1]!.twist = "trampoline_chaos";
+      const chaosTower = validateAndRepairStickerPlatformer(
+        buildStickerPlatformer(chaosBp, sprites, seed)
+      );
+      expect(chaosTower.report.ok).toBe(true);
+      expect(chaosTower.report.repairedActs).toEqual([]);
+      const chaosAct = chaosTower.definition.acts[1]!;
+      chaosTowerBounces += chaosAct.platforms.filter((p) => p.kind === "bounce").length;
+
+      // Ensure no bounce pad on enemies or checkpoints
+      for (const b of chaosAct.platforms.filter((p) => p.kind === "bounce")) {
+        for (const cp of chaosAct.checkpoints) {
+          const conflict =
+            cp.x > b.x - 28 && cp.x < b.x + b.w + 28 && Math.abs(b.y + b.h - cp.y) <= 24;
+          expect(conflict).toBe(false);
+        }
+      }
+    }
+    expect(normalTowerBounces / towerSeeds.length).toBeLessThanOrEqual(2.0);
+    expect(chaosTowerBounces / towerSeeds.length).toBeGreaterThanOrEqual(4.0);
+  });
+
+  it("R5: enforces mandatory main-route parkour in Acts 2-3 across abilities/archetypes and rejects impossible 400px gaps", async () => {
+    const sprites = await generateStickerSprites({
+      idea: "паркур по башням и стенам",
+      heroName: "Кот",
+      enemyName: "Слайм",
+      itemName: "Звезда",
+      goalName: "Портал",
+      bossName: "Босс",
+      seed: 919,
+    });
+
+    const abilities = ["double_jump", "dash", "shoot"] as const;
+    const difficulties = ["easy", "normal"] as const;
+
+    for (const ability of abilities) {
+      for (const difficulty of difficulties) {
+        const bp = StickerPlatformerBlueprintSchema.parse({
+          title: `Паркур ${ability}`,
+          summary: "Тест обязательного паркура",
+          victoryLine: "Победа!",
+          heroName: "Кот",
+          enemyName: "Слайм",
+          itemName: "Звезда",
+          goalName: "Портал",
+          ability,
+          difficulty,
+          acts: [
+            {
+              title: "Акт 1",
+              introLine: "Старт",
+              archetype: "run",
+              biome: "sky",
+              twist: "classic",
+              enemyCount: 2,
+              itemCount: 6,
+              hasBounce: true,
+              hasMoving: true,
+              hasCrumbling: true,
+              hasSwitches: true,
+              hasBreakables: true,
+              hasChests: true,
+              hasTraps: true,
+            },
+            {
+              title: "Акт 2",
+              introLine: "Обязательный паркур",
+              archetype: "obby",
+              biome: "castle",
+              twist: "classic",
+              enemyCount: 2,
+              itemCount: 6,
+              hasBounce: true,
+              hasMoving: true,
+              hasCrumbling: true,
+              hasSwitches: true,
+              hasBreakables: true,
+              hasChests: true,
+              hasTraps: true,
+            },
+            {
+              title: "Акт 3",
+              introLine: "Башня паркура",
+              archetype: "tower",
+              biome: "space",
+              twist: "classic",
+              enemyCount: 2,
+              itemCount: 6,
+              hasBounce: true,
+              hasMoving: true,
+              hasCrumbling: true,
+              hasSwitches: true,
+              hasBreakables: true,
+              hasChests: true,
+              hasTraps: true,
+            },
+          ],
+        });
+
+        const built = buildStickerPlatformer(bp, sprites, 1234);
+        const { definition, report } = validateAndRepairStickerPlatformer(built);
+        expect(report.ok).toBe(true);
+        expect(report.repairedActs).toEqual([]);
+
+        // Act 2 (obby) and Act 3 (tower) must have mandatory parkour elements without bypasses
+        for (const actIdx of [1, 2] as const) {
+          const act = definition.acts[actIdx]!;
+          expect(act.platforms.some((p) => p.kind === "solid" && p.h >= 60 && p.w <= 130)).toBe(true);
+          expect(act.platforms.some((p) => p.kind === "breakable")).toBe(true);
+          expect(act.platforms.some((p) => p.kind === "boost")).toBe(true);
+          expect(act.platforms.some((p) => p.kind === "bounce")).toBe(true);
+          // No low1/low2 bypasses in dash_express_skyway or mid bypass in dive_superbounce_spire
+          expect(act.platforms.some((p) => /-low1$|-low2$|-mid$/.test(p.id))).toBe(false);
+        }
+      }
+    }
+
+    // Negative check: validator must NOT accept an impossible 400px gap without boost/bounce/wall
+    const baseDef = buildStickerPlatformer(
+      buildOfflineStickerBlueprint({ freeIdea: "тест разрыва" }, 42),
+      sprites,
+      42
+    );
+    const impossibleAct = {
+      ...baseDef.acts[0]!,
+      updrafts: [],
+      platforms: [
+        { id: "imp-start", x: 0, y: 420, w: 180, h: 40, kind: "solid" as const },
+        { id: "imp-goal", x: 580, y: 420, w: 240, h: 40, kind: "solid" as const },
+      ],
+      spawn: { x: 60, y: 360 },
+      goal: { x: 700, y: 356 },
+    };
+    const impValidation = validateAndRepairStickerPlatformer({
+      ...baseDef,
+      ability: "shoot",
+      acts: [impossibleAct],
+    });
+    expect(impValidation.report.repairedActs).toEqual([0]);
+    expect(impValidation.report.ok).toBe(true);
+  });
+
+  it("R2/R5 Iteration 2: switch_bridge_gap and tower v4 tbr1 are unskippable under low_gravity without switches, and extreme 450/1650/200 repairs succeed with 0 stacked columns", async () => {
+    const sprites = await generateStickerSprites({
+      idea: "паркур с мостами в невесомости",
+      heroName: "Кот",
+      enemyName: "Слайм",
+      itemName: "Звезда",
+      goalName: "Портал",
+      bossName: "Босс",
+      seed: 42,
+    });
+
+    // 1. Find generated obby act containing switch_bridge_gap
+    let swDef: ReturnType<typeof buildStickerPlatformer> | null = null;
+    for (let seed = 1; seed < 50 && !swDef; seed += 1) {
+      const bp = buildOfflineStickerBlueprint({ freeIdea: "паркур с мостами" }, seed);
+      bp.ability = "dash";
+      bp.speed = 280;
+      bp.jumpPower = 580;
+      bp.gravity = 1150;
+      bp.acts[0]!.archetype = "obby";
+      bp.acts[0]!.twist = "low_gravity";
+      bp.acts[0]!.hasSwitches = true;
+      const built = buildStickerPlatformer(bp, sprites, seed);
+      if (built.acts[0]!.platforms.some((p) => p.kind === "bridge" && p.triggerId)) {
+        swDef = built;
+      }
+    }
+    expect(swDef).not.toBeNull();
+
+    // 2. Build tower variant 4 (seed=13, act index 1) containing tbr1
+    const bpTower = buildOfflineStickerBlueprint({ freeIdea: "башня в небе" }, 13);
+    bpTower.ability = "dash";
+    bpTower.speed = 280;
+    bpTower.jumpPower = 580;
+    bpTower.gravity = 1150;
+    bpTower.acts[1]!.archetype = "tower";
+    bpTower.acts[1]!.biome = "sky";
+    bpTower.acts[1]!.twist = "low_gravity";
+    bpTower.acts[1]!.hasSwitches = true;
+    const builtTower = buildStickerPlatformer(bpTower, sprites, 13);
+    const towerV4Act = builtTower.acts[1]!;
+    expect(towerV4Act.platforms.some((p) => p.kind === "bridge" && p.triggerId)).toBe(true);
+
+    for (const [defBase, targetAct] of [
+      [swDef!, swDef!.acts[0]!],
+      [builtTower, towerV4Act],
+    ] as const) {
+      for (const [speed, jumpPower, gravity] of [
+        [265, 562, 1280],
+        [280, 580, 1150],
+        [300, 600, 1050],
+        [315, 620, 840],
+        [320, 640, 880],
+        [340, 660, 780],
+      ]) {
+        for (const ability of ["dash", "double_jump", "shoot"] as const) {
+          const withSwitches = validateAndRepairStickerPlatformer({
+            ...defBase,
+            ability,
+            speed,
+            jumpPower,
+            gravity,
+            acts: [targetAct],
+          });
+          expect(withSwitches.report.ok).toBe(true);
+          expect(withSwitches.report.repairedActs).toEqual([]);
+
+          const withoutSwitches = validateAndRepairStickerPlatformer({
+            ...defBase,
+            ability,
+            speed,
+            jumpPower,
+            gravity,
+            acts: [{ ...targetAct, switches: [] }],
+          });
+          expect(withoutSwitches.report.repairedActs).toEqual([0]);
+        }
+      }
+    }
+
+    // 3. Extreme 450/1650/200 repair seeds (405, 599, 890, 1084) succeed across run and obby
+    for (const seed of [405, 599, 890, 1084]) {
+      for (const arch of ["run", "obby"] as const) {
+        const bp = buildOfflineStickerBlueprint({ freeIdea: "башня и паркур" }, seed);
+        bp.jumpPower = 450;
+        bp.gravity = 1650;
+        bp.speed = 200;
+        bp.acts[0]!.archetype = arch;
+        bp.acts[1]!.archetype = arch;
+        const built = buildStickerPlatformer(bp, sprites, seed);
+        const { definition, report } = validateAndRepairStickerPlatformer(built);
+        expect(report.ok, `failed extreme repair for ${arch} seed=${seed}`).toBe(true);
+        expect(report.actReachable).toEqual([true, true, true]);
+        for (const act of definition.acts) {
+          expect(findVerticalBridgeColumns(act.platforms)).toEqual([]);
+        }
+      }
+    }
+  }, 15_000);
+
+  it("R2/R5 Iteration 3: clamps upper LLM physics bounds in generateGame and reviseGame while keeping tower v4 and switch_bridge_gap valid", async () => {
+    const db = createDbClient(":memory:");
+    try {
+      const validSvg =
+        '<svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="20" fill="#FF5A36" stroke="#111827" stroke-width="3"/></svg>';
+      const bp = buildOfflineStickerBlueprint({ freeIdea: "башня и мосты в космосе" }, 13);
+      bp.speed = 340;
+      bp.jumpPower = 660;
+      bp.gravity = 780;
+      bp.acts[0]!.archetype = "obby";
+      bp.acts[0]!.twist = "low_gravity";
+      bp.acts[0]!.hasSwitches = true;
+      bp.acts[1]!.archetype = "tower";
+      bp.acts[1]!.biome = "sky";
+      bp.acts[1]!.twist = "low_gravity";
+      bp.acts[1]!.hasSwitches = true;
+
+      const upperLlm = {
+        isConfigured: () => true,
+        config: { baseUrl: "http://mock", apiKey: "test", model: "mock", timeoutMs: 2000, maxRetries: 0, allowTestHeaders: false },
+        chatJson: async (_msgs: unknown[], opts?: { maxTokens?: number }) => {
+          if (opts?.maxTokens === 2200) {
+            return {
+              blueprint: bp,
+              changeSummary: "Усилены скорость и прыжок",
+            };
+          }
+          if (opts?.maxTokens === 2400) {
+            return bp;
+          }
+          return {
+            visualBrief: "Кот в невесомости",
+            heroSvg: validSvg,
+            enemySvg: validSvg,
+            itemSvg: validSvg,
+            goalSvg: validSvg,
+          };
+        },
+      } as unknown as LlmClient;
+
+      const generated = await generateGame({ freeIdea: "башня в невесомости" }, upperLlm, { db });
+      const genSp = generated.stickerPlatformer!;
+      expect(genSp.speed).toBeLessThanOrEqual(315);
+      expect(genSp.jumpPower).toBeLessThanOrEqual(620);
+      expect(genSp.gravity).toBeGreaterThanOrEqual(840);
+      expect(generated.generationMeta?.autofixApplied).toBe(true);
+
+      const revised = await reviseGame(generated, { instruction: "Сделай героя ещё быстрее" }, upperLlm, { db });
+      const revSp = revised.definition.stickerPlatformer!;
+      expect(revSp.speed).toBeLessThanOrEqual(315);
+      expect(revSp.jumpPower).toBeLessThanOrEqual(620);
+      expect(revSp.gravity).toBeGreaterThanOrEqual(840);
+      for (const act of revSp.acts) {
+        const gates = act.platforms.filter((p) => p.id.includes("-gate") || p.id.includes("-tgate"));
+        for (const g of gates) {
+          expect(g.y).toBeGreaterThanOrEqual(-38);
+          expect(g.h).toBeLessThan(60);
+        }
+      }
+    } finally {
+      db.close();
+    }
   });
 });

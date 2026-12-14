@@ -116,7 +116,7 @@ describe("themeLoader & GET /api/themes (ФТ-7)", () => {
     const baseTheme = loadThemes()[0];
     fs.writeFileSync(
       path.join(dir, "bad.json"),
-      JSON.stringify({ ...baseTheme, title: "Космос 🚀" }),
+      JSON.stringify({ ...baseTheme, title: "Космос " + String.fromCodePoint(0x1F680) }),
       "utf-8"
     );
 

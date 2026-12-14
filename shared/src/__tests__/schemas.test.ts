@@ -24,6 +24,9 @@ import {
   resolveVisualStyle,
   SAMPLE_GAME_ENTRIES,
   SAMPLE_GAMES,
+  sanitizeStickerSvg,
+  STICKER_BOSS_PATTERNS,
+  StickerBossSchema,
   StickerGameDefSchema,
   stripEmojis,
   stripEmojisDeep,
@@ -60,6 +63,55 @@ describe("@kids-game/shared schemas & fixtures", () => {
 
     expect(abilities).toEqual(new Set(["double_jump", "dash", "shoot"]));
     expect(archetypes).toEqual(new Set(["run", "tower", "obby", "boss"]));
+
+    // All 5 revamped boss archetypes are represented across starter games with 8 HP
+    expect(STICKER_BOSS_PATTERNS).toEqual(["hop", "charge", "shoot", "swoop", "laser"]);
+    const starterBossPatterns = new Set<string>();
+    for (const sample of SAMPLE_GAMES) {
+      for (const act of sample.stickerPlatformer!.acts) {
+        if (act.boss) {
+          starterBossPatterns.add(act.boss.pattern);
+          expect(act.boss.hp).toBe(8);
+        }
+      }
+    }
+    expect(starterBossPatterns).toEqual(new Set(STICKER_BOSS_PATTERNS));
+
+    // Backward-compatible boss schema: accepts legacy HP 3..10 and defaults to 8
+    expect(StickerBossSchema.parse({ name: "Старый Босс", x: 600, y: 340, hp: 3, pattern: "hop" }).hp).toBe(3);
+    expect(StickerBossSchema.parse({ name: "Шторм", x: 600, y: 340, pattern: "laser" }).hp).toBe(8);
+  });
+
+  it("ensures regenerated SAMPLE_GAMES have sanitized sprites, bossSvg, parkour Acts 2-3, and zero boss pillars", () => {
+    for (const entry of SAMPLE_GAME_ENTRIES) {
+      const sp = entry.definition.stickerPlatformer!;
+      const svgs = [
+        sp.sprites.heroSvg,
+        sp.sprites.enemySvg,
+        sp.sprites.itemSvg,
+        sp.sprites.goalSvg,
+        ...(sp.sprites.bossSvg ? [sp.sprites.bossSvg] : []),
+      ];
+      for (const svg of svgs) {
+        expect(sanitizeStickerSvg(svg).ok).toBe(true);
+      }
+
+      const hasBossAct = sp.acts.some((a) => a.archetype === "boss");
+      if (hasBossAct) {
+        expect(sp.sprites.bossSvg).toBeTruthy();
+      }
+
+      for (const act of sp.acts) {
+        if (act.archetype === "boss") {
+          expect(act.platforms.some((p) => p.kind === "solid" && p.h >= 60 && p.w <= 130)).toBe(false);
+        } else if (act.index >= 1) {
+          expect(act.platforms.some((p) => p.kind === "solid" && p.h >= 60 && p.w <= 130)).toBe(true);
+          expect(act.platforms.some((p) => p.kind === "breakable")).toBe(true);
+          expect(act.platforms.some((p) => p.kind === "boost")).toBe(true);
+          expect(act.platforms.some((p) => p.kind === "bounce")).toBe(true);
+        }
+      }
+    }
   });
 
   it("validates all config/themes/*.json and config/trends/characters.json without emojis", () => {

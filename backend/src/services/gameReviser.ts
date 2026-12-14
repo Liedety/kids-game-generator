@@ -54,6 +54,13 @@ const StickerReviseResponseSchema = z.object({
 function inferCurrentBlueprint(def: GameDefinition): StickerPlatformerBlueprint {
   if (def.stickerPlatformer) {
     const sp = def.stickerPlatformer;
+    const nonBossActs = sp.acts.filter((a) => a.archetype !== "boss");
+    const anyNonBossTraps = nonBossActs.some((a) => (a.traps?.length ?? 0) > 0);
+    const anyNonBossBreakables = nonBossActs.some((a) =>
+      a.platforms.some((p) => p.kind === "breakable")
+    );
+    const anyNonBossChests = nonBossActs.some((a) => (a.chests?.length ?? 0) > 0);
+
     return {
       title: def.title,
       summary: def.summary,
@@ -70,29 +77,68 @@ function inferCurrentBlueprint(def: GameDefinition): StickerPlatformerBlueprint 
       speed: sp.speed,
       jumpPower: sp.jumpPower,
       gravity: sp.gravity,
-      acts: sp.acts.map((act) => ({
-        title: act.title,
-        introLine: act.introLine,
-        archetype: act.archetype,
-        biome: act.biome,
-        ...(act.twist ? { twist: act.twist } : {}),
-        ...(act.storyBubble ? { storyBubble: act.storyBubble } : {}),
-        ...(act.meteors !== undefined ? { meteors: act.meteors } : {}),
-        ...(act.enemies[0]?.behavior ? { enemyBehavior: act.enemies[0].behavior } : {}),
-        skyTop: act.skyTop,
-        skyBottom: act.skyBottom,
-        groundTop: act.groundTop,
-        groundBody: act.groundBody,
-        platColor: act.platColor,
-        enemyCount: Math.max(0, Math.min(8, act.enemies.length)),
-        itemCount: Math.max(3, Math.min(12, act.items.length || 6)),
-        hasBounce: act.platforms.some((p) => p.kind === "bounce"),
-        hasMoving: act.platforms.some((p) => p.kind === "moving"),
-        hasCrumbling: act.platforms.some((p) => p.kind === "crumbling"),
-        ...(act.boss
-          ? { bossName: act.boss.name, bossPattern: act.boss.pattern }
-          : {}),
-      })),
+      acts: sp.acts.map((act) => {
+        const primaryBehavior = act.enemies[0]?.behavior;
+        const secondaryBehavior = act.enemies.find(
+          (e) => e.behavior && e.behavior !== primaryBehavior
+        )?.behavior;
+        const isBoss = act.archetype === "boss";
+        const hasBreakables = isBoss
+          ? false
+          : act.platforms.some((p) => p.kind === "breakable")
+            ? true
+            : anyNonBossBreakables
+              ? undefined
+              : false;
+        const hasChests = isBoss
+          ? false
+          : (act.chests?.length ?? 0) > 0
+            ? true
+            : anyNonBossChests
+              ? undefined
+              : false;
+        const hasTraps = isBoss
+          ? false
+          : (act.traps?.length ?? 0) > 0
+            ? true
+            : def.difficulty !== "easy" && !anyNonBossTraps
+              ? false
+              : undefined;
+        const hasSwitches = isBoss
+          ? false
+          : (act.switches?.length ?? 0) > 0 || act.platforms.some((p) => p.kind === "bridge")
+            ? true
+            : undefined;
+
+        return {
+          title: act.title,
+          introLine: act.introLine,
+          archetype: act.archetype,
+          biome: act.biome,
+          ...(act.twist ? { twist: act.twist } : {}),
+          ...(act.storyBubble ? { storyBubble: act.storyBubble } : {}),
+          ...(act.meteors !== undefined ? { meteors: act.meteors } : {}),
+          ...(primaryBehavior ? { enemyBehavior: primaryBehavior } : {}),
+          ...(secondaryBehavior ? { secondaryEnemyBehavior: secondaryBehavior } : {}),
+          skyTop: act.skyTop,
+          skyBottom: act.skyBottom,
+          groundTop: act.groundTop,
+          groundBody: act.groundBody,
+          platColor: act.platColor,
+          enemyCount: Math.max(0, Math.min(8, act.enemies.length)),
+          itemCount: Math.max(3, Math.min(24, act.items.length || 6)),
+          hasBounce: act.platforms.some((p) => p.kind === "bounce"),
+          hasMoving: act.platforms.some((p) => p.kind === "moving"),
+          hasCrumbling: act.platforms.some((p) => p.kind === "crumbling"),
+          ...(hasSwitches !== undefined ? { hasSwitches } : {}),
+          ...(hasBreakables !== undefined ? { hasBreakables } : {}),
+          ...(hasChests !== undefined ? { hasChests } : {}),
+          ...(hasTraps !== undefined ? { hasTraps } : {}),
+          ...(act.boss
+            ? { bossName: act.boss.name, bossPattern: act.boss.pattern }
+            : {}),
+        };
+      }),
     };
   }
 
@@ -166,10 +212,10 @@ function buildReviseMessages(
   * enemyBehavior: "patrol" | "fly" (летающие враги) | "hop" (прыгающие) | "shooter" (стреляющие враги!)
   * meteors: true/false (падающие метеоры сверху)
   * heroScale: 0.8 (кроха) .. 1.45 (гигант)
-  * speed (180..350), jumpPower (450..670), gravity (750..1650)
+  * speed (235..315), jumpPower (545..620), gravity (840..1340)
   * skyTop, skyBottom, groundTop, groundBody, platColor (любые #HEX цвета атмосферы под просьбу)
   * ambient: "adventure" | "space" | "volcano" | "night" | "ocean" | "candy" | "cyber" | "boss"
-  * heroName, enemyName, itemName, goalName, ability ("double_jump" | "dash" | "shoot"), difficulty, enemyCount (0..8), storyBubble (2-4 слова, до 28 симв., уверенный стиль без "Ой-ой"/"Ух ты"), bossName, bossPattern, hasSwitches, hasBreakables, hasChests, hasTraps.`;
+  * heroName, enemyName, itemName, goalName, ability ("double_jump" | "dash" | "shoot"), difficulty, enemyCount (0..8), storyBubble (2-4 слова, до 28 симв., уверенный стиль без "Ой-ой"/"Ух ты"), bossName, bossPattern ("hop" | "charge" | "shoot" | "swoop" | "laser"), hasSwitches, hasBreakables, hasChests, hasTraps.`;
 
   const userPrompt = `Текущий блюпринт:
 ${JSON.stringify(currentBp)}
@@ -216,10 +262,10 @@ function applyDeterministicReviseAdjustments(
   }
 
   // 1. Enemies & Difficulty
-  if (
+  const enemiesRemoved =
     hasNegatedConcept(instr, ["враг", "монстр", "противник"]) ||
-    /0\s*враг|никто не мешал/.test(instr)
-  ) {
+    /0\s*враг|никто не мешал/.test(instr);
+  if (enemiesRemoved) {
     next.acts.forEach((a) => {
       a.enemyCount = 0;
     });
@@ -240,7 +286,7 @@ function applyDeterministicReviseAdjustments(
 
   // 2. Hero speed & scale
   if (hasWordPrefix(instr, ["быстр", "турбо", "ускор", "скорост"]) && !hasWordPrefix(instr, ["босс"])) {
-    next.speed = 325;
+    next.speed = 315;
     notes.push("герой стал быстрее");
   }
   if (hasWordPrefix(instr, ["гигант", "огромн", "великан", "увелич"]) || /больш[а-я]*\s+геро/.test(instr)) {
@@ -344,7 +390,7 @@ function applyDeterministicReviseAdjustments(
     /низк[а-я]*\s+гравитац/.test(instr)
   ) {
     next.ambient = "space";
-    next.gravity = 790;
+    next.gravity = 840;
     next.acts.forEach((a) => {
       a.twist = "low_gravity";
     });
@@ -352,10 +398,12 @@ function applyDeterministicReviseAdjustments(
     notes.push("включена низкая гравитация");
   }
 
-  if (
-    hasWordPrefix(instr, ["погон", "догон", "убег", "преслед"]) &&
-    !hasNegatedConcept(instr, ["погон", "догон", "преслед"])
-  ) {
+  if (hasNegatedConcept(instr, ["погон", "догон", "преслед"])) {
+    next.acts.forEach((a) => {
+      if (a.twist === "speed_chase") a.twist = "classic";
+    });
+    notes.push("погоня убрана");
+  } else if (hasWordPrefix(instr, ["погон", "догон", "убег", "преслед"])) {
     next.ambient = "boss";
     next.acts.forEach((a, idx) => {
       if (idx < 2 || a.archetype !== "boss") {
@@ -379,7 +427,13 @@ function applyDeterministicReviseAdjustments(
     notes.push("добавлен скользкий лёд");
   }
 
-  if (hasWordPrefix(instr, ["батут", "пружин"]) && !hasNegatedConcept(instr, ["батут", "пружин"])) {
+  if (hasNegatedConcept(instr, ["батут", "пружин"])) {
+    next.acts.forEach((a) => {
+      a.hasBounce = false;
+      if (a.twist === "trampoline_chaos") a.twist = "classic";
+    });
+    notes.push("батуты убраны");
+  } else if (hasWordPrefix(instr, ["батут", "пружин"])) {
     next.acts.forEach((a) => {
       a.hasBounce = true;
       a.twist = "trampoline_chaos";
@@ -399,19 +453,34 @@ function applyDeterministicReviseAdjustments(
     notes.push("добавлены ритм-ловушки");
   }
 
-  if (hasWordPrefix(instr, ["мост", "кнопк", "переключат"]) && !hasNegatedConcept(instr, ["мост", "кнопк"])) {
+  if (hasNegatedConcept(instr, ["мост", "кнопк", "переключат"])) {
+    next.acts.forEach((a) => {
+      a.hasSwitches = false;
+    });
+    notes.push("кнопки и мосты убраны");
+  } else if (hasWordPrefix(instr, ["мост", "кнопк", "переключат"])) {
     next.acts.forEach((a) => {
       a.hasSwitches = true;
     });
     notes.push("добавлены кнопки и мосты");
   }
-  if (hasWordPrefix(instr, ["сундук", "сокровищ", "клад"]) && !hasNegatedConcept(instr, ["сундук"])) {
+  if (hasNegatedConcept(instr, ["сундук"])) {
+    next.acts.forEach((a) => {
+      a.hasChests = false;
+    });
+    notes.push("сундуки убраны");
+  } else if (hasWordPrefix(instr, ["сундук", "сокровищ", "клад"])) {
     next.acts.forEach((a) => {
       a.hasChests = true;
     });
     notes.push("добавлены секретные сундуки");
   }
-  if (hasWordPrefix(instr, ["ящик", "блок"]) && !hasNegatedConcept(instr, ["ящик"])) {
+  if (hasNegatedConcept(instr, ["ящик"])) {
+    next.acts.forEach((a) => {
+      a.hasBreakables = false;
+    });
+    notes.push("ящики убраны");
+  } else if (hasWordPrefix(instr, ["ящик", "блок"])) {
     next.acts.forEach((a) => {
       a.hasBreakables = true;
     });
@@ -419,19 +488,42 @@ function applyDeterministicReviseAdjustments(
   }
 
   // 5. Enemy behaviors & Meteors & Moving platforms
-  if (hasWordPrefix(instr, ["летающ", "лета"])) {
+  const bossOnlyMention =
+    hasWordPrefix(instr, ["босс"]) && !hasWordPrefix(instr, ["враг", "монстр", "противник"]);
+  if (hasNegatedConcept(instr, ["летающ", "лета"])) {
+    next.acts.forEach((a) => {
+      if (a.enemyBehavior === "fly") a.enemyBehavior = "patrol";
+    });
+    notes.push("летающие враги убраны");
+  } else if (!enemiesRemoved && !bossOnlyMention && hasWordPrefix(instr, ["летающ", "лета"])) {
     next.acts.forEach((a) => {
       a.enemyBehavior = "fly";
       a.enemyCount = Math.max(2, a.enemyCount);
     });
     notes.push("враги теперь летают");
-  } else if (hasWordPrefix(instr, ["стреляющ", "пушк", "турел"]) || /враг[а-я]*\s+стрел/.test(instr)) {
+  } else if (hasNegatedConcept(instr, ["стреляющ", "турел"])) {
+    next.acts.forEach((a) => {
+      if (a.enemyBehavior === "shooter") a.enemyBehavior = "patrol";
+    });
+    notes.push("стреляющие враги убраны");
+  } else if (
+    !enemiesRemoved &&
+    !bossOnlyMention &&
+    !hasNegatedConcept(instr, ["стреляющ", "пушк", "турел"]) &&
+    (hasWordPrefix(instr, ["стреляющ", "пушк", "турел"]) ||
+      /враг[а-я]*\s+[а-я\s]{0,14}стрел/.test(instr))
+  ) {
     next.acts.forEach((a) => {
       a.enemyBehavior = "shooter";
       a.enemyCount = Math.max(2, a.enemyCount);
     });
     notes.push("враги теперь стреляют");
-  } else if (hasWordPrefix(instr, ["прыгающ"])) {
+  } else if (hasNegatedConcept(instr, ["прыгающ"])) {
+    next.acts.forEach((a) => {
+      if (a.enemyBehavior === "hop") a.enemyBehavior = "patrol";
+    });
+    notes.push("прыгающие враги убраны");
+  } else if (!enemiesRemoved && !bossOnlyMention && hasWordPrefix(instr, ["прыгающ"])) {
     next.acts.forEach((a) => {
       a.enemyBehavior = "hop";
     });
@@ -450,23 +542,67 @@ function applyDeterministicReviseAdjustments(
     notes.push("добавлен метеоритный дождь");
   }
 
-  if (hasWordPrefix(instr, ["подвиж"])) {
+  if (hasNegatedConcept(instr, ["подвиж"])) {
+    next.acts.forEach((a) => {
+      a.hasMoving = false;
+    });
+    notes.push("подвижные платформы убраны");
+  } else if (hasWordPrefix(instr, ["подвиж"])) {
     next.acts.forEach((a) => {
       a.hasMoving = true;
     });
     notes.push("добавлены подвижные платформы");
   }
 
+  const heroExplicitlyShoots =
+    /(?:геро[а-я]*|персонаж[а-я]*|игрок[а-я]*)\s+[а-я\s]{0,18}(?:стрел|выстрел|лазер|бластер)|дай[а-я]*\s+(?:геро[а-я]*\s+)?[а-я\s]{0,18}(?:стрел|выстрел|лазер|бластер)/.test(
+      instr
+    );
+  const heroExplicitlyDashes =
+    /(?:геро[а-я]*|персонаж[а-я]*|игрок[а-я]*)\s+[а-я\s]{0,18}(?:рывок|рывк)|дай[а-я]*\s+(?:геро[а-я]*\s+)?[а-я\s]{0,18}(?:рывок|рывк)/.test(
+      instr
+    );
+  const bossExplicitlyShoots =
+    /босс[а-я]*\s+[а-я\s]{0,18}(?:стрел|выстрел|бластер)|стреляющ[а-я]*\s+босс/.test(
+      instr
+    );
+  const bossExplicitlyLaser =
+    !bossExplicitlyShoots &&
+    (/(?:лазерн|штормов)[а-я]*\s+босс|босс[а-я]*\s+[а-я\s]{0,18}(?:шторм|щит|колонн|лазер)/.test(
+      instr
+    ) ||
+      (bossOnlyMention && hasWordPrefix(instr, ["шторм", "щит", "колонн"])));
+  const bossExplicitlySwoop =
+    /(?:летающ|летуч|пикирующ)[а-я]*\s+босс|босс[а-я]*(?:[\s-]+(?:[а-я]+\s+){0,2})(?:летун|лета|пикир|бомб)/.test(
+      instr
+    ) ||
+    (bossOnlyMention && hasWordPrefix(instr, ["летающ", "летуч", "лета", "летун", "пикир", "бомб"]));
+  const bossExplicitlyCharge =
+    /таран[а-я]*\s+босс|босс[а-я]*(?:[\s-]+(?:[а-я]+\s+){0,2})(?:таран|рывк|рывок|разбег|мчит)/.test(
+      instr
+    );
+
   // 6. Archetypes (Boss / Tower)
-  if (hasWordPrefix(instr, ["босс"])) {
+  if (
+    hasWordPrefix(instr, ["босс"]) &&
+    (!heroExplicitlyShoots ||
+      bossExplicitlyShoots ||
+      bossExplicitlyLaser ||
+      bossExplicitlySwoop ||
+      bossExplicitlyCharge)
+  ) {
     const requestedPattern =
-      hasWordPrefix(instr, ["стрел"])
+      bossExplicitlyShoots || (!heroExplicitlyShoots && hasWordPrefix(instr, ["стрел"]))
         ? "shoot"
-        : hasWordPrefix(instr, ["таран", "быстр"])
-          ? "charge"
-          : hasWordPrefix(instr, ["прыг"])
-            ? "hop"
-            : (next.acts[2]!.bossPattern || "hop");
+        : bossExplicitlyLaser
+          ? "laser"
+          : bossExplicitlySwoop || hasWordPrefix(instr, ["летун", "пикир", "бомб"])
+            ? "swoop"
+            : bossExplicitlyCharge || hasWordPrefix(instr, ["таран", "быстр"])
+              ? "charge"
+              : hasWordPrefix(instr, ["прыг"])
+                ? "hop"
+                : (next.acts[2]!.bossPattern || "hop");
     next.acts[2] = {
       ...next.acts[2]!,
       archetype: "boss" as StickerActArchetype,
@@ -507,18 +643,40 @@ function applyDeterministicReviseAdjustments(
   }
 
   // 8. Hero Abilities
-  if (
-    hasWordPrefix(instr, ["выстрел", "лазер", "бластер"]) ||
-    /дай[а-я]*\s+стрел|геро[а-я]*\s+стрел/.test(instr)
+  const enemyOrBossShoots =
+    !heroExplicitlyShoots &&
+    (bossExplicitlyShoots ||
+      bossExplicitlyLaser ||
+      hasWordPrefix(instr, ["стреляющ"]) ||
+      /(?:враг[а-я]*|монстр[а-я]*)\s+[а-я\s]{0,18}(?:стрел|выстрел|лазер|бластер)/.test(
+        instr
+      ));
+  const removeShoot =
+    !enemyOrBossShoots &&
+    hasNegatedConcept(instr, ["стрел", "выстрел", "лазер", "бластер"]);
+  const removeDash = !bossExplicitlyCharge && hasNegatedConcept(instr, ["рывок", "рывк"]);
+  if (removeShoot) {
+    next.ability = "double_jump";
+    notes.push("стрельба убрана");
+  } else if (
+    !enemyOrBossShoots &&
+    (heroExplicitlyShoots ||
+      hasWordPrefix(instr, ["выстрел", "лазер", "бластер", "стрельб", "стреля"]))
   ) {
     next.ability = "shoot";
     notes.push("герой получил выстрел");
-  } else if (hasWordPrefix(instr, ["рывок"])) {
+  } else if (removeDash) {
+    next.ability = "double_jump";
+    notes.push("рывок убран");
+  } else if (
+    (heroExplicitlyDashes || !bossExplicitlyCharge) &&
+    hasWordPrefix(instr, ["рывок", "рывк"])
+  ) {
     next.ability = "dash";
     notes.push("герой получил рывок");
   } else if (hasWordPrefix(instr, ["двойн"]) || /высок[а-я]*\s+прыж/.test(instr)) {
     next.ability = "double_jump";
-    if (hasWordPrefix(instr, ["высок"])) next.jumpPower = 630;
+    if (hasWordPrefix(instr, ["высок"])) next.jumpPower = 620;
     notes.push("усилен прыжок");
   }
 
@@ -532,10 +690,33 @@ function applyDeterministicReviseAdjustments(
   };
 }
 
+function isSimulatedFailureActive(
+  llmClient: LlmClient,
+  options?: ReviseGameOptions
+): boolean {
+  if (
+    options?.simulateError &&
+    options.simulateError !== "false" &&
+    options.simulateError !== "0"
+  ) {
+    return true;
+  }
+  if (!llmClient.config.allowTestHeaders || !options?.headers) {
+    return false;
+  }
+  for (const [k, v] of Object.entries(options.headers)) {
+    if (k.toLowerCase() !== "x-simulate-llm-error") continue;
+    const raw = Array.isArray(v) ? v[0] : v;
+    if (raw && raw !== "false" && raw !== "0") return true;
+  }
+  return false;
+}
+
 /**
  * Revises an existing game definition (v1 -> v2) by updating the 3-act StickerPlatformerBlueprint
  * and regenerating sticker SVGs whenever hero, enemy, item, or goal labels changed or redraw was requested.
- * Throws LlmError on LLM failure so existing v1 state in SQLite is safely preserved.
+ * Falls back cleanly to deterministic revision on non-simulated upstream LLM failure whenever concrete edits
+ * were recognized; otherwise throws LlmError so existing v1 state in SQLite is honestly preserved.
  */
 export async function reviseGame(
   currentDefinition: GameDefinition,
@@ -546,10 +727,12 @@ export async function reviseGame(
   const snapshot = structuredClone(currentDefinition);
   const currentBp = inferCurrentBlueprint(snapshot);
   const maxRetries = options?.maxRetries ?? llmClient.config.maxRetries;
+  const simulated = isSimulatedFailureActive(llmClient, options);
 
   let revisedBp: StickerPlatformerBlueprint | null = null;
   let changeSummary = "";
   let lastError: unknown;
+  let llmTransportFailed = false;
 
   const messages = buildReviseMessages(currentBp, input);
   const attemptMessages: LlmMessage[] = [...messages];
@@ -594,23 +777,50 @@ export async function reviseGame(
       }
     } catch (err) {
       if (err instanceof LlmError) {
+        if (
+          simulated ||
+          err.code === "LLM_CONFIG_ERROR" ||
+          err.statusCode === 401
+        ) {
+          throw err;
+        }
+        lastError = err;
         if (err.code === "LLM_INVALID_JSON" && attempt < maxRetries) {
-          lastError = err;
           continue;
         }
-        throw err;
+        llmTransportFailed = true;
+        break;
       }
       lastError = err;
     }
   }
 
+  const instrNorm = normalizeRu(input.instruction);
+  const wantsRedraw =
+    hasWordPrefix(instrNorm, ["перерис", "перекрас", "костюм", "одежд", "шляп", "корон", "очк"]) ||
+    /поменяй\s+вид|другой\s+цвет|смени\s+цвет|новый\s+образ/.test(instrNorm);
+  const wantsRebuild = hasWordPrefix(instrNorm, [
+    "перестрой",
+    "другой уровень",
+    "новые уровн",
+  ]);
+
   if (!revisedBp) {
     const det = applyDeterministicReviseAdjustments(currentBp, input);
-    revisedBp = det.bp;
-    changeSummary = det.summary;
-    if (lastError instanceof LlmError) {
+    const hasConcreteDeterministicChange =
+      det.notes.length > 0 || wantsRedraw || wantsRebuild;
+    if (!hasConcreteDeterministicChange && lastError instanceof LlmError) {
       throw lastError;
     }
+    revisedBp = det.bp;
+    changeSummary =
+      det.notes.length > 0
+        ? det.summary
+        : wantsRedraw
+          ? "Обновлён образ персонажа"
+          : wantsRebuild
+            ? "Построены новые уровни"
+            : det.summary;
   } else {
     // Guarantee explicit requested mechanics always materialize cleanly even if the LLM forgot a field.
     const reinforced = applyDeterministicReviseAdjustments(revisedBp, input);
@@ -622,11 +832,7 @@ export async function reviseGame(
     }
   }
 
-  const instrNorm = normalizeRu(input.instruction);
   const existingSprites = snapshot.stickerPlatformer?.sprites;
-  const wantsRedraw =
-    hasWordPrefix(instrNorm, ["перерис", "перекрас", "костюм", "одежд", "шляп", "корон", "очк"]) ||
-    /поменяй\s+вид|другой\s+цвет|смени\s+цвет|новый\s+образ/.test(instrNorm);
 
   const forceRedrawRoles: StickerSpriteRole[] = [];
   if (wantsRedraw) {
@@ -656,7 +862,7 @@ export async function reviseGame(
         itemName: revisedBp.itemName,
         goalName: revisedBp.goalName,
         bossName: nextBossName,
-        llmClient,
+        llmClient: llmTransportFailed ? undefined : llmClient,
         db: options?.db,
         simulateError: options?.simulateError,
         headers: options?.headers,
@@ -674,29 +880,71 @@ export async function reviseGame(
   };
 
   const needsNewLayout =
-    hasWordPrefix(instrNorm, ["перестрой", "другой уровень", "новые уровн"]) ||
+    wantsRebuild ||
     currentBp.acts.some(
       (a, i) =>
         a.archetype !== revisedBp!.acts[i]?.archetype ||
         a.twist !== revisedBp!.acts[i]?.twist ||
         a.biome !== revisedBp!.acts[i]?.biome
     );
+  const prevSeed = snapshot.stickerPlatformer?.levelSeed;
+  const rawNewSeed = Date.now() & 0xffffff;
   const seed =
-    !needsNewLayout && snapshot.stickerPlatformer?.levelSeed
-      ? snapshot.stickerPlatformer.levelSeed
-      : Date.now() & 0xffffff;
+    !needsNewLayout && prevSeed
+      ? prevSeed
+      : rawNewSeed === prevSeed
+        ? (rawNewSeed ^ 0x5a5a5a) & 0xffffff
+        : rawNewSeed;
 
-  let built = buildStickerPlatformer(revisedBp, spritesWithLabels, seed);
+  const clampedBp: StickerPlatformerBlueprint = {
+    ...revisedBp,
+    ...(revisedBp.speed !== undefined ? { speed: Math.min(315, revisedBp.speed) } : {}),
+    ...(revisedBp.jumpPower !== undefined ? { jumpPower: Math.min(620, revisedBp.jumpPower) } : {}),
+    ...(revisedBp.gravity !== undefined ? { gravity: Math.max(840, revisedBp.gravity) } : {}),
+  };
+
+  const hasUnsafePhysics =
+    (clampedBp.speed !== undefined && clampedBp.speed < 255) ||
+    (clampedBp.jumpPower !== undefined && clampedBp.jumpPower < 562) ||
+    (clampedBp.gravity !== undefined && clampedBp.gravity > 1280);
+
+  let built = buildStickerPlatformer(clampedBp, spritesWithLabels, seed);
   let { definition: repairedSticker, report } = validateAndRepairStickerPlatformer(built);
+  if (!report.ok || (report.repairedActs.length > 0 && hasUnsafePhysics)) {
+    const safeBp: StickerPlatformerBlueprint = {
+      ...clampedBp,
+      speed: Math.min(315, Math.max(clampedBp.speed ?? 265, 255)),
+      jumpPower: Math.min(620, Math.max(clampedBp.jumpPower ?? 562, 562)),
+      gravity: Math.max(840, Math.min(clampedBp.gravity ?? 1280, 1280)),
+    };
+    const safeBuilt = buildStickerPlatformer(safeBp, spritesWithLabels, seed);
+    const safeValidated = validateAndRepairStickerPlatformer(safeBuilt);
+    if (
+      safeValidated.report.ok &&
+      (!report.ok || safeValidated.report.repairedActs.length <= report.repairedActs.length)
+    ) {
+      built = safeBuilt;
+      repairedSticker = safeValidated.definition;
+      report = safeValidated.report;
+    }
+  }
   if (!report.ok) {
     const safeBp: StickerPlatformerBlueprint = {
-      ...revisedBp,
-      speed: Math.max(revisedBp.speed ?? 265, 255),
-      jumpPower: Math.max(revisedBp.jumpPower ?? 565, 560),
-      gravity: Math.min(revisedBp.gravity ?? 1280, 1260),
+      ...clampedBp,
+      speed: Math.min(315, Math.max(clampedBp.speed ?? 265, 255)),
+      jumpPower: Math.min(620, Math.max(clampedBp.jumpPower ?? 562, 562)),
+      gravity: Math.max(840, Math.min(clampedBp.gravity ?? 1280, 1280)),
     };
-    built = buildStickerPlatformer(safeBp, spritesWithLabels, seed);
-    ({ definition: repairedSticker, report } = validateAndRepairStickerPlatformer(built));
+    for (const salt of [0x9e3779b1, 0x45d9f3b]) {
+      const retrySeed = (seed ^ salt) & 0xffffff;
+      const retryBuilt = buildStickerPlatformer(safeBp, spritesWithLabels, retrySeed);
+      const retryValidated = validateAndRepairStickerPlatformer(retryBuilt);
+      if (retryValidated.report.ok) {
+        repairedSticker = retryValidated.definition;
+        report = retryValidated.report;
+        break;
+      }
+    }
   }
 
   const act0 = repairedSticker.acts[0]!;

@@ -69,6 +69,20 @@ async function main() {
   let platformOverlaps = 0;
   let updraftPlatformOverlaps = 0;
   let uselessBridges = 0;
+  let checkpointTrapConflicts = 0;
+  let actsMissingWallJump = 0;
+  let actsMissingDiveTargets = 0;
+  let actsMissingMandatoryParkour = 0;
+  let bossVerticalWalls = 0;
+  let repairedActsCount = 0;
+  let normalHorizBounces = 0;
+  let normalHorizActs = 0;
+  let chaosHorizBounces = 0;
+  let chaosHorizActs = 0;
+  let normalTowerBounces = 0;
+  let normalTowerActs = 0;
+  let chaosTowerBounces = 0;
+  let chaosTowerActs = 0;
   let totalElevationSpan = 0;
   let horizActsCount = 0;
   let totalMs = 0;
@@ -112,6 +126,7 @@ async function main() {
     totalMs += performance.now() - t0;
 
     if (report.ok) passedCount += 1;
+    repairedActsCount += report.repairedActs.length;
     uniqueHeroSvgs.add(sprites.heroSvg);
     if (sprites.bossSvg) uniqueBossSvgs.add(sprites.bossSvg);
 
@@ -148,9 +163,52 @@ async function main() {
             Math.abs(cp.y - p.y) <= 2
         );
         if (!host) floatingCheckpoints += 1;
+
+        const hitsTrap = (act.traps ?? []).some((tr) => {
+          if (tr.kind === "cannon") {
+            const onSameHost =
+              host &&
+              tr.x >= host.x - 24 &&
+              tr.x <= host.x + host.w + 24 &&
+              Math.abs(tr.y - host.y) <= 28;
+            const laneLeft = tr.dir === 1 ? tr.x - 36 : tr.x - 160;
+            const laneRight = tr.dir === 1 ? tr.x + 160 : tr.x + 36;
+            const inLane =
+              cp.x >= laneLeft && cp.x <= laneRight && Math.abs(tr.y - cp.y) <= 28;
+            return Boolean(onSameHost || inLane);
+          }
+          if (tr.kind === "pendulum") {
+            const len = tr.length ?? 92;
+            const reach = Math.sin(tr.swingAngle ?? 0.75) * len + 22;
+            return (
+              cp.x >= tr.x - reach - 24 &&
+              cp.x <= tr.x + reach + 24 &&
+              cp.y >= tr.y &&
+              cp.y <= tr.y + len + 103
+            );
+          }
+          return (
+            cp.x > tr.x - 36 &&
+            cp.x < tr.x + (tr.w ?? 48) + 36 &&
+            Math.abs(tr.y - cp.y) <= 28
+          );
+        });
+        const hitsPad = act.platforms.some(
+          (p) =>
+            (p.kind === "bounce" || p.kind === "boost") &&
+            cp.x > p.x - 28 &&
+            cp.x < p.x + p.w + 28 &&
+            Math.abs(p.y + p.h - cp.y) <= 24
+        );
+        if (hitsTrap || hitsPad) {
+          checkpointTrapConflicts += 1;
+        }
       }
 
       if (act.archetype === "boss") {
+        bossVerticalWalls += act.platforms.filter(
+          (p) => p.kind === "solid" && p.h >= 60 && p.w <= 130
+        ).length;
         if (
           (act.switches?.length ?? 0) > 0 ||
           (act.chests?.length ?? 0) > 0 ||
@@ -260,8 +318,46 @@ async function main() {
         }
       }
 
+      if (act.archetype === "run" || act.archetype === "obby" || act.archetype === "tower") {
+        const hasWallJumpWall = act.platforms.some(
+          (p) => p.kind === "solid" && p.h >= 60 && p.w <= 130
+        );
+        if (!hasWallJumpWall) actsMissingWallJump += 1;
+        if (act.index >= 1) {
+          const hasBreakable = act.platforms.some((p) => p.kind === "breakable");
+          const hasBoost = act.platforms.some((p) => p.kind === "boost");
+          const expectsBounce = bp.acts[act.index]?.hasBounce !== false;
+          const hasBounce = act.platforms.some((p) => p.kind === "bounce");
+          if (!hasWallJumpWall || !hasBreakable || !hasBoost || (expectsBounce && !hasBounce)) {
+            actsMissingMandatoryParkour += 1;
+          }
+        }
+      }
+
+      const bounceCount = act.platforms.filter((p) => p.kind === "bounce").length;
+      if (act.archetype === "tower") {
+        if (act.twist === "trampoline_chaos") {
+          chaosTowerBounces += bounceCount;
+          chaosTowerActs += 1;
+        } else {
+          normalTowerBounces += bounceCount;
+          normalTowerActs += 1;
+        }
+      }
+
       if (act.archetype === "run" || act.archetype === "obby") {
         horizActsCount += 1;
+        if (act.twist === "trampoline_chaos") {
+          chaosHorizBounces += bounceCount;
+          chaosHorizActs += 1;
+        } else {
+          normalHorizBounces += bounceCount;
+          normalHorizActs += 1;
+        }
+        const hasDiveTarget =
+          act.platforms.some((p) => p.kind === "breakable") &&
+          act.platforms.some((p) => p.kind === "bounce");
+        if (!hasDiveTarget) actsMissingDiveTargets += 1;
         const ys = act.platforms
           .filter((p) => p.kind === "solid" || p.kind === "moving" || p.kind === "crumbling")
           .map((p) => p.y);
@@ -354,6 +450,16 @@ async function main() {
     platformOverlaps,
     updraftPlatformOverlaps,
     uselessBridges,
+    checkpointTrapConflicts,
+    actsMissingWallJump,
+    actsMissingDiveTargets,
+    actsMissingMandatoryParkour,
+    bossVerticalWalls,
+    repairedActsCount,
+    avgNormalHorizBounces: Number((normalHorizBounces / Math.max(1, normalHorizActs)).toFixed(2)),
+    avgChaosHorizBounces: Number((chaosHorizBounces / Math.max(1, chaosHorizActs)).toFixed(2)),
+    avgNormalTowerBounces: Number((normalTowerBounces / Math.max(1, normalTowerActs)).toFixed(2)),
+    avgChaosTowerBounces: Number((chaosTowerBounces / Math.max(1, chaosTowerActs)).toFixed(2)),
     uniqueOpeners: uniqueOpeners.size,
     avgHorizElevationSpan: Math.round(totalElevationSpan / Math.max(1, horizActsCount)),
     uniqueBiomes: uniqueBiomes.size,
@@ -385,7 +491,13 @@ async function main() {
     qblocksNearSpawn > 0 ||
     platformOverlaps > 0 ||
     updraftPlatformOverlaps > 0 ||
-    uselessBridges > 0
+    uselessBridges > 0 ||
+    checkpointTrapConflicts > 0 ||
+    actsMissingWallJump > 0 ||
+    actsMissingDiveTargets > 0 ||
+    actsMissingMandatoryParkour > 0 ||
+    bossVerticalWalls > 0 ||
+    repairedActsCount > 0
   ) {
     process.exitCode = 1;
   }

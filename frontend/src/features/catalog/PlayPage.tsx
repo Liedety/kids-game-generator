@@ -51,6 +51,16 @@ export function formatApiErrorMessage(err: unknown, fallback: string): string {
   return err.message;
 }
 
+export function resolveRetryInstruction(
+  instruction: string,
+  lastAttemptedInstruction: string
+): string {
+  const last = lastAttemptedInstruction.trim();
+  if (last.length >= 2) return last;
+  const current = instruction.trim();
+  return current.length >= 2 ? current : "";
+}
+
 export interface PlayPageProps {
   initialTab?: "play" | "edit";
 }
@@ -92,6 +102,7 @@ export function PlayPage({ initialTab }: PlayPageProps = {}) {
   const [shareFeedback, setShareFeedback] = useState<string | null>(null);
 
   const [instruction, setInstruction] = useState("");
+  const [lastAttemptedInstruction, setLastAttemptedInstruction] = useState("");
   const [voiceReady, setVoiceReady] = useState(false);
   const [revising, setRevising] = useState(false);
   const [reviseError, setReviseError] = useState<{
@@ -279,6 +290,7 @@ export function PlayPage({ initialTab }: PlayPageProps = {}) {
       setRevising(true);
       setVoiceReady(false);
       setReviseError(null);
+      setLastAttemptedInstruction(cleaned);
 
       try {
         const res = await apiClient.reviseGame(game.id, {
@@ -287,6 +299,7 @@ export function PlayPage({ initialTab }: PlayPageProps = {}) {
         playRetroSfx("levelClear", false);
         setGame(res.game);
         setInstruction("");
+        setLastAttemptedInstruction("");
         setChangeBanner(`Обновлено · v${res.game.version}`);
         setIsEditing(false);
       } catch (err) {
@@ -326,6 +339,20 @@ export function PlayPage({ initialTab }: PlayPageProps = {}) {
       }
     },
   });
+
+  const clearEditSessionState = useCallback(() => {
+    setReviseError(null);
+    setLastAttemptedInstruction("");
+    setVoiceReady(false);
+    voice.clearError();
+  }, [voice]);
+
+  useEffect(() => {
+    setReviseError(null);
+    setLastAttemptedInstruction("");
+    setInstruction("");
+    setVoiceReady(false);
+  }, [id]);
 
   const editErrorMessage = reviseError?.message ?? voice.error ?? "";
   const hasEditError = Boolean(editErrorMessage);
@@ -394,6 +421,7 @@ export function PlayPage({ initialTab }: PlayPageProps = {}) {
             isAuthor
               ? () => {
                   setIsPlaying(false);
+                  clearEditSessionState();
                   setIsEditing(true);
                 }
               : undefined
@@ -408,6 +436,10 @@ export function PlayPage({ initialTab }: PlayPageProps = {}) {
     const isListening = voice.status === "recording";
     const isVoiceBusy = voice.status === "processing" || voice.refining;
     const barMultipliers = [0.55, 0.85, 1, 0.72, 1, 0.85, 0.55];
+    const retryInstruction = resolveRetryInstruction(
+      instruction,
+      lastAttemptedInstruction
+    );
 
     return (
       <div className="roblox-game-page">
@@ -416,7 +448,10 @@ export function PlayPage({ initialTab }: PlayPageProps = {}) {
             type="button"
             className="clay-icon-btn"
             aria-label="Назад к странице игры"
-            onClick={() => setIsEditing(false)}
+            onClick={() => {
+              clearEditSessionState();
+              setIsEditing(false);
+            }}
           >
             <ArrowLeft size={18} />
           </button>
@@ -425,7 +460,7 @@ export function PlayPage({ initialTab }: PlayPageProps = {}) {
         </div>
 
         <div className="roblox-edit-card">
-          <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "12px", paddingTop: "8px" }}>
+          <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "12px", paddingTop: "8px", width: "100%", minWidth: 0 }}>
             <button
               type="button"
               disabled={revising || isVoiceBusy}
@@ -484,11 +519,11 @@ export function PlayPage({ initialTab }: PlayPageProps = {}) {
                       ? ` — ${reviseError.violations[0]}`
                       : ""}
                   </span>
-                  {reviseError?.retryable && !revising && instruction.trim().length >= 2 && (
+                  {reviseError?.retryable && !revising && retryInstruction.length >= 2 && (
                     <button
                       type="button"
                       className="studio-retry-btn"
-                      onClick={() => void applyRevision(instruction)}
+                      onClick={() => void applyRevision(retryInstruction)}
                     >
                       <RefreshCw size={12} />
                       <span>Повторить</span>
@@ -518,6 +553,7 @@ export function PlayPage({ initialTab }: PlayPageProps = {}) {
                 if (e.target.value.trim().length < 2) {
                   setVoiceReady(false);
                 }
+                if (lastAttemptedInstruction) setLastAttemptedInstruction("");
                 if (reviseError) setReviseError(null);
                 if (voice.error) voice.clearError();
               }}
@@ -546,7 +582,10 @@ export function PlayPage({ initialTab }: PlayPageProps = {}) {
                 type="button"
                 className="roblox-chip-btn"
                 disabled={revising}
-                onClick={() => void applyRevision(chip.prompt)}
+                onClick={() => {
+                  voice.clearError();
+                  void applyRevision(chip.prompt);
+                }}
               >
                 {chip.label}
               </button>
@@ -648,7 +687,10 @@ export function PlayPage({ initialTab }: PlayPageProps = {}) {
                 <button
                   type="button"
                   className="poster-ghost-btn"
-                  onClick={() => setIsEditing(true)}
+                  onClick={() => {
+                    clearEditSessionState();
+                    setIsEditing(true);
+                  }}
                 >
                   <Sliders size={18} />
                   <span>Изменить</span>

@@ -1,3 +1,37 @@
+export const DEFAULT_LLM_MODEL = "deepseek/deepseek-v4.1-flash-1017";
+
+export const OPENROUTER_FALLBACK_MODELS: readonly string[] = [
+  DEFAULT_LLM_MODEL,
+  "deepseek/deepseek-v4.1-flash",
+  "openrouter/auto",
+];
+
+function isOpenRouterModelUnavailable(status: number, rawBody: string): boolean {
+  if (status === 404) return true;
+  if (status === 400) {
+    return /not a valid model|no endpoints found|no provider serves|model.*unavailable|unknown model/i.test(
+      rawBody
+    );
+  }
+  return false;
+}
+
+function buildUserSafeLlmHttpMessage(status: number): string {
+  if (status === 404) {
+    return "ИИ-модель сейчас недоступна (HTTP 404). Попробуй ещё раз чуть позже.";
+  }
+  if (status === 401 || status === 403) {
+    return `Сервис ИИ временно недоступен (HTTP ${status}). Попробуй ещё раз чуть позже.`;
+  }
+  if (status === 429) {
+    return "ИИ сейчас занят. Подожди пару секунд и попробуй ещё раз.";
+  }
+  if (status >= 500) {
+    return `Сервис ИИ временно не отвечает (HTTP ${status}). Попробуй ещё раз.`;
+  }
+  return `Не удалось получить ответ от ИИ (HTTP ${status}). Попробуй ещё раз.`;
+}
+
 export class LlmError extends Error {
   readonly code: string;
   readonly retryable: boolean;
@@ -177,8 +211,9 @@ export class LlmClient {
       config?.baseUrl ?? process.env.LLM_BASE_URL ?? "https://openrouter.ai/api/v1"
     );
     const apiKey = config?.apiKey ?? process.env.LLM_API_KEY ?? "";
-    const model =
-      config?.model ?? process.env.LLM_MODEL ?? "deepseek/deepseek-v4.1-flash-1017";
+    const rawModel =
+      config?.model !== undefined ? config.model : (process.env.LLM_MODEL ?? "");
+    const model = rawModel.trim() || DEFAULT_LLM_MODEL;
     const parsedTimeout = Number(
       config?.timeoutMs ?? process.env.LLM_TIMEOUT_MS ?? 45000
     );
@@ -239,7 +274,8 @@ export class LlmClient {
     messages: LlmMessage[],
     options: LlmChatOptions | undefined,
     useResponseFormat: boolean,
-    useReasoning = true
+    useReasoning = true,
+    triedModels?: Set<string>
   ): Promise<string> {
     const timeoutMs = options?.timeoutMs ?? this.config.timeoutMs;
     const headers: Record<string, string> = {
@@ -255,8 +291,15 @@ export class LlmClient {
         isOpenRouterUrl(this.config.baseUrl)
     );
 
+    const requestedModel =
+      (options?.model ?? this.config.model).trim() || DEFAULT_LLM_MODEL;
+    const attemptedModels = triedModels
+      ? new Set(triedModels)
+      : new Set<string>();
+    attemptedModels.add(requestedModel);
+
     const body: Record<string, unknown> = {
-      model: options?.model ?? this.config.model,
+      model: requestedModel,
       messages,
       temperature: options?.temperature ?? 0.4,
     };
@@ -298,30 +341,57 @@ export class LlmClient {
     }
 
     if (!response.ok) {
-      let errorDetail = `HTTP ${response.status}`;
+      let rawBody = "";
       try {
         const text = await response.text();
         if (text) {
-          errorDetail = `${errorDetail}: ${text.slice(0, 300)}`;
+          rawBody = text.slice(0, 600);
         }
       } catch {
         // Ignore body read error
       }
 
       if (
+        isOpenRouterUrl(this.config.baseUrl) &&
+        isOpenRouterModelUnavailable(response.status, rawBody)
+      ) {
+        const nextModel = OPENROUTER_FALLBACK_MODELS.find(
+          (candidate) => !attemptedModels.has(candidate)
+        );
+        if (nextModel) {
+          attemptedModels.add(nextModel);
+          return this.postChatCompletion(
+            messages,
+            { ...options, model: nextModel },
+            useResponseFormat,
+            useReasoning,
+            attemptedModels
+          );
+        }
+      }
+
+      if (
         (useResponseFormat || disableReasoningApplied) &&
         (response.status === 400 || response.status === 422)
       ) {
-        return this.postChatCompletion(messages, options, false, false);
+        return this.postChatCompletion(
+          messages,
+          options,
+          false,
+          false,
+          attemptedModels
+        );
       }
 
       const retryable = response.status === 429 || response.status >= 500;
       const mappedStatus = response.status >= 500 ? 502 : response.status;
+      const errorDetail = `HTTP ${response.status}${rawBody ? `: ${rawBody}` : ""}`;
       throw new LlmError(
         "LLM_HTTP_ERROR",
-        `Ошибка LLM API (${errorDetail}).`,
+        buildUserSafeLlmHttpMessage(response.status),
         retryable,
-        mappedStatus
+        mappedStatus,
+        errorDetail
       );
     }
 
@@ -340,11 +410,15 @@ export class LlmClient {
 
     const content = payload.choices?.[0]?.message?.content;
     if (typeof content !== "string" || !content.trim()) {
+      const upstreamErrorDetail = payload.error
+        ? JSON.stringify(payload.error).slice(0, 600)
+        : undefined;
       throw new LlmError(
         "LLM_EMPTY_RESPONSE",
         "LLM вернул пустой ответ.",
         true,
-        502
+        502,
+        upstreamErrorDetail
       );
     }
 

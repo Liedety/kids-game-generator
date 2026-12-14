@@ -3,6 +3,7 @@ import {
   hasNegatedConcept,
   hasWordPrefix,
   normalizeRu,
+  STICKER_BOSS_PATTERNS,
   StickerPlatformerBlueprintSchema,
   stripEmojis,
   stripEmojisDeep,
@@ -15,6 +16,7 @@ import {
   type StickerActArchetype,
   type StickerAmbient,
   type StickerBiome,
+  type StickerBossPattern,
   type StickerEnemyBehavior,
   type StickerPlatformerBlueprint,
   type StickerTwist,
@@ -261,6 +263,37 @@ function inferTwistAndFlavor(idea: string): {
   return { twist, enemyBehavior, secondaryEnemyBehavior, meteors, heroScale, palette };
 }
 
+function inferBossPatternFromIdea(
+  idea: string,
+  biome: StickerBiome,
+  enemyBehavior: StickerEnemyBehavior,
+  seed: number
+): StickerBossPattern {
+  const t = normalizeRu(idea);
+  if (
+    hasWordPrefix(t, ["шторм", "щит", "колонн", "кибер", "неон", "молн"]) ||
+    (hasWordPrefix(t, ["лазер", "нло", "робот"]) && biome === "space")
+  ) {
+    return "laser";
+  }
+  if (
+    hasWordPrefix(t, ["дракон", "пчел", "птиц", "летун", "летающ", "пикир", "бомб", "призрак"]) ||
+    enemyBehavior === "fly"
+  ) {
+    return "swoop";
+  }
+  if (hasWordPrefix(t, ["стрел", "бластер", "пушк", "турел"]) || enemyBehavior === "shooter") {
+    return "shoot";
+  }
+  if (hasWordPrefix(t, ["таран", "голем", "рыцар", "машин", "быстр", "вулкан", "лав"])) {
+    return "charge";
+  }
+  if (hasWordPrefix(t, ["прыг", "лягуш", "слайм", "краб", "батут"]) || enemyBehavior === "hop") {
+    return "hop";
+  }
+  return STICKER_BOSS_PATTERNS[seed % STICKER_BOSS_PATTERNS.length]!;
+}
+
 function inferAmbientFromIdea(
   idea: string,
   biome: StickerBiome,
@@ -332,7 +365,9 @@ function buildStickerBlueprintPrompts(
       "hasSwitches": true,
       "hasBreakables": true,
       "hasChests": true,
-      "hasTraps": true
+      "hasTraps": true,
+      "bossName": "имя босса (только если archetype = boss)",
+      "bossPattern": "hop" | "charge" | "shoot" | "swoop" | "laser"
     }
   ]
 }
@@ -347,7 +382,7 @@ function buildStickerBlueprintPrompts(
   * побег/гонка/догонялки -> twist "speed_chase";
   * зима/лёд -> twist "ice_slip";
   * батуты/цирк/сладости -> twist "trampoline_chaos";
-  * драка/босс -> twist "boss_rush" или boss в 3-м акте;
+  * драка/босс -> twist "boss_rush" или boss в 3-м акте; выбирай bossPattern под характер босса: "hop" (прыгун с волнами и лучами), "charge" (таран со стеной и гейзерами), "shoot" (стрелок с веером и прицельным лучом), "swoop" (летун с бомбами и пикированием), "laser" (штормовой с колоннами лучей и энерго-щитом);
   * метеоры/дождь -> meteors: true;
   * гигантский/маленький герой -> heroScale (1.35 или 0.8);
   * стреляющие/летающие/прыгающие враги -> enemyBehavior "shooter" / "fly" / "hop".
@@ -544,7 +579,7 @@ export function buildOfflineStickerBlueprint(
         enemyCount: diff === "easy" ? 2 : 3,
         itemCount: 10,
         hasBounce: true,
-        hasMoving: seed % 2 === 0 || biome === "space" || biome === "underwater",
+        hasMoving: true,
         hasCrumbling: seed % 3 === 0 || biome === "castle" || biome === "desert",
         hasSwitches: true,
         hasBreakables: true,
@@ -603,7 +638,7 @@ export function buildOfflineStickerBlueprint(
         ...(thirdArchetype === "boss"
           ? {
               bossName: "Мега-Босс",
-              bossPattern: (["hop", "charge", "shoot"] as const)[seed % 3],
+              bossPattern: inferBossPatternFromIdea(ideaText, biome, flavor.enemyBehavior, seed),
             }
           : {}),
       },
@@ -717,20 +752,62 @@ export async function generateGame(
   });
 
   const valStartMs = Date.now();
-  let built = buildStickerPlatformer(bp, sprites, seed);
+  const upperClamped =
+    (bp.speed !== undefined && bp.speed > 315) ||
+    (bp.jumpPower !== undefined && bp.jumpPower > 620) ||
+    (bp.gravity !== undefined && bp.gravity < 840);
+  const clampedBp: StickerPlatformerBlueprint = {
+    ...bp,
+    ...(bp.speed !== undefined ? { speed: Math.min(315, bp.speed) } : {}),
+    ...(bp.jumpPower !== undefined ? { jumpPower: Math.min(620, bp.jumpPower) } : {}),
+    ...(bp.gravity !== undefined ? { gravity: Math.max(840, bp.gravity) } : {}),
+  };
+  const hasUnsafePhysics =
+    (clampedBp.speed !== undefined && clampedBp.speed < 255) ||
+    (clampedBp.jumpPower !== undefined && clampedBp.jumpPower < 562) ||
+    (clampedBp.gravity !== undefined && clampedBp.gravity > 1280);
+
+  let built = buildStickerPlatformer(clampedBp, sprites, seed);
   let { definition: repairedSticker, report } = validateAndRepairStickerPlatformer(built);
-  let physicsNormalized = false;
-  if (!report.ok) {
-    physicsNormalized = true;
-    // Guarantee passability by normalizing extreme physics if custom jump/gravity caused unreachable towers
+  let physicsNormalized = upperClamped;
+  if (!report.ok || (report.repairedActs.length > 0 && hasUnsafePhysics)) {
+    // Guarantee passability by normalizing extreme physics if custom jump/gravity caused unreachable towers or repair bridges
     const safeBp: StickerPlatformerBlueprint = {
-      ...bp,
-      speed: Math.max(bp.speed ?? 265, 255),
-      jumpPower: Math.max(bp.jumpPower ?? 565, 560),
-      gravity: Math.min(bp.gravity ?? 1280, 1260),
+      ...clampedBp,
+      speed: Math.min(315, Math.max(clampedBp.speed ?? 265, 255)),
+      jumpPower: Math.min(620, Math.max(clampedBp.jumpPower ?? 562, 562)),
+      gravity: Math.max(840, Math.min(clampedBp.gravity ?? 1280, 1280)),
     };
-    built = buildStickerPlatformer(safeBp, sprites, seed);
-    ({ definition: repairedSticker, report } = validateAndRepairStickerPlatformer(built));
+    const safeBuilt = buildStickerPlatformer(safeBp, sprites, seed);
+    const safeValidated = validateAndRepairStickerPlatformer(safeBuilt);
+    if (
+      safeValidated.report.ok &&
+      (!report.ok || safeValidated.report.repairedActs.length <= report.repairedActs.length)
+    ) {
+      physicsNormalized = true;
+      built = safeBuilt;
+      repairedSticker = safeValidated.definition;
+      report = safeValidated.report;
+    }
+  }
+  if (!report.ok) {
+    const safeBp: StickerPlatformerBlueprint = {
+      ...clampedBp,
+      speed: Math.min(315, Math.max(clampedBp.speed ?? 265, 255)),
+      jumpPower: Math.min(620, Math.max(clampedBp.jumpPower ?? 562, 562)),
+      gravity: Math.max(840, Math.min(clampedBp.gravity ?? 1280, 1280)),
+    };
+    for (const salt of [0x9e3779b1, 0x45d9f3b]) {
+      const retrySeed = (seed ^ salt) & 0xffffff;
+      const retryBuilt = buildStickerPlatformer(safeBp, sprites, retrySeed);
+      const retryValidated = validateAndRepairStickerPlatformer(retryBuilt);
+      if (retryValidated.report.ok) {
+        physicsNormalized = true;
+        repairedSticker = retryValidated.definition;
+        report = retryValidated.report;
+        break;
+      }
+    }
   }
   const validationMs = Math.max(0, Date.now() - valStartMs);
 

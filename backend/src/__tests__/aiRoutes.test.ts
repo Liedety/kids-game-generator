@@ -1440,4 +1440,158 @@ describe("AI & Voice routes integration", () => {
     ).rejects.toMatchObject({ code: "STT_TIMEOUT" });
     expect(sttTimeout).toHaveBeenCalledTimes(1);
   });
+
+  it("recovers POST /api/games/:id/revise on OpenRouter 404 model deprecation and sanitizes unrecoverable upstream errors", async () => {
+    const bpV1 = makeTestBlueprint({ title: "Капитан Бим: Вперёд" });
+    const bpV2 = makeTestBlueprint({
+      title: "Капитан Бим и Вулкан",
+      difficulty: "normal",
+    });
+
+    // Case 1: OpenRouter 404 for retired google/gemini-2.5-flash -> fallback model succeeds
+    let mode: "fallback_ok" | "all_404" = "fallback_ok";
+    const llmFetch = vi.fn(async (_url: unknown, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body ?? "{}")) as {
+        model?: string;
+        messages?: Array<{ content?: string }>;
+      };
+      const sys = body.messages?.[0]?.content ?? "";
+      if (mode === "all_404" || body.model === "google/gemini-2.5-flash") {
+        return new Response(
+          JSON.stringify({
+            error: {
+              message:
+                "google/gemini-2.5-flash is unavailable on OpenRouter: no provider serves this model anymore. See available models at https://openrouter.ai/models",
+              code: 404,
+            },
+            user_id: "user_3EfnaNqTGVlqi6i29xLEAK",
+          }),
+          { status: 404, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      if (sys.includes("changeSummary")) {
+        return makeOpenAiResponse(
+          JSON.stringify({
+            blueprint: bpV2,
+            changeSummary: "Обновлено через резервную модель",
+          })
+        );
+      }
+      return makeOpenAiResponse(JSON.stringify(bpV1));
+    });
+
+    const app = await buildApp({
+      config: {
+        databasePath: ":memory:",
+        trustProxy: true,
+        llm: {
+          baseUrl: "https://openrouter.ai/api/v1",
+          apiKey: "test-key",
+          model: "google/gemini-2.5-flash",
+          timeoutMs: 5000,
+          maxRetries: 0,
+        },
+      },
+      llmFetch: llmFetch as typeof fetch,
+    });
+    appsToClose.push(app);
+
+    const token = await registerUser(app, "РевизорМодели1");
+    const genRes = await app.inject({
+      method: "POST",
+      url: "/api/games/generate",
+      headers: { Authorization: `Bearer ${token}` },
+      payload: { freeIdea: "пират ищет сундук" },
+    });
+    expect(genRes.statusCode).toBe(201);
+    const gameId = (genRes.json() as { game: { id: string } }).game.id;
+
+    // Fallback model rescues 404 -> 200 v2
+    const revOk = await app.inject({
+      method: "POST",
+      url: `/api/games/${gameId}/revise`,
+      headers: { Authorization: `Bearer ${token}` },
+      payload: { instruction: "Добавь поднимающуюся лаву снизу" },
+    });
+    expect(revOk.statusCode).toBe(200);
+    expect((revOk.json() as { game: { version: number } }).game.version).toBe(2);
+
+    // Case 2: All upstream models fail with 404 -> concrete edit still succeeds via deterministic fallback (v3)
+    mode = "all_404";
+    const revDet = await app.inject({
+      method: "POST",
+      url: `/api/games/${gameId}/revise`,
+      headers: { Authorization: `Bearer ${token}` },
+      payload: { instruction: "Дай герою способность стрелять" },
+    });
+    expect(revDet.statusCode).toBe(200);
+    const revDetGame = (
+      revDet.json() as {
+        game: {
+          version: number;
+          definition: { stickerPlatformer?: { ability?: string } };
+        };
+      }
+    ).game;
+    expect(revDetGame.version).toBe(3);
+    expect(revDetGame.definition.stickerPlatformer?.ability).toBe("shoot");
+
+    // Case 3: All upstream models fail with 404 on open-ended creative edit -> HTTP 502 with sanitized error (no user_id/JSON/URL), retryable: true for UI retry CTA, & v3 preserved
+    const revFail = await app.inject({
+      method: "POST",
+      url: `/api/games/${gameId}/revise`,
+      headers: { Authorization: `Bearer ${token}` },
+      payload: { instruction: "Придумай необычный сюжетный поворот" },
+    });
+    expect(revFail.statusCode).toBe(502);
+    const errBody = revFail.json() as {
+      error: { code: string; message: string; retryable: boolean };
+    };
+    expect(errBody.error.code).toBe("LLM_HTTP_ERROR");
+    expect(errBody.error.retryable).toBe(true);
+    expect(errBody.error.message).not.toContain("user_3EfnaNqTGVlqi6i29xLEAK");
+    expect(errBody.error.message).not.toContain("openrouter.ai");
+    expect(errBody.error.message).not.toContain('{"error"');
+
+    const row = app.ctx.db
+      .prepare("SELECT version FROM games WHERE id = ?")
+      .get(gameId) as { version: number };
+    expect(row.version).toBe(3);
+
+    // Case 4: HTTP 401 unauthorized from upstream stays retryable: false while mapped to 502 with sanitized message
+    const app401 = await buildApp({
+      config: {
+        databasePath: ":memory:",
+        trustProxy: true,
+        llm: {
+          baseUrl: "https://openrouter.ai/api/v1",
+          apiKey: "bad-key",
+          model: "deepseek/deepseek-v4.1-flash-1017",
+          timeoutMs: 5000,
+          maxRetries: 0,
+        },
+      },
+      llmFetch: (async () =>
+        new Response('{"error":{"message":"invalid key","code":401}}', {
+          status: 401,
+        })) as typeof fetch,
+    });
+    appsToClose.push(app401);
+    const token401 = await registerUser(app401, "РевизорКлюч1");
+    const gen401 = await app401.inject({
+      method: "POST",
+      url: "/api/games/generate",
+      headers: { Authorization: `Bearer ${token401}` },
+      payload: { freeIdea: "пират ищет сундук" },
+    });
+    const gameId401 = (gen401.json() as { game: { id: string } }).game.id;
+    const rev401 = await app401.inject({
+      method: "POST",
+      url: `/api/games/${gameId401}/revise`,
+      headers: { Authorization: `Bearer ${token401}` },
+      payload: { instruction: "Добавь поднимающуюся лаву снизу" },
+    });
+    expect(rev401.statusCode).toBe(502);
+    expect((rev401.json() as { error: { retryable: boolean } }).error.retryable).toBe(false);
+  });
 });

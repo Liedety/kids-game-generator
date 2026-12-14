@@ -171,7 +171,13 @@ export const StickerCheckpointSchema = z.object({
 });
 export type StickerCheckpoint = z.infer<typeof StickerCheckpointSchema>;
 
-export const STICKER_BOSS_PATTERNS = ["hop", "charge", "shoot"] as const;
+export const STICKER_BOSS_PATTERNS = [
+  "hop",
+  "charge",
+  "shoot",
+  "swoop",
+  "laser",
+] as const;
 export const StickerBossPatternSchema = z.enum(STICKER_BOSS_PATTERNS);
 export type StickerBossPattern = z.infer<typeof StickerBossPatternSchema>;
 
@@ -181,7 +187,7 @@ export const StickerBossSchema = z.object({
   y: z.number().min(0).max(2400),
   w: z.number().min(48).max(120).default(78),
   h: z.number().min(48).max(120).default(78),
-  hp: z.number().int().min(3).max(6).default(4),
+  hp: z.number().int().min(3).max(10).default(8),
   pattern: StickerBossPatternSchema.default("hop"),
 });
 export type StickerBoss = z.infer<typeof StickerBossSchema>;

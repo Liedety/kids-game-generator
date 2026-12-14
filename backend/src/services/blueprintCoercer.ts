@@ -89,6 +89,32 @@ function normalizeHex(raw: unknown): { val: string | undefined; changed: boolean
   return { val: undefined, changed: true };
 }
 
+function normalizeBossPattern(
+  raw: unknown
+): { val: (typeof STICKER_BOSS_PATTERNS)[number] | undefined; changed: boolean } {
+  const direct = normalizeEnum(raw, STICKER_BOSS_PATTERNS);
+  if (direct.val) return direct;
+  if (typeof raw === "string") {
+    const t = raw.trim().toLowerCase();
+    if (t === "fly" || t === "dive" || t === "air" || t === "bomber" || t === "летун") {
+      return { val: "swoop", changed: true };
+    }
+    if (t === "beam" || t === "storm" || t === "shield" || t === "шторм" || t === "лазер") {
+      return { val: "laser", changed: true };
+    }
+    if (t === "dash" || t === "ram" || t === "rush" || t === "таран") {
+      return { val: "charge", changed: true };
+    }
+    if (t === "jump" || t === "stomp" || t === "прыгун") {
+      return { val: "hop", changed: true };
+    }
+    if (t === "ranged" || t === "gun" || t === "volley" || t === "стрелок") {
+      return { val: "shoot", changed: true };
+    }
+  }
+  return { val: undefined, changed: raw !== undefined };
+}
+
 function coerceAct(
   rawAct: unknown,
   idx: number,
@@ -209,7 +235,7 @@ function coerceAct(
   }
 
   if (src.bossPattern !== undefined) {
-    const bp = normalizeEnum(src.bossPattern, STICKER_BOSS_PATTERNS);
+    const bp = normalizeBossPattern(src.bossPattern);
     if (bp.changed) changed = true;
     if (bp.val) src.bossPattern = bp.val;
     else delete src.bossPattern;

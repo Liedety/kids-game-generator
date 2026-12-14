@@ -5,7 +5,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { SAMPLE_GAMES } from "@kids-game/shared";
 import { ApiClientError, apiClient, setAuthToken } from "../../api/client.ts";
 import { definitionToCatalogCover } from "../../components/LiveCover.tsx";
-import { formatApiErrorMessage } from "../catalog/PlayPage.tsx";
+import {
+  formatApiErrorMessage,
+  resolveRetryInstruction,
+} from "../catalog/PlayPage.tsx";
 import { shareGameLink } from "../catalog/shareLink.ts";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -286,5 +289,36 @@ describe("T9 Roblox Catalog, /play/:id & Profile/My Games", () => {
     expect(cover.levelsCount).toBe(1);
     expect(cover.enemySprite).toBe("ghost");
     expect(cover.itemSprite).toBe("star");
+  });
+
+  it("wraps long edit error messages cleanly inside mobile frame without overflow", () => {
+    const cssPath = path.resolve(FEATURES_DIR, "../styles/theme.css");
+    const css = fs.readFileSync(cssPath, "utf-8");
+    const pageMatch = css.match(/\.roblox-game-page\s*\{([^}]*)\}/);
+    const cardMatch = css.match(/\.roblox-edit-card\s*\{([^}]*)\}/);
+    const slotMatch = css.match(/\.studio-status-slot\s*\{([^}]*)\}/);
+    const errMatch = css.match(/\.studio-status-error\s*\{([^}]*)\}/);
+    const spanMatch = css.match(/\.studio-status-error\s*>\s*span\s*\{([^}]*)\}/);
+    expect(pageMatch?.[1]).toContain("min-width: 0");
+    expect(cardMatch?.[1]).toContain("min-width: 0");
+    expect(slotMatch?.[1]).toContain("max-width: 100%");
+    expect(slotMatch?.[1]).toContain("min-width: 0");
+    expect(errMatch?.[1]).toContain("max-width: 100%");
+    expect(errMatch?.[1]).toContain("min-width: 0");
+    expect(errMatch?.[1]).toContain("overflow-wrap: anywhere");
+    expect(spanMatch?.[1]).toContain("overflow-wrap: anywhere");
+  });
+
+  it("resolves retry instruction in favor of lastAttemptedInstruction for chip retries even when input has draft text", () => {
+    expect(resolveRetryInstruction("", "Добавь поднимающуюся лаву снизу")).toBe(
+      "Добавь поднимающуюся лаву снизу"
+    );
+    expect(
+      resolveRetryInstruction("старый черновик", "Добавь поднимающуюся лаву снизу")
+    ).toBe("Добавь поднимающуюся лаву снизу");
+    expect(resolveRetryInstruction("Сделай ночь с фонариком", "")).toBe(
+      "Сделай ночь с фонариком"
+    );
+    expect(resolveRetryInstruction("а", "")).toBe("");
   });
 });

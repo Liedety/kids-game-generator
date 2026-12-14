@@ -6,6 +6,7 @@ import {
   type GameDefinition,
   type ThemeConfig,
 } from "@kids-game/shared";
+import { loadConfig } from "../config.js";
 import { LlmClient, LlmError, extractJsonFromText } from "../services/llmClient.js";
 import {
   buildOfflineStickerBlueprint,
@@ -231,6 +232,155 @@ describe("LlmClient", () => {
     expect(seenBodies[0].reasoning).toEqual({ enabled: false });
     expect(seenBodies[1].reasoning).toBeUndefined();
   });
+
+  it("defaults to active non-deprecated model when LLM_MODEL is unset or blank", () => {
+    const cfgDefault = loadConfig({});
+    const cfgBlank = loadConfig({ LLM_MODEL: "   " });
+    expect(cfgDefault.llm.model).not.toBe("google/gemini-2.5-flash");
+    expect(cfgDefault.llm.model).toBe("deepseek/deepseek-v4.1-flash-1017");
+    expect(cfgBlank.llm.model).toBe("deepseek/deepseek-v4.1-flash-1017");
+
+    const clientBlank = new LlmClient({ model: "   " });
+    expect(clientBlank.config.model).toBe("deepseek/deepseek-v4.1-flash-1017");
+  });
+
+  it("falls back to active OpenRouter models when configured model returns HTTP 404", async () => {
+    const attemptedModels: string[] = [];
+    const fetchMock = vi.fn(async (_url: unknown, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body)) as { model: string };
+      attemptedModels.push(body.model);
+      if (body.model === "google/gemini-2.5-flash") {
+        return new Response(
+          JSON.stringify({
+            error: {
+              message:
+                "google/gemini-2.5-flash is unavailable on OpenRouter: no provider serves this model anymore. See available models at https://openrouter.ai/models",
+              code: 404,
+            },
+            user_id: "user_3EfnaNqTGVlqi6i29xSECRET",
+          }),
+          { status: 404, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      return makeOpenAiResponse('{"ok": true}');
+    });
+
+    const client = new LlmClient({
+      baseUrl: "https://openrouter.ai/api/v1",
+      apiKey: "secret-key",
+      model: "google/gemini-2.5-flash",
+      maxRetries: 0,
+      fetchImpl: fetchMock as typeof fetch,
+    });
+
+    const res = await client.chatJson<{ ok: boolean }>([
+      { role: "user", content: "hi" },
+    ]);
+    expect(res).toEqual({ ok: true });
+    expect(attemptedModels[0]).toBe("google/gemini-2.5-flash");
+    expect(attemptedModels[1]).toBe("deepseek/deepseek-v4.1-flash-1017");
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("sanitizes upstream HTTP error body so raw JSON, URLs, and OpenRouter user_id never leak into LlmError.message", async () => {
+    const rawUpstream = JSON.stringify({
+      error: {
+        message:
+          "google/gemini-2.5-flash is unavailable on OpenRouter: no provider serves this model anymore. See available models at https://openrouter.ai/models",
+        code: 404,
+      },
+      user_id: "user_3EfnaNqTGVlqi6i29xSECRET",
+    });
+
+    const fetchMock = vi.fn(async () => new Response(rawUpstream, { status: 404 }));
+    const client = new LlmClient({
+      baseUrl: "https://openrouter.ai/api/v1",
+      apiKey: "secret-key",
+      model: "google/gemini-2.5-flash",
+      maxRetries: 0,
+      fetchImpl: fetchMock as typeof fetch,
+    });
+
+    let caught: unknown;
+    try {
+      await client.chatJson([{ role: "user", content: "hi" }]);
+    } catch (err) {
+      caught = err;
+    }
+
+    expect(caught).toBeInstanceOf(LlmError);
+    const llmErr = caught as LlmError;
+    expect(llmErr.code).toBe("LLM_HTTP_ERROR");
+    expect(llmErr.message).not.toContain("user_3EfnaNqTGVlqi6i29xSECRET");
+    expect(llmErr.message).not.toContain("openrouter.ai");
+    expect(llmErr.message).not.toContain('{"error"');
+    expect(String(llmErr.cause)).toContain("404");
+  });
+
+  it("falls back immediately on OpenRouter HTTP 400 invalid model ID and reaches openrouter/auto if pinned models are unavailable", async () => {
+    const attempted400: string[] = [];
+    const fetch400 = vi.fn(async (_url: unknown, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body)) as { model: string };
+      attempted400.push(body.model);
+      if (body.model === "google/gemini-2.5-flash-invalid") {
+        return new Response(
+          JSON.stringify({
+            error: {
+              message: "google/gemini-2.5-flash-invalid is not a valid model ID",
+              code: 400,
+            },
+          }),
+          { status: 400, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      return makeOpenAiResponse('{"ok": true}');
+    });
+
+    const client400 = new LlmClient({
+      baseUrl: "https://openrouter.ai/api/v1",
+      apiKey: "secret-key",
+      model: "google/gemini-2.5-flash-invalid",
+      maxRetries: 0,
+      fetchImpl: fetch400 as typeof fetch,
+    });
+    expect(await client400.chatJson<{ ok: boolean }>([{ role: "user", content: "hi" }])).toEqual({
+      ok: true,
+    });
+    expect(attempted400).toEqual([
+      "google/gemini-2.5-flash-invalid",
+      "deepseek/deepseek-v4.1-flash-1017",
+    ]);
+
+    const attemptedChain: string[] = [];
+    const fetchChain = vi.fn(async (_url: unknown, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body)) as { model: string };
+      attemptedChain.push(body.model);
+      if (body.model !== "openrouter/auto") {
+        return new Response(
+          JSON.stringify({ error: { message: "no endpoints found", code: 404 } }),
+          { status: 404, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      return makeOpenAiResponse('{"auto": true}');
+    });
+
+    const clientChain = new LlmClient({
+      baseUrl: "https://openrouter.ai/api/v1",
+      apiKey: "secret-key",
+      model: "google/gemini-2.5-flash",
+      maxRetries: 0,
+      fetchImpl: fetchChain as typeof fetch,
+    });
+    expect(
+      await clientChain.chatJson<{ auto: boolean }>([{ role: "user", content: "hi" }])
+    ).toEqual({ auto: true });
+    expect(attemptedChain).toEqual([
+      "google/gemini-2.5-flash",
+      "deepseek/deepseek-v4.1-flash-1017",
+      "deepseek/deepseek-v4.1-flash",
+      "openrouter/auto",
+    ]);
+  });
 });
 
 describe("Sticker Platformer gameGenerator, validator & gameReviser", () => {
@@ -443,6 +593,286 @@ describe("Sticker Platformer gameGenerator, validator & gameReviser", () => {
         "Космо-Пингвин Уникальный"
       );
       expect(svgCalls).toBe(1);
+    } finally {
+      db.close();
+    }
+  });
+
+  it("falls back deterministically in reviseGame for all 6 quick-edit prompts when upstream LLM returns 404/403, and still throws on unrecognized instructions", async () => {
+    const db = createDbClient(":memory:");
+    try {
+      let fetchCalls = 0;
+      const brokenLlm = new LlmClient({
+        baseUrl: "http://mock-llm.local/v1",
+        apiKey: "test",
+        model: "mock-dead-model",
+        maxRetries: 0,
+        fetchImpl: (async () => {
+          fetchCalls += 1;
+          return new Response(
+            JSON.stringify({
+              error: { message: "model gone", code: 404 },
+              user_id: "user_hidden_999",
+            }),
+            { status: 404 }
+          );
+        }) as typeof fetch,
+      });
+
+      const base = structuredClone(SAMPLE_GAMES[0]!);
+
+      // 1. Lava
+      const revLava = await reviseGame(
+        base,
+        { instruction: "Добавь поднимающуюся лаву снизу" },
+        brokenLlm,
+        { db }
+      );
+      expect(revLava.definition.stickerPlatformer?.acts[0]?.twist).toBe("floor_is_lava");
+
+      // 2. Night & lantern
+      const revNight = await reviseGame(
+        base,
+        { instruction: "Сделай ночь с фонариком" },
+        brokenLlm,
+        { db }
+      );
+      expect(revNight.definition.stickerPlatformer?.acts[0]?.twist).toBe("dark_lantern");
+
+      // 3. Giant hero
+      const revGiant = await reviseGame(
+        base,
+        { instruction: "Сделай гигантского героя" },
+        brokenLlm,
+        { db }
+      );
+      expect(revGiant.definition.stickerPlatformer?.heroScale).toBeGreaterThanOrEqual(1.4);
+
+      // 4. Flying enemies
+      const revFly = await reviseGame(
+        base,
+        { instruction: "Сделай летающих врагов" },
+        brokenLlm,
+        { db }
+      );
+      expect(revFly.definition.stickerPlatformer?.acts[0]?.enemies[0]?.behavior).toBe("fly");
+
+      // 5. Hero shooting ability (exact PlayPage quick-edit chip text!)
+      const revShoot = await reviseGame(
+        base,
+        { instruction: "Дай герою способность стрелять" },
+        brokenLlm,
+        { db }
+      );
+      expect(revShoot.definition.stickerPlatformer?.ability).toBe("shoot");
+
+      // 6. Easier levels
+      const revEasy = await reviseGame(
+        base,
+        { instruction: "Сделай уровни полегче" },
+        brokenLlm,
+        { db }
+      );
+      expect(revEasy.definition.difficulty).toBe("easy");
+
+      // 7. Redraw request works via deterministic sprite fallback when LLM is down
+      const revRedraw = await reviseGame(
+        base,
+        { instruction: "Перерисуй героя в красный костюм" },
+        brokenLlm,
+        { db }
+      );
+      expect(revRedraw.definition.stickerPlatformer?.sprites.heroSvg).toContain("#EF4444");
+
+      // 8. Shooting disambiguation: enemy/boss shooting & negation must not grant hero shoot
+      const baseDoubleJump = structuredClone(SAMPLE_GAMES[0]!);
+      baseDoubleJump.stickerPlatformer!.ability = "double_jump";
+      const revEnemyShoot = await reviseGame(
+        baseDoubleJump,
+        { instruction: "Сделай стреляющих врагов" },
+        brokenLlm,
+        { db }
+      );
+      expect(revEnemyShoot.definition.stickerPlatformer?.ability).toBe("double_jump");
+      expect(revEnemyShoot.definition.stickerPlatformer?.acts[0]?.enemies[0]?.behavior).toBe("shooter");
+
+      const revBossShoot = await reviseGame(
+        baseDoubleJump,
+        { instruction: "Сделай босса который стреляет" },
+        brokenLlm,
+        { db }
+      );
+      expect(revBossShoot.definition.stickerPlatformer?.ability).toBe("double_jump");
+      expect(revBossShoot.definition.stickerPlatformer?.acts[2]?.boss?.pattern).toBe("shoot");
+
+      const revBossLaser = await reviseGame(
+        baseDoubleJump,
+        { instruction: "Пусть босс стреляет лазерами" },
+        brokenLlm,
+        { db }
+      );
+      expect(revBossLaser.definition.stickerPlatformer?.ability).toBe("double_jump");
+      expect(revBossLaser.definition.stickerPlatformer?.acts[2]?.boss?.pattern).toBe("shoot");
+
+      const baseHopBoss = structuredClone(baseDoubleJump);
+      if (baseHopBoss.stickerPlatformer?.acts[2]?.boss) {
+        baseHopBoss.stickerPlatformer.acts[2].boss.pattern = "hop";
+      }
+      const revHeroShootsBoss = await reviseGame(
+        baseHopBoss,
+        { instruction: "Дай герою стрелять в босса" },
+        brokenLlm,
+        { db }
+      );
+      expect(revHeroShootsBoss.definition.stickerPlatformer?.ability).toBe("shoot");
+      expect(revHeroShootsBoss.definition.stickerPlatformer?.acts[2]?.boss?.pattern).toBe("hop");
+
+      // 8b. Negated abilities, behaviors, cannons, chase, and trampolines work deterministically
+      const revNoShoot = await reviseGame(
+        revShoot.definition,
+        { instruction: "Убери стрельбу" },
+        brokenLlm,
+        { db }
+      );
+      expect(revNoShoot.definition.stickerPlatformer?.ability).toBe("double_jump");
+
+      const baseDash = structuredClone(SAMPLE_GAMES[0]!);
+      baseDash.stickerPlatformer!.ability = "dash";
+      const revNoDash = await reviseGame(
+        baseDash,
+        { instruction: "Убери рывок" },
+        brokenLlm,
+        { db }
+      );
+      expect(revNoDash.definition.stickerPlatformer?.ability).toBe("double_jump");
+
+      const revNoFly = await reviseGame(
+        revFly.definition,
+        { instruction: "Убери летающих врагов" },
+        brokenLlm,
+        { db }
+      );
+      expect(revNoFly.definition.stickerPlatformer?.acts[0]?.enemies[0]?.behavior).toBe("patrol");
+
+      const revNoCannons = await reviseGame(
+        baseDoubleJump,
+        { instruction: "Убери пушки" },
+        brokenLlm,
+        { db }
+      );
+      expect(revNoCannons.definition.stickerPlatformer?.acts[0]?.traps?.length ?? 0).toBe(0);
+      expect(revNoCannons.definition.stickerPlatformer?.acts[0]?.enemies[0]?.behavior).not.toBe(
+        "shooter"
+      );
+
+      const baseChase = structuredClone(SAMPLE_GAMES[0]!);
+      baseChase.stickerPlatformer!.acts[0]!.twist = "speed_chase";
+      const revNoChase = await reviseGame(
+        baseChase,
+        { instruction: "Убери погоню" },
+        brokenLlm,
+        { db }
+      );
+      expect(revNoChase.definition.stickerPlatformer?.acts[0]?.twist).toBe("classic");
+
+      const baseTramp = structuredClone(SAMPLE_GAMES[0]!);
+      baseTramp.stickerPlatformer!.acts[0]!.twist = "trampoline_chaos";
+      const revNoTramp = await reviseGame(
+        baseTramp,
+        { instruction: "Убери батуты" },
+        brokenLlm,
+        { db }
+      );
+      expect(revNoTramp.definition.stickerPlatformer?.acts[0]?.twist).toBe("classic");
+
+      // 9. Unrecognized open-ended instruction must still reject so v1 is preserved honestly
+      fetchCalls = 0;
+      await expect(
+        reviseGame(
+          base,
+          { instruction: "Придумай необычный сюжетный поворот" },
+          brokenLlm,
+          { db }
+        )
+      ).rejects.toMatchObject({
+        code: "LLM_HTTP_ERROR",
+      });
+      expect(fetchCalls).toBe(1);
+    } finally {
+      db.close();
+    }
+  });
+
+  it("R2: generateGame and reviseGame normalize unsafe LLM physics (jumpPower=450, gravity=1650) with 0 repair bridges and 0 stacked columns", async () => {
+    const db = createDbClient(":memory:");
+    try {
+      const unsafeBlueprint = makeStickerBlueprint({
+        speed: 210,
+        jumpPower: 450,
+        gravity: 1650,
+      });
+
+      const fetchMock = vi.fn(async (_url: unknown, init?: RequestInit) => {
+        const bodyStr = String(init?.body ?? "");
+        if (bodyStr.includes("viewBox")) {
+          return makeOpenAiResponse(
+            JSON.stringify({
+              visualBrief: "Герой в космосе",
+              heroSvg: VALID_STICKER_SVG,
+              enemySvg: VALID_STICKER_SVG,
+              itemSvg: VALID_STICKER_SVG,
+              goalSvg: VALID_STICKER_SVG,
+            })
+          );
+        }
+        if (bodyStr.includes("changeSummary")) {
+          return makeOpenAiResponse(
+            JSON.stringify({
+              blueprint: unsafeBlueprint,
+              changeSummary: "Обновлены параметры прыжка",
+            })
+          );
+        }
+        return makeOpenAiResponse(JSON.stringify(unsafeBlueprint));
+      });
+
+      const client = new LlmClient({
+        baseUrl: "http://localhost:11434/v1",
+        maxRetries: 0,
+        fetchImpl: fetchMock as typeof fetch,
+      });
+
+      const generated = await generateGame(
+        { freeIdea: "космо-кот прыгает по планетам" },
+        client,
+        { db }
+      );
+      const genSp = generated.stickerPlatformer!;
+      expect(generated.generationMeta?.autofixApplied).toBe(true);
+      expect(genSp.jumpPower).toBeGreaterThanOrEqual(560);
+      expect(genSp.gravity).toBeLessThanOrEqual(1280);
+      const genReport = validateAndRepairStickerPlatformer(genSp).report;
+      expect(genReport.ok).toBe(true);
+      expect(genReport.repairedActs).toEqual([]);
+      for (const act of genSp.acts) {
+        expect(act.platforms.some((p) => p.id.includes("bridge-"))).toBe(false);
+      }
+
+      const revised = await reviseGame(
+        generated,
+        { instruction: "Сделай уровни динамичнее" },
+        client,
+        { db }
+      );
+      const revSp = revised.definition.stickerPlatformer!;
+      expect(revSp.jumpPower).toBeGreaterThanOrEqual(560);
+      expect(revSp.gravity).toBeLessThanOrEqual(1280);
+      const revReport = validateAndRepairStickerPlatformer(revSp).report;
+      expect(revReport.ok).toBe(true);
+      expect(revReport.repairedActs).toEqual([]);
+      for (const act of revSp.acts) {
+        expect(act.platforms.some((p) => p.id.includes("bridge-"))).toBe(false);
+      }
     } finally {
       db.close();
     }
