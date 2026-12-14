@@ -2069,86 +2069,6 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
                 "triggerId": "a0-tbr1"
               },
               {
-                "id": "a0-tgate0",
-                "x": 559,
-                "y": 760,
-                "w": 210,
-                "h": 56,
-                "kind": "solid"
-              },
-              {
-                "id": "a0-tgate1",
-                "x": 559,
-                "y": 702,
-                "w": 210,
-                "h": 56,
-                "kind": "solid"
-              },
-              {
-                "id": "a0-tgate2",
-                "x": 559,
-                "y": 644,
-                "w": 210,
-                "h": 56,
-                "kind": "solid"
-              },
-              {
-                "id": "a0-tgate3",
-                "x": 559,
-                "y": 586,
-                "w": 210,
-                "h": 56,
-                "kind": "solid"
-              },
-              {
-                "id": "a0-tgate4",
-                "x": 559,
-                "y": 528,
-                "w": 210,
-                "h": 56,
-                "kind": "solid"
-              },
-              {
-                "id": "a0-tgate5",
-                "x": 559,
-                "y": 470,
-                "w": 210,
-                "h": 56,
-                "kind": "solid"
-              },
-              {
-                "id": "a0-tgate6",
-                "x": 559,
-                "y": 412,
-                "w": 210,
-                "h": 56,
-                "kind": "solid"
-              },
-              {
-                "id": "a0-tgate7",
-                "x": 559,
-                "y": 354,
-                "w": 210,
-                "h": 56,
-                "kind": "solid"
-              },
-              {
-                "id": "a0-tgate8",
-                "x": 559,
-                "y": 296,
-                "w": 210,
-                "h": 56,
-                "kind": "solid"
-              },
-              {
-                "id": "a0-tgate9",
-                "x": 559,
-                "y": 238,
-                "w": 210,
-                "h": 56,
-                "kind": "solid"
-              },
-              {
                 "id": "a0-talc1",
                 "x": 311,
                 "y": 908,
@@ -4211,7 +4131,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
                 "y": 400,
                 "w": 145,
                 "h": 24,
-                "kind": "bounce"
+                "kind": "solid"
               },
               {
                 "id": "a1-c0-s2",
@@ -5035,70 +4955,6 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
                 "triggerId": "a0-c1-br"
               },
               {
-                "id": "a0-c1-gate0",
-                "x": 1073,
-                "y": 377,
-                "w": 210,
-                "h": 56,
-                "kind": "solid"
-              },
-              {
-                "id": "a0-c1-gate1",
-                "x": 1073,
-                "y": 319,
-                "w": 210,
-                "h": 56,
-                "kind": "solid"
-              },
-              {
-                "id": "a0-c1-gate2",
-                "x": 1073,
-                "y": 261,
-                "w": 210,
-                "h": 56,
-                "kind": "solid"
-              },
-              {
-                "id": "a0-c1-gate3",
-                "x": 1073,
-                "y": 203,
-                "w": 210,
-                "h": 56,
-                "kind": "solid"
-              },
-              {
-                "id": "a0-c1-gate4",
-                "x": 1073,
-                "y": 145,
-                "w": 210,
-                "h": 56,
-                "kind": "solid"
-              },
-              {
-                "id": "a0-c1-gate5",
-                "x": 1073,
-                "y": 87,
-                "w": 210,
-                "h": 56,
-                "kind": "solid"
-              },
-              {
-                "id": "a0-c1-gate6",
-                "x": 1073,
-                "y": 29,
-                "w": 210,
-                "h": 56,
-                "kind": "solid"
-              },
-              {
-                "id": "a0-c1-gate7",
-                "x": 1073,
-                "y": -29,
-                "w": 210,
-                "h": 56,
-                "kind": "solid"
-              },
-              {
                 "id": "a0-c1-out",
                 "x": 1370,
                 "y": 525,
@@ -5409,8 +5265,8 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a0-cp2",
-                "x": 3873,
-                "y": 366
+                "x": 3422,
+                "y": 378
               }
             ],
             "switches": [

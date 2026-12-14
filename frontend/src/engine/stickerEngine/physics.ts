@@ -827,10 +827,15 @@ function initActState(
           const altCandidates = [0.45, 0.22, 0.78, 0.16, 0.84].map((r) =>
             Math.round(clamp(altPlat.x + altPlat.w * r, altPlat.x + 20, altPlat.x + altPlat.w - 38))
           );
+          const levelSpan = Math.max(400, act.goal.x - act.spawn.x);
+          const minGoalDist =
+            act.archetype !== "tower" && levelSpan > 1400
+              ? Math.max(600, Math.round(levelSpan * 0.16))
+              : 110;
           const clearAltX = altCandidates.find(
             (cx) =>
               Math.abs(cx - act.spawn.x) >= 120 &&
-              Math.abs(cx - act.goal.x) >= 110 &&
+              Math.abs(cx - act.goal.x) >= minGoalDist &&
               checkpoints.every((other) => Math.abs(other.x - cx) >= 180) &&
               !isCheckpointSpotUnsafe(cx, altPlat.y, altPlat)
           );

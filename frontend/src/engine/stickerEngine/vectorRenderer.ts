@@ -796,8 +796,20 @@ export function renderStickerWorld(
   }
 
   // Platforms
+  const gateGroups = new Map<string, typeof world.platforms>();
   for (const plat of world.platforms) {
     if (plat.broken) continue;
+    const gateMatch = plat.id.match(/^(.*-(?:t)?gate)\d+$/);
+    if (gateMatch) {
+      const prefix = gateMatch[1]!;
+      const group = gateGroups.get(prefix);
+      if (group) {
+        group.push(plat);
+      } else {
+        gateGroups.set(prefix, [plat]);
+      }
+      continue;
+    }
     const pw = plat.w;
     const ph = plat.h;
     if (plat.curX + pw < camX - offsetX - 80 || plat.curX > camX - offsetX + viewW + 80) continue;
@@ -1083,6 +1095,80 @@ export function renderStickerWorld(
     }
   }
 
+  // Overhead bridge gates (-gateN / -tgateN) rendered as one seamless gatehouse/portcullis
+  for (const group of gateGroups.values()) {
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (const seg of group) {
+      minX = Math.min(minX, seg.curX);
+      minY = Math.min(minY, seg.curY);
+      maxX = Math.max(maxX, seg.curX + seg.w);
+      maxY = Math.max(maxY, seg.curY + seg.h);
+    }
+    const gx = minX;
+    const gy = minY;
+    const gw = maxX - minX;
+    const gh = maxY - minY;
+    if (gw <= 0 || gh <= 0) continue;
+    if (gx + gw < camX - offsetX - 80 || gx > camX - offsetX + viewW + 80) continue;
+
+    ctx.save();
+    drawRoundedRect(ctx, gx, gy, gw, gh, 10);
+    ctx.fillStyle = "rgba(30, 41, 59, 0.78)";
+    ctx.fill();
+
+    // Portcullis vertical bars & horizontal cross-ties
+    const lintelH = Math.min(18, gh);
+    const frameW = Math.min(16, gw * 0.25);
+    const innerLeft = gx + frameW + 8;
+    const innerRight = gx + gw - frameW - 8;
+    const innerBottom = gy + gh - lintelH;
+    ctx.strokeStyle = "rgba(148, 163, 184, 0.48)";
+    ctx.lineWidth = 3;
+    for (let bx = innerLeft; bx <= innerRight; bx += 26) {
+      ctx.beginPath();
+      ctx.moveTo(bx, gy + 6);
+      ctx.lineTo(bx, innerBottom);
+      ctx.stroke();
+    }
+    for (let ty = gy + 48; ty < innerBottom - 16; ty += 96) {
+      ctx.beginPath();
+      ctx.moveTo(gx + frameW, ty);
+      ctx.lineTo(gx + gw - frameW, ty);
+      ctx.stroke();
+    }
+
+    // Left & right vertical stone/metal side frames
+    ctx.fillStyle = "#334155";
+    drawRoundedRect(ctx, gx, gy, frameW, gh, 8);
+    ctx.fill();
+    drawRoundedRect(ctx, gx + gw - frameW, gy, frameW, gh, 8);
+    ctx.fill();
+    ctx.fillStyle = "#475569";
+    drawRoundedRect(ctx, gx + 3, gy + 4, Math.max(4, frameW - 6), Math.max(8, gh - 8), 4);
+    ctx.fill();
+    drawRoundedRect(ctx, gx + gw - frameW + 3, gy + 4, Math.max(4, frameW - 6), Math.max(8, gh - 8), 4);
+    ctx.fill();
+
+    // Solid bottom lintel beam with archway indicator accent
+    ctx.fillStyle = "#334155";
+    drawRoundedRect(ctx, gx, gy + gh - lintelH, gw, lintelH, 8);
+    ctx.fill();
+    const accentW = Math.min(72, Math.max(24, gw * 0.34));
+    ctx.fillStyle = "#00A896";
+    drawRoundedRect(ctx, gx + (gw - accentW) / 2, gy + gh - 8, accentW, 4, 2);
+    ctx.fill();
+
+    // Crisp outer ink outline around merged gatehouse
+    drawRoundedRect(ctx, gx, gy, gw, gh, 10);
+    ctx.lineWidth = 2.5;
+    ctx.strokeStyle = INK_COLOR;
+    ctx.stroke();
+    ctx.restore();
+  }
+
   // Hazards (stylized vector spikes)
   for (const hz of act.hazards) {
     const spikeW = 14;
@@ -1365,7 +1451,19 @@ export function renderStickerWorld(
     const keyLocked = world.keys.some((k) => !k.collected);
     const goalLocked = bossLocked || keyLocked;
     const gx = act.goal.x + 12;
-    const gy = act.goal.y + 22;
+    let goalGroundY = act.goal.y + 64;
+    for (const p of world.platforms) {
+      if (
+        p.kind === "solid" &&
+        p.curX - 12 <= gx &&
+        gx <= p.curX + p.w + 12 &&
+        p.curY >= act.goal.y &&
+        p.curY <= act.goal.y + 96
+      ) {
+        goalGroundY = Math.min(goalGroundY, p.curY);
+      }
+    }
+    const gy = goalGroundY - 22;
     ctx.save();
     ctx.fillStyle = goalLocked ? "rgba(100,116,139,0.24)" : "rgba(0,168,150,0.25)";
     ctx.beginPath();
