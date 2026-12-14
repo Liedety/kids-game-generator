@@ -24,6 +24,7 @@ frontend/android/app/build/
 frontend/android/.gradle/
 frontend/android/local.properties
 *.apk
+!releases/*.apk
 *.aab
 
 # IDE & OS
