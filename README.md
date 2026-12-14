@@ -21,7 +21,7 @@
   - Параболический **BFS-валидатор** с детским запасом безопасности **22%** моделирует прыжки, батуты, бусты и потоки `updraft`, проверяет достижимость всех ключей и финальной цели и автоматически достраивает/чинит непроходимые разрывы (`stickerPlatformerBuilder.ts`).
 - **Мобильный UX и нативный Android (Capacitor):**
   - **Жёсткий портрет в меню + авто-ландшафт в игре:** в `AndroidManifest.xml` приложение зафиксировано вертикально для экранов создания, каталога, профиля и редактирования; при переходе в игру плагин `ScreenOrientationPlugin.java` автоматически переводит экран в горизонтальный иммерсивный режим со скрытием системных панелей, а при выходе возвращает в портрет.
-  - **Голосовой ввод для детей без привязки к клавиатуре:** нативная запись AAC `.m4a` через Android `MediaRecorder` (`NativeSpeechPlugin.java` + индикатор уровня звука `rms`), аудио-первый `MediaRecorder` в браузере и мигающая кнопка отправки после распознавания. При пустом `STT_API_KEY` бэкенд автоматически использует OpenRouter `POST /audio/transcriptions` (`openai/whisper-large-v3-turbo` / `qwen/qwen-audio-3.1-asr-flash` + fallback `google/gemini-2.5-flash-lite`) с конвертацией `.m4a -> .wav` через `ffmpeg`.
+  - **Голосовой ввод для детей без привязки к клавиатуре:** нативная запись AAC `.m4a` через Android `MediaRecorder` (`NativeSpeechPlugin.java` + индикатор уровня звука `rms`), аудио-первый `MediaRecorder` в браузере и мигающая кнопка отправки после распознавания. При пустом `STT_API_KEY` бэкенд автоматически использует OpenRouter `POST /audio/transcriptions` (`openai/whisper-large-v3-turbo` / `nvidia/parakeet-tdt-0.6b-v3` + fallback `google/gemini-2.5-flash-lite`) с конвертацией `.m4a -> .wav` через `ffmpeg`.
 - **Точечное ИИ-редактирование (`v1 -> v2`):**
   - После тестовой игры можно голосом или текстом попросить правку (`POST /api/games/:id/revise`): валидация схемой и проходимостью выполняется до записи в SQLite, действует защита от гонок (`409 VERSION_CONFLICT`), а при сбое или таймауте ИИ версия `v1` сохраняется полностью.
 - **Анонимный вход `Ник + PIN` (`ФТ-1`) и детская безопасность (`ФТ-6`, `ФТ-7`):**
@@ -71,7 +71,7 @@ cd .. && npm test --workspace=@kids-game/frontend
 TRUST_PROXY=true
 LLM_BASE_URL=https://openrouter.ai/api/v1
 LLM_API_KEY=replace_with_your_api_key
-LLM_MODEL=google/gemini-2.5-flash
+LLM_MODEL=deepseek/deepseek-v4.1-flash-1017
 LLM_TIMEOUT_MS=45000
 LLM_MAX_RETRIES=2
 ```
@@ -92,6 +92,7 @@ LLM_MAX_RETRIES=2
 STT_BASE_URL=https://api.groq.com/openai/v1
 STT_API_KEY=replace_with_your_stt_api_key
 STT_MODEL=whisper-large-v3-turbo
+STT_OPENROUTER_MODEL=openai/whisper-large-v3-turbo
 STT_TIMEOUT_MS=20000
 ```
 Если `STT_API_KEY` оставить пустым при заполненном `LLM_API_KEY` (например, OpenRouter) и установленном в системе `ffmpeg`, сервер автоматически конвертирует присланный аудиофайл (`.m4a`/`.webm`) в 16 кГц моно `.wav` и распознаёт речь через мультимодальный `input_audio` запрос к LLM без необходимости поднимать отдельный Whisper-сервер.

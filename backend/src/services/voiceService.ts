@@ -234,11 +234,13 @@ async function convertAudioToWavBase64(
     );
 
     const envSttModel = process.env.STT_OPENROUTER_MODEL?.trim();
-    const sttModels = [
-      ...(envSttModel ? [envSttModel] : []),
-      "openai/whisper-large-v3-turbo",
-      "qwen/qwen-audio-3.1-asr-flash",
-    ];
+    const sttModels = Array.from(
+      new Set([
+        ...(envSttModel ? [envSttModel] : []),
+        "openai/whisper-large-v3-turbo",
+        "nvidia/parakeet-tdt-0.6b-v3",
+      ])
+    );
 
     let lastStatus = 0;
 

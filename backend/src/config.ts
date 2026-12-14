@@ -128,7 +128,7 @@ export function loadConfig(env?: NodeJS.ProcessEnv): AppConfig {
     llm: {
       baseUrl: (source.LLM_BASE_URL ?? "https://openrouter.ai/api/v1").trim(),
       apiKey: (source.LLM_API_KEY ?? "").trim(),
-      model: (source.LLM_MODEL ?? "google/gemini-2.5-flash").trim(),
+      model: (source.LLM_MODEL ?? "deepseek/deepseek-v4.1-flash-1017").trim(),
       timeoutMs: parseIntEnv(source.LLM_TIMEOUT_MS, 45000, 100),
       maxRetries: parseIntEnv(source.LLM_MAX_RETRIES, 2, 0),
     },

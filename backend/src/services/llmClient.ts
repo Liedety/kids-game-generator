@@ -178,7 +178,7 @@ export class LlmClient {
     );
     const apiKey = config?.apiKey ?? process.env.LLM_API_KEY ?? "";
     const model =
-      config?.model ?? process.env.LLM_MODEL ?? "google/gemini-2.5-flash";
+      config?.model ?? process.env.LLM_MODEL ?? "deepseek/deepseek-v4.1-flash-1017";
     const parsedTimeout = Number(
       config?.timeoutMs ?? process.env.LLM_TIMEOUT_MS ?? 45000
     );
