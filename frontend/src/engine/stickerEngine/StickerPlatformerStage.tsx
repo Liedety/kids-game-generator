@@ -60,13 +60,13 @@ export interface StickerPlatformerStageProps {
   onVictory?: () => void;
 }
 
-const STICK_RADIUS = 46;
+const STICK_RADIUS = 54;
 const STICK_DEADZONE = 0.14;
 
 function AbilityIcon({ ability }: { ability: StickerAbility }) {
-  if (ability === "dash") return <FastForward size={24} strokeWidth={2.6} />;
-  if (ability === "shoot") return <Zap size={24} strokeWidth={2.6} />;
-  return <Sparkles size={24} strokeWidth={2.6} />;
+  if (ability === "dash") return <FastForward size={30} strokeWidth={2.6} />;
+  if (ability === "shoot") return <Zap size={30} strokeWidth={2.6} />;
+  return <Sparkles size={30} strokeWidth={2.6} />;
 }
 
 /**
@@ -670,7 +670,7 @@ export function StickerPlatformerStage({
             }}
             aria-label="Прыжок"
           >
-            <ArrowUp size={34} strokeWidth={2.8} />
+            <ArrowUp size={42} strokeWidth={2.8} />
           </button>
         </div>
 

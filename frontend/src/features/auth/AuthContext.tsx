@@ -31,6 +31,7 @@ interface AuthContextValue {
   switchAccount: (userId: string) => Promise<SwitchAccountResult>;
   updateAvatar: (heroId: HeroSpriteId) => void;
   removeSavedAccount: (userId: string) => Promise<void>;
+  deleteCurrentAccount: (pin: string) => Promise<void>;
   logout: () => void;
   refreshMe: () => Promise<void>;
 }
@@ -176,6 +177,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [user, switchAccount]
   );
 
+  const deleteCurrentAccount = useCallback(
+    async (pin: string) => {
+      if (!user) return;
+      const targetId = user.id;
+      await apiClient.deleteAccount(pin);
+      await removeSavedAccount(targetId);
+    },
+    [user, removeSavedAccount]
+  );
+
   const logout = useCallback(() => {
     setAuthToken(null);
     setUser(null);
@@ -192,6 +203,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         switchAccount,
         updateAvatar,
         removeSavedAccount,
+        deleteCurrentAccount,
         logout,
         refreshMe,
       }}

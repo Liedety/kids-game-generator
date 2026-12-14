@@ -1,8 +1,7 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import type { GameRecord } from "@kids-game/shared";
 import {
   ArrowLeftRight,
-  ArrowRight,
   Check,
   ChevronLeft,
   ChevronRight,
@@ -12,7 +11,9 @@ import {
   LogIn,
   Moon,
   Plus,
+  Settings,
   Sun,
+  Trash2,
   X,
 } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
@@ -24,19 +25,11 @@ import { AVATAR_OPTIONS } from "../../constants/avatars.ts";
 import { useAuth } from "../auth/AuthContext.tsx";
 import { useColorTheme } from "../theme/ThemeContext.tsx";
 
-function formatGamesCount(count: number): string {
-  const mod100 = count % 100;
-  const mod10 = count % 10;
-  if (mod100 >= 11 && mod100 <= 14) return `${count} игр`;
-  if (mod10 === 1) return `${count} игра`;
-  if (mod10 >= 2 && mod10 <= 4) return `${count} игры`;
-  return `${count} игр`;
-}
-
-/** Profile screen (Variant 5 "Стопка игр"): Hero on grass platform + corner switch/theme + stacked games shortcut + PIN in account sheet. */
+/** Profile screen (Variant 4Г): Hero + mini-shelf of user's games + top-right Settings (Theme) + PIN deletion. */
 export function ProfileScreen() {
-  const { user, savedAccounts, activeAvatar, updateAvatar, switchAccount } = useAuth();
-  const { theme, toggleTheme } = useColorTheme();
+  const { user, savedAccounts, activeAvatar, updateAvatar, switchAccount, deleteCurrentAccount } =
+    useAuth();
+  const { theme, setTheme } = useColorTheme();
   const navigate = useNavigate();
 
   const [myGames, setMyGames] = useState<GameRecord[]>([]);
@@ -44,9 +37,17 @@ export function ProfileScreen() {
   const [gamesError, setGamesError] = useState<string | null>(null);
 
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deletePin, setDeletePin] = useState("");
+  const [deletingAccount, setDeletingAccount] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+
   const [myPin, setMyPin] = useState<string | null>(null);
   const [pinVisible, setPinVisible] = useState(false);
   const [switchingId, setSwitchingId] = useState<string | null>(null);
+
+  const pinInputRef = useRef<HTMLInputElement | null>(null);
 
   const cycleAvatar = (delta: number) => {
     const idx = Math.max(
@@ -84,6 +85,9 @@ export function ProfileScreen() {
       setMyGames([]);
       setMyPin(null);
       setPinVisible(false);
+      setDeleteOpen(false);
+      setDeletePin("");
+      setDeleteError(null);
     }
   }, [user, loadMyGames]);
 
@@ -102,6 +106,14 @@ export function ProfileScreen() {
       active = false;
     };
   }, [drawerOpen, user]);
+
+  useEffect(() => {
+    if (!deleteOpen) return;
+    const timer = window.setTimeout(() => {
+      pinInputRef.current?.focus();
+    }, 60);
+    return () => window.clearTimeout(timer);
+  }, [deleteOpen]);
 
   const totalLikes = useMemo(
     () => myGames.reduce((sum, g) => sum + g.likesCount, 0),
@@ -143,9 +155,40 @@ export function ProfileScreen() {
     }
   };
 
+  const handleOpenDelete = () => {
+    setSettingsOpen(false);
+    setDeletePin("");
+    setDeleteError(null);
+    setDeleteOpen(true);
+  };
+
+  const handleDeleteSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (deletingAccount || !user) return;
+    if (deletePin.length !== 4) {
+      setDeleteError("Введи все 4 цифры кода профиля.");
+      return;
+    }
+    setDeletingAccount(true);
+    setDeleteError(null);
+    try {
+      await deleteCurrentAccount(deletePin);
+      setDeleteOpen(false);
+      setDeletePin("");
+    } catch (err) {
+      setDeleteError(
+        err instanceof ApiClientError
+          ? err.message
+          : "Не удалось удалить профиль. Попробуй ещё раз."
+      );
+    } finally {
+      setDeletingAccount(false);
+    }
+  };
+
   return (
     <div className="gbc-profile-page">
-      {/* Top corner bar: player switch on left (when signed in) + theme icon on right */}
+      {/* Top corner bar: player switch on left (when signed in) + Settings icon on right */}
       <div className="gbc-profile-top">
         {user ? (
           <button
@@ -163,10 +206,10 @@ export function ProfileScreen() {
         <button
           type="button"
           className="clay-icon-btn"
-          aria-label={theme === "dark" ? "Светлая тема" : "Тёмная тема"}
-          onClick={toggleTheme}
+          aria-label="Настройки"
+          onClick={() => setSettingsOpen(true)}
         >
-          {theme === "dark" ? <Sun size={17} /> : <Moon size={17} />}
+          <Settings size={17} />
         </button>
       </div>
 
@@ -192,7 +235,7 @@ export function ProfileScreen() {
         </div>
       ) : (
         <>
-          {/* Center: Hero standing on grass platform with < > + nickname + icon stats */}
+          {/* Center: Hero standing on podium with < > + nickname + icon stats */}
           <div className="gbc-profile-center">
             <div className="gbc-hero-picker-row">
               <button
@@ -233,8 +276,18 @@ export function ProfileScreen() {
             </div>
           </div>
 
-          {/* Bottom stacked-covers shortcut to My Games */}
-          <div className="gbc-profile-bottom">
+          {/* Bottom Mini-Shelf of User's Games (Variant 4Г) */}
+          <div className="profile-games-section">
+            <div className="profile-games-head">
+              <span className="profile-games-label">Твои игры</span>
+              {myGames.length > 0 && (
+                <Link to="/games?tab=mine" className="profile-games-all">
+                  <span>Все ({myGames.length})</span>
+                  <ChevronRight size={14} />
+                </Link>
+              )}
+            </div>
+
             {gamesError && (
               <div className="clay-alert clay-alert--error">{gamesError}</div>
             )}
@@ -245,42 +298,35 @@ export function ProfileScreen() {
                   Загрузка...
                 </span>
               </div>
-            ) : myGames.length > 0 ? (
-              <Link to="/games?tab=mine" className="gbc-stack-card">
-                <div className="gbc-stack-covers" aria-hidden="true">
-                  {myGames.slice(0, 3).map((g, idx) => (
-                    <div
-                      key={g.id}
-                      className="gbc-stack-mini"
-                      style={{ zIndex: 3 - idx }}
-                    >
+            ) : (
+              <div className="profile-games-shelf" role="list">
+                {myGames.map((g) => (
+                  <Link
+                    key={g.id}
+                    to={`/play/${g.id}`}
+                    role="listitem"
+                    className="profile-mini-game"
+                  >
+                    <div className="profile-mini-cover">
                       <LiveCover
                         cover={definitionToCatalogCover(g.definition)}
                         heroSprite={g.definition.hero.sprite}
-                        width={52}
-                        height={40}
+                        width={140}
+                        height={84}
                         title={g.title}
                       />
                     </div>
-                  ))}
-                </div>
-                <span className="gbc-stack-count">
-                  {formatGamesCount(myGames.length)}
-                </span>
-                <span className="gbc-stack-go" aria-hidden="true">
-                  <ArrowRight size={17} />
-                </span>
-              </Link>
-            ) : (
-              <Link to="/create" className="gbc-stack-card">
-                <div className="gbc-stack-empty" aria-hidden="true">
-                  <Gamepad2 size={20} />
-                </div>
-                <span className="gbc-stack-count">Создать игру</span>
-                <span className="gbc-stack-go" aria-hidden="true">
-                  <Plus size={18} />
-                </span>
-              </Link>
+                    <div className="profile-mini-title">{g.title}</div>
+                  </Link>
+                ))}
+
+                <Link to="/create" className="profile-mini-new" role="listitem">
+                  <span className="profile-mini-new-plus" aria-hidden="true">
+                    <Plus size={18} />
+                  </span>
+                  <span>Новая игра</span>
+                </Link>
+              </div>
             )}
           </div>
         </>
@@ -366,6 +412,171 @@ export function ProfileScreen() {
               </button>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* Top-right Settings Modal: Theme + PIN Account Deletion */}
+      {settingsOpen && (
+        <div
+          className="gbc-sheet-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Настройки приложения"
+          onClick={() => setSettingsOpen(false)}
+        >
+          <div
+            className="gbc-sheet-card settings-modal-card"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="gbc-sheet-head">
+              <span className="gbc-sheet-title">Настройки</span>
+              <button
+                type="button"
+                className="clay-icon-btn"
+                aria-label="Закрыть настройки"
+                onClick={() => setSettingsOpen(false)}
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <div className="settings-section">
+              <div className="settings-section-title">Тема приложения</div>
+              <div className="gbc-segmented settings-theme-seg">
+                <button
+                  type="button"
+                  className={`gbc-seg-btn ${theme === "light" ? "is-active" : ""}`}
+                  onClick={() => setTheme("light")}
+                >
+                  <Sun size={14} />
+                  <span>Светлая</span>
+                </button>
+                <button
+                  type="button"
+                  className={`gbc-seg-btn ${theme === "dark" ? "is-active" : ""}`}
+                  onClick={() => setTheme("dark")}
+                >
+                  <Moon size={14} />
+                  <span>Тёмная</span>
+                </button>
+              </div>
+            </div>
+
+            {user && (
+              <div className="profile-danger-zone">
+                <button
+                  type="button"
+                  className="profile-danger-open-btn"
+                  onClick={handleOpenDelete}
+                >
+                  <Trash2 size={15} />
+                  <span>Удалить профиль по коду</span>
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* PIN-Verified Account Deletion Modal */}
+      {deleteOpen && user && (
+        <div
+          className="gbc-sheet-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Удаление профиля по коду"
+          onClick={() => {
+            if (!deletingAccount) setDeleteOpen(false);
+          }}
+        >
+          <form
+            className="gbc-sheet-card settings-modal-card"
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={(e) => void handleDeleteSubmit(e)}
+          >
+            <div className="gbc-sheet-head">
+              <span className="gbc-sheet-title" style={{ color: "var(--gbc-danger)" }}>
+                Удалить профиль
+              </span>
+              <button
+                type="button"
+                className="clay-icon-btn"
+                aria-label="Отменить"
+                disabled={deletingAccount}
+                onClick={() => setDeleteOpen(false)}
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <p className="profile-delete-desc">
+              Профиль <strong>@{user.nickname}</strong> и все его игры будут удалены навсегда. Для подтверждения введи 4-значный код входа.
+            </p>
+
+            <div
+              className="profile-pin-entry"
+              onClick={() => pinInputRef.current?.focus()}
+            >
+              <input
+                ref={pinInputRef}
+                type="text"
+                inputMode="numeric"
+                pattern="[0-9]*"
+                maxLength={4}
+                autoComplete="one-time-code"
+                aria-label="4-значный код профиля"
+                className="profile-pin-hidden-input"
+                disabled={deletingAccount}
+                value={deletePin}
+                onChange={(e) => {
+                  const digits = e.target.value.replace(/\D/g, "").slice(0, 4);
+                  setDeletePin(digits);
+                  if (deleteError) setDeleteError(null);
+                }}
+              />
+              <div className="profile-pin-boxes" aria-hidden="true">
+                {[0, 1, 2, 3].map((idx) => {
+                  const ch = deletePin[idx] ?? "";
+                  return (
+                    <div
+                      key={idx}
+                      className={`profile-pin-box ${ch ? "is-filled" : ""} ${deletePin.length === idx ? "is-cursor" : ""}`}
+                    >
+                      {ch || "·"}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="profile-pin-tip">
+              Код профиля можно посмотреть в списке игроков (кнопка слева сверху).
+            </div>
+
+            {deleteError && (
+              <div className="clay-alert clay-alert--error">{deleteError}</div>
+            )}
+
+            <div className="profile-delete-actions">
+              <button
+                type="button"
+                className="clay-btn clay-btn--stone clay-btn--sm"
+                style={{ flex: 1 }}
+                disabled={deletingAccount}
+                onClick={() => setDeleteOpen(false)}
+              >
+                Отмена
+              </button>
+              <button
+                type="submit"
+                className="profile-delete-confirm-btn"
+                style={{ flex: 1 }}
+                disabled={deletingAccount || deletePin.length !== 4}
+              >
+                {deletingAccount ? "Удаляю..." : "Удалить"}
+              </button>
+            </div>
+          </form>
         </div>
       )}
     </div>

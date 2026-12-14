@@ -54,7 +54,7 @@ flowchart TB
 
     subgraph AI["API AI (OpenRouter / OpenAI-compatible + STT)"]
         LLM["LLM: deepseek/deepseek-v4.1-flash-1017 -> fallback deepseek-v4.1-flash -> openrouter/auto"]
-        STT["STT: Groq whisper-large-v3-turbo / OpenRouter openai/whisper-large-v3-turbo"]
+        STT["STT: OpenRouter google/gemini-3.5-flash-lite (словарь мемов) -> 3.1-flash-lite / Whisper / Groq"]
     end
 
     Client -->|HTTPS / REST + JSON или multipart/base64 аудио| API
@@ -134,7 +134,7 @@ sequenceDiagram
 - **Нативная обёртка (Capacitor Android):** `ScreenOrientationPlugin.java` переключает портретный режим меню в иммерсивный ландшафт на время игры, `NativeSpeechPlugin.java` записывает AAC-аудио без системных диалогов, `CapacitorHttp` обеспечивает работу API на Android.
 
 ### 3.2. Backend (`backend/` и `shared/`)
-- **Анонимная авторизация (`ФТ-1`):** вход по паре `Ник + 4-значный PIN` без телефона, email и других ПДн; хэширование токенов сессий (SHA-256), защита от перебора PIN и 5-минутные коды переноса профиля между устройствами.
+- **Анонимная авторизация (`ФТ-1`):** вход по паре `Ник + 4-значный PIN` без телефона, email и других ПДн; хэширование токенов сессий (SHA-256), защита от перебора PIN, удаление профиля по PIN (`POST /api/auth/delete-account`) и 5-минутные коды переноса профиля между устройствами.
 - **Надёжность генерации и правок (`ФТ-2`, `ФТ-3`):**
   - `BlueprintCoercer` исправляет мелкие неточности JSON от LLM.
   - `StickerPlatformerValidator` проверяет параболическую достижимость платформ, ключей и финиша с запасом 22% для ребёнка и при необходимости достраивает безопасные ступени.
@@ -148,4 +148,4 @@ sequenceDiagram
 ### 3.3. API AI
 - **LLM:** OpenAI-совместимый клиент (`llmClient.ts`) работает с OpenRouter / DeepSeek / локальной Ollama. По умолчанию используется `deepseek/deepseek-v4.1-flash-1017` с автоматическим переключением на `deepseek/deepseek-v4.1-flash` и `openrouter/auto` при HTTP `404` или недоступности провайдера.
 - **Защита от сбоев:** жёсткий таймаут `45000` мс, до `2` ретраев, лимиты запросов per-user / per-IP и безопасные русскоязычные сообщения об ошибках без утечки сырого JSON API.
-- **STT (бонус):** Groq `whisper-large-v3-turbo` или автоматический OpenRouter `openai/whisper-large-v3-turbo` с конвертацией `.m4a`/`.webm` в `.wav` через `ffmpeg`.
+- **STT (бонус):** при пустом `STT_API_KEY` основной распознаватель OpenRouter `google/gemini-3.5-flash-lite` (резерв `google/gemini-3.1-flash-lite`) принимает аудио вместе с русским промптом-словарём мемных персонажей, с фолбэком на `/audio/transcriptions` (`openai/whisper-large-v3-turbo` / `nvidia/parakeet-tdt-0.6b-v3`) или Groq Whisper после конвертации `.m4a`/`.webm` в `.wav` через `ffmpeg`.

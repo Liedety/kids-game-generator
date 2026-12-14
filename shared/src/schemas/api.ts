@@ -93,6 +93,17 @@ export const UpdatePinRequestSchema = z.object({
 });
 export type UpdatePinRequest = z.infer<typeof UpdatePinRequestSchema>;
 
+export const DeleteAccountRequestSchema = z.object({
+  pin: PinCodeSchema,
+});
+export type DeleteAccountRequest = z.infer<typeof DeleteAccountRequestSchema>;
+
+export const DeleteAccountResponseSchema = z.object({
+  deleted: z.literal(true),
+  userId: z.string(),
+});
+export type DeleteAccountResponse = z.infer<typeof DeleteAccountResponseSchema>;
+
 export const AuthSessionResponseSchema = z.object({
   token: z.string(),
   user: UserProfileSchema,

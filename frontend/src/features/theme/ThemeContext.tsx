@@ -11,6 +11,7 @@ import {
 export type ColorTheme = "dark" | "light";
 
 const STORAGE_KEY = "kg_color_theme";
+const LEGACY_COLORBLIND_KEY = "kg_colorblind_mode";
 
 interface ThemeContextValue {
   theme: ColorTheme;
@@ -33,10 +34,11 @@ function readStoredTheme(): ColorTheme {
   }
 }
 
-/** Applies the active theme attribute and updates browser theme-color meta. */
+/** Applies active theme attribute and updates browser theme-color meta. */
 function applyDocumentTheme(theme: ColorTheme): void {
   if (typeof document === "undefined") return;
   document.documentElement.dataset.theme = theme;
+  delete document.documentElement.dataset.colorblind;
   const meta = document.querySelector('meta[name="theme-color"]');
   if (meta) {
     meta.setAttribute("content", theme === "dark" ? "#111520" : "#FAF9F6");
@@ -51,6 +53,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     applyDocumentTheme(theme);
     try {
       window.localStorage.setItem(STORAGE_KEY, theme);
+      window.localStorage.removeItem(LEGACY_COLORBLIND_KEY);
     } catch {
       // Ignore storage errors in restricted contexts
     }

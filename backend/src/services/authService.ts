@@ -7,6 +7,7 @@ import {
   RegisterNicknameRequestSchema,
   type AuthSessionResponse,
   type CheckNicknameResponse,
+  type DeleteAccountResponse,
   type TransferCodeResponse,
   type UserPinResponse,
   type UserProfile,
@@ -77,6 +78,7 @@ export interface AuthService {
   loginWithPin(rawNickname: string, rawPin: string): AuthSessionResponse;
   getOrCreateUserPin(userId: string): UserPinResponse;
   updateUserPin(userId: string, rawPin: string): UserPinResponse;
+  deleteAccountWithPin(userId: string, rawPin: string): DeleteAccountResponse;
   suggestNickname(): string;
   suggestAvailableNicknames(count?: number): string[];
   authenticateToken(rawToken: string): UserProfile | null;
@@ -164,6 +166,20 @@ export function createAuthService(
   );
   const updateUserPinStmt = db.prepare<[string, string]>(
     "UPDATE users SET pin_code = ? WHERE id = ?"
+  );
+  const selectUserLikedGameIdsStmt = db.prepare<[string], { game_id: string }>(
+    "SELECT DISTINCT game_id FROM game_likes WHERE user_id = ?"
+  );
+  const deleteUserStmt = db.prepare<[string]>(
+    "DELETE FROM users WHERE id = ?"
+  );
+  const deletePinLockoutStmt = db.prepare<[string]>(
+    "DELETE FROM pin_login_attempts WHERE nick_key = ?"
+  );
+  const syncGameLikesStmt = db.prepare<[string, string]>(
+    `UPDATE games
+     SET likes_count = (SELECT COUNT(*) FROM game_likes WHERE game_id = ?)
+     WHERE id = ?`
   );
   const insertSessionStmt = db.prepare<[string, string, string, string, string]>(
     "INSERT INTO sessions (id, user_id, token_hash, created_at, last_used_at) VALUES (?, ?, ?, ?, ?)"
@@ -484,6 +500,66 @@ export function createAuthService(
     return { pin: parsed.data };
   }
 
+  function deleteAccountWithPin(userId: string, rawPin: string): DeleteAccountResponse {
+    const parsed = PinCodeSchema.safeParse(rawPin);
+    if (!parsed.success) {
+      throw new AppError({
+        statusCode: 400,
+        code: "INVALID_PIN",
+        message: "Код профиля должен состоять из 4 цифр.",
+      });
+    }
+
+    const user = findUserByIdStmt.get(userId);
+    if (!user) {
+      throw new AppError({
+        statusCode: 404,
+        code: "USER_NOT_FOUND",
+        message: "Профиль игрока не найден.",
+      });
+    }
+
+    if (user.id === "system-author-kids-studio") {
+      throw new AppError({
+        statusCode: 403,
+        code: "FORBIDDEN",
+        message: "Системный профиль удалить нельзя.",
+      });
+    }
+
+    if (!user.pin_code) {
+      throw new AppError({
+        statusCode: 400,
+        code: "PIN_NOT_SET",
+        message: "Для этого профиля ещё не задан код.",
+      });
+    }
+
+    if (!safeComparePin(user.pin_code, parsed.data)) {
+      throw new AppError({
+        statusCode: 401,
+        code: "INVALID_PIN",
+        message: "Неверный код профиля. Проверь 4 цифры и попробуй снова.",
+      });
+    }
+
+    const deleteTx = db.transaction(() => {
+      const likedGames = selectUserLikedGameIdsStmt.all(user.id);
+      deleteUserStmt.run(user.id);
+      deletePinLockoutStmt.run(user.nickname.trim().toLowerCase());
+      for (const row of likedGames) {
+        syncGameLikesStmt.run(row.game_id, row.game_id);
+      }
+    });
+
+    deleteTx();
+
+    return {
+      deleted: true,
+      userId: user.id,
+    };
+  }
+
   function authenticateToken(rawToken: string): UserProfile | null {
     const trimmed = rawToken.trim();
     if (!trimmed) {
@@ -626,6 +702,7 @@ export function createAuthService(
     loginWithPin,
     getOrCreateUserPin,
     updateUserPin,
+    deleteAccountWithPin,
     suggestNickname,
     suggestAvailableNicknames,
     authenticateToken,

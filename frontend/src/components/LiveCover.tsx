@@ -429,9 +429,176 @@ export function definitionToCatalogCover(definition: GameDefinition): CatalogCov
   };
 }
 
+type StickerCoverScene = "leap" | "tower" | "duel" | "sprint" | "island" | "night";
+
+const STICKER_COVER_SCENES: readonly StickerCoverScene[] = [
+  "leap",
+  "tower",
+  "duel",
+  "sprint",
+  "island",
+  "night",
+];
+
+function hashCoverSeed(input: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < input.length; i += 1) {
+    h ^= input.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+function BiomeCoverScenery({
+  biome,
+  accent,
+  groundTop,
+  scene,
+}: {
+  biome: string;
+  accent: string;
+  groundTop: string;
+  scene: StickerCoverScene;
+}) {
+  const b = biome.toLowerCase();
+  const isSpace = b.includes("space") || b.includes("cosmo") || b.includes("galaxy");
+  const isLava = b.includes("lava") || b.includes("volcano") || b.includes("fire");
+  const isSnow = b.includes("snow") || b.includes("ice") || b.includes("winter");
+  const isForest = b.includes("forest") || b.includes("jungle") || b.includes("wood");
+  const isCandy = b.includes("candy") || b.includes("sweet") || b.includes("donut");
+  const isDesert = b.includes("desert") || b.includes("pirate") || b.includes("ocean") || b.includes("beach");
+  const isUrban = b.includes("castle") || b.includes("city") || b.includes("neon") || b.includes("cyber");
+
+  return (
+    <svg
+      className="studio-cover-scenery"
+      viewBox="0 0 320 180"
+      preserveAspectRatio="xMidYMid slice"
+      aria-hidden="true"
+    >
+      {isSpace && (
+        <>
+          <circle cx="34" cy="26" r="1.8" fill="#F8FAFC" opacity="0.8" />
+          <circle cx="88" cy="18" r="1.4" fill="#F8FAFC" opacity="0.65" />
+          <circle cx="146" cy="34" r="2" fill="#FDE68A" opacity="0.85" />
+          <circle cx="206" cy="22" r="1.5" fill="#F8FAFC" opacity="0.7" />
+          <circle cx="286" cy="48" r="1.7" fill="#F8FAFC" opacity="0.75" />
+          <circle cx="256" cy="38" r="17" fill={accent} opacity="0.32" />
+          <ellipse
+            cx="256"
+            cy="38"
+            rx="27"
+            ry="6"
+            fill="none"
+            stroke="#F8FAFC"
+            strokeWidth="2.5"
+            opacity="0.45"
+            transform="rotate(-14 256 38)"
+          />
+        </>
+      )}
+
+      {isLava && (
+        <>
+          <polygon points="150,145 215,62 285,145" fill="#3B1D2A" opacity="0.55" />
+          <polygon points="203,77 215,62 228,77 219,83 211,81" fill="#F97316" opacity="0.85" />
+          <polygon points="10,145 62,88 118,145" fill="#2A1622" opacity="0.45" />
+          <circle cx="204" cy="48" r="2.2" fill="#FACC15" opacity="0.85" />
+          <circle cx="222" cy="38" r="1.8" fill="#FB923C" opacity="0.8" />
+          <circle cx="212" cy="26" r="1.5" fill="#FDE047" opacity="0.75" />
+        </>
+      )}
+
+      {isSnow && (
+        <>
+          <polygon points="-10,145 55,66 125,145" fill="#94A3B8" opacity="0.32" />
+          <polygon points="38,87 55,66 72,87 63,92 48,90" fill="#FFFFFF" opacity="0.75" />
+          <polygon points="168,145 242,58 320,145" fill="#64748B" opacity="0.28" />
+          <polygon points="220,84 242,58 265,84 253,90 233,88" fill="#FFFFFF" opacity="0.8" />
+          <circle cx="72" cy="34" r="2.2" fill="#FFFFFF" opacity="0.75" />
+          <circle cx="145" cy="24" r="1.8" fill="#FFFFFF" opacity="0.65" />
+          <circle cx="282" cy="30" r="2" fill="#FFFFFF" opacity="0.7" />
+        </>
+      )}
+
+      {isForest && (
+        <>
+          <ellipse cx="75" cy="144" rx="95" ry="30" fill={groundTop} opacity="0.34" />
+          <ellipse cx="255" cy="146" rx="100" ry="34" fill={groundTop} opacity="0.28" />
+          <polygon points="38,140 54,88 70,140" fill="#14532D" opacity="0.45" />
+          <polygon points="258,140 278,78 298,140" fill="#14532D" opacity="0.48" />
+          <polygon points="282,140 298,94 314,140" fill="#166534" opacity="0.42" />
+        </>
+      )}
+
+      {isCandy && (
+        <>
+          <ellipse cx="64" cy="146" rx="88" ry="28" fill="#F472B6" opacity="0.26" />
+          <ellipse cx="244" cy="146" rx="96" ry="32" fill="#F9A8D4" opacity="0.34" />
+          <line x1="274" y1="88" x2="274" y2="142" stroke="#FFFFFF" strokeWidth="4" opacity="0.75" />
+          <circle cx="274" cy="80" r="14" fill="#FB7185" opacity="0.68" />
+          <circle cx="274" cy="80" r="7" fill="#FEF08A" opacity="0.8" />
+          <circle cx="52" cy="38" r="12" fill="#FFFFFF" opacity="0.35" />
+        </>
+      )}
+
+      {isDesert && (
+        <>
+          <circle cx="252" cy="40" r="20" fill="#FDE047" opacity="0.58" />
+          <path d="M0 132 Q80 108 165 130 T320 124 L320 155 L0 155 Z" fill={accent} opacity="0.25" />
+          <path d="M0 140 Q95 122 200 138 T320 134 L320 158 L0 158 Z" fill={groundTop} opacity="0.32" />
+        </>
+      )}
+
+      {isUrban && (
+        <>
+          <rect x="18" y="84" width="30" height="62" rx="3" fill="#0F172A" opacity="0.34" />
+          <rect x="54" y="68" width="36" height="78" rx="3" fill="#0F172A" opacity="0.3" />
+          <rect x="234" y="72" width="34" height="74" rx="3" fill="#0F172A" opacity="0.34" />
+          <rect x="272" y="92" width="28" height="54" rx="3" fill="#0F172A" opacity="0.28" />
+          <rect x="64" y="80" width="6" height="8" rx="1" fill={accent} opacity="0.55" />
+          <rect x="76" y="80" width="6" height="8" rx="1" fill={accent} opacity="0.55" />
+          <rect x="244" y="86" width="6" height="8" rx="1" fill={accent} opacity="0.55" />
+        </>
+      )}
+
+      {!isSpace && !isLava && !isSnow && !isForest && !isCandy && !isDesert && !isUrban && (
+        <>
+          <circle cx="258" cy="38" r="18" fill="#FDE68A" opacity="0.52" />
+          <ellipse cx="78" cy="146" rx="98" ry="26" fill={groundTop} opacity="0.28" />
+          <ellipse cx="248" cy="146" rx="94" ry="30" fill={groundTop} opacity="0.24" />
+        </>
+      )}
+
+      {scene === "duel" && (
+        <polygon points="88,0 232,0 282,145 38,145" fill="#FFFFFF" opacity="0.09" />
+      )}
+
+      {scene === "sprint" && (
+        <>
+          <line x1="20" y1="62" x2="78" y2="62" stroke="#FFFFFF" strokeWidth="3" strokeLinecap="round" opacity="0.38" />
+          <line x1="12" y1="74" x2="54" y2="74" stroke="#FFFFFF" strokeWidth="2.5" strokeLinecap="round" opacity="0.3" />
+          <line x1="205" y1="54" x2="262" y2="54" stroke="#FFFFFF" strokeWidth="2.5" strokeLinecap="round" opacity="0.3" />
+        </>
+      )}
+
+      {scene === "night" && (
+        <>
+          <circle cx="72" cy="96" r="46" fill="#FDE68A" opacity="0.16" />
+          <circle cx="72" cy="96" r="28" fill="#FEF3C7" opacity="0.2" />
+        </>
+      )}
+    </svg>
+  );
+}
+
 /** Animated cover drawn from the game's first level (vector sticker scene or legacy pixel cover). */
 export function LiveCover({ cover, heroSprite, width, height, title, className }: LiveCoverProps) {
   const sc = cover.stickerCover;
+  const sceneVariant = useMemo<StickerCoverScene>(() => {
+    const h = hashCoverSeed(`${title}|${heroSprite}|${cover.biome}|${sc?.skyTop ?? ""}`);
+    return STICKER_COVER_SCENES[h % STICKER_COVER_SCENES.length];
+  }, [title, heroSprite, cover.biome, sc?.skyTop]);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const memoCover = useMemo<CatalogCover>(
@@ -507,19 +674,29 @@ export function LiveCover({ cover, heroSprite, width, height, title, className }
   }, [sc, memoCover, heroSprite, width, height, title]);
 
   if (sc) {
+    const baseCls = `studio-sticker-cover is-scene-${sceneVariant}`;
     return (
       <div
-        className={className ? `studio-sticker-cover ${className}` : "studio-sticker-cover"}
+        className={className ? `${baseCls} ${className}` : baseCls}
         style={{
           background: `linear-gradient(180deg, ${sc.skyTop} 0%, ${sc.skyBottom} 100%)`,
         }}
         role="img"
         aria-label={title}
       >
+        <BiomeCoverScenery
+          biome={cover.biome}
+          accent={cover.palette.accent}
+          groundTop={sc.groundTop}
+          scene={sceneVariant}
+        />
         <span className="studio-cover-cloud is-left" />
         <span className="studio-cover-cloud is-right" />
-        <span className="studio-cover-plat" style={{ background: sc.platColor }} />
-        <span className="studio-cover-ground" style={{ background: sc.groundTop }} />
+        <span className="studio-cover-plat is-plat-a" style={{ background: sc.platColor }} />
+        <span className="studio-cover-plat is-plat-b" style={{ background: sc.platColor }} />
+        <span className="studio-cover-plat is-plat-c" style={{ background: sc.platColor }} />
+        <span className="studio-cover-ground is-main" style={{ background: sc.groundTop }} />
+        <span className="studio-cover-ground is-right" style={{ background: sc.groundTop }} />
         <img
           src={svgMarkupToDataUrl(sc.heroSvg)}
           alt=""

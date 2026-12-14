@@ -4,6 +4,7 @@ import type {
   CatalogQuery,
   CatalogResponse,
   CheckNicknameResponse,
+  DeleteAccountResponse,
   DeleteGameResponse,
   GameResponse,
   GenerateGameRequest,
@@ -273,6 +274,14 @@ export const apiClient = {
       method: "POST",
       auth: false,
       body: JSON.stringify({ code }),
+    });
+  },
+
+  deleteAccount(pin: string): Promise<DeleteAccountResponse> {
+    return requestJson("/api/auth/delete-account", {
+      method: "POST",
+      auth: true,
+      body: JSON.stringify({ pin }),
     });
   },
 

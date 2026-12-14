@@ -1,11 +1,13 @@
 import type { FastifyPluginAsync } from "fastify";
 import {
+  DeleteAccountRequestSchema,
   LoginPinRequestSchema,
   RedeemTransferRequestSchema,
   RegisterNicknameRequestSchema,
   UpdatePinRequestSchema,
   type AuthSessionResponse,
   type CheckNicknameResponse,
+  type DeleteAccountResponse,
   type SuggestNicknameResponse,
   type TransferCodeResponse,
   type UserPinResponse,
@@ -253,6 +255,40 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
         });
       }
       return app.ctx.authService.redeemTransferCode(parsed.data.code);
+    }
+  );
+
+  app.post(
+    "/api/auth/delete-account",
+    {
+      preHandler: [app.ctx.requireAuth],
+      config: {
+        rateLimit: {
+          max: 10,
+          timeWindow: "10 minutes",
+        },
+      },
+    },
+    async (request): Promise<DeleteAccountResponse> => {
+      if (!request.user) {
+        throw new AppError({
+          statusCode: 401,
+          code: "UNAUTHORIZED",
+          message: "Войди по никнейму, чтобы удалить профиль.",
+        });
+      }
+      const parsed = DeleteAccountRequestSchema.safeParse(request.body ?? {});
+      if (!parsed.success) {
+        throw new AppError({
+          statusCode: 400,
+          code: "INVALID_PIN",
+          message: "Введи 4-значный код профиля для удаления.",
+        });
+      }
+      return app.ctx.authService.deleteAccountWithPin(
+        request.user.id,
+        parsed.data.pin
+      );
     }
   );
 };

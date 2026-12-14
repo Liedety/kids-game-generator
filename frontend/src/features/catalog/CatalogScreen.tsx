@@ -3,7 +3,6 @@ import type {
   CatalogItem,
   CatalogSort,
   GameRecord,
-  ThemeConfig,
 } from "@kids-game/shared";
 import {
   Check,
@@ -48,8 +47,6 @@ export function CatalogScreen() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [debouncedQuery, setDebouncedQuery] = useState("");
-  const [selectedTheme, setSelectedTheme] = useState<string>("");
-  const [themes, setThemes] = useState<ThemeConfig[]>([]);
 
   const [items, setItems] = useState<CatalogItem[]>([]);
   const [myGames, setMyGames] = useState<GameRecord[]>([]);
@@ -62,21 +59,6 @@ export function CatalogScreen() {
   const [deleteTarget, setDeleteTarget] = useState<GameRecord | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
-
-  useEffect(() => {
-    let active = true;
-    void apiClient
-      .getThemes()
-      .then((res) => {
-        if (active) setThemes(res.themes);
-      })
-      .catch(() => {
-        // Non-blocking fallback
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -99,7 +81,6 @@ export function CatalogScreen() {
       if (tab === "feed") {
         const res = await apiClient.getCatalog({
           sort,
-          theme: selectedTheme || undefined,
           q: debouncedQuery || undefined,
           limit: 36,
         });
@@ -119,7 +100,7 @@ export function CatalogScreen() {
     } finally {
       setLoading(false);
     }
-  }, [debouncedQuery, selectedTheme, sort, tab, user]);
+  }, [debouncedQuery, sort, tab, user]);
 
   useEffect(() => {
     void loadData();
@@ -204,9 +185,9 @@ export function CatalogScreen() {
             <>
               <button
                 type="button"
-                className={`clay-icon-btn ${searchOpen || debouncedQuery || selectedTheme ? "is-active-filter" : ""}`}
-                aria-label="Поиск и темы"
-                title="Поиск и темы"
+                className={`clay-icon-btn ${searchOpen || debouncedQuery ? "is-active-filter" : ""}`}
+                aria-label="Поиск игр"
+                title="Поиск игр"
                 onClick={() => setSearchOpen((prev) => !prev)}
               >
                 <Search size={14} />
@@ -293,30 +274,6 @@ export function CatalogScreen() {
               </button>
             )}
           </div>
-
-          {themes.length > 0 && (
-            <div className="gbc-theme-strip">
-              <button
-                type="button"
-                className={`clay-chip gbc-chip-xs ${selectedTheme === "" ? "clay-chip--active" : ""}`}
-                onClick={() => setSelectedTheme("")}
-              >
-                Все
-              </button>
-              {themes.map((t) => (
-                <button
-                  key={t.id}
-                  type="button"
-                  className={`clay-chip gbc-chip-xs ${selectedTheme === t.id ? "clay-chip--active" : ""}`}
-                  onClick={() =>
-                    setSelectedTheme((prev) => (prev === t.id ? "" : t.id))
-                  }
-                >
-                  {t.title}
-                </button>
-              ))}
-            </div>
-          )}
         </div>
       )}
 

@@ -12,14 +12,14 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
       "mode": "platformer",
       "subgenre": "classic",
       "title": "Супер-Акула в кроссовках",
-      "summary": "Акула в синих кроссовках прыгает по облакам, обходит крабов-дронов и побеждает Мега-Краба.",
+      "summary": "Акула в синих кроссовках мчится по облакам и под водой, обходит пушки и побеждает Мега-Краба.",
       "introLine": "Акула шнурует кроссовки и выпрыгивает на небесный мост!",
       "victoryLine": "Ура! Акула дошла до портала и собрала все золотые звёзды!",
       "genre": "Стикер-платформер",
       "themeId": "space",
       "accentColor": "#FF5A36",
       "coverArt": "tower",
-      "controlsHint": "Стик — бег и удар вниз, A — двойной прыжок и от стен, B — звёздный рывок",
+      "controlsHint": "Стик — бег и удар вниз, A — двойной прыжок и от стен, B — действие",
       "difficulty": "normal",
       "palette": {
         "sky": "#7DD3FC",
@@ -48,8 +48,8 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
         "speed": 265,
         "jumpPower": 562,
         "gravity": 1280,
-        "levelSeed": 1000,
-        "twist": "boss_rush",
+        "levelSeed": 4100,
+        "twist": "speed_chase",
         "ambient": "ocean",
         "lives": 3,
         "victoryLine": "Супер-Акула покорила небо и победила Мега-Краба!",
@@ -58,7 +58,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
           "enemySvg": "<svg viewBox=\"0 0 64 64\"><ellipse cx=\"32\" cy=\"56\" rx=\"15\" ry=\"3.2\" fill=\"#1F2329\" opacity=\"0.16\"/><path d=\"M16 24 Q9 13 20 13 Q23 20 20 25 Z\" fill=\"#F43F5E\" stroke=\"#1F2329\" stroke-width=\"2.4\"/><path d=\"M48 24 Q55 13 44 13 Q41 20 44 25 Z\" fill=\"#F43F5E\" stroke=\"#1F2329\" stroke-width=\"2.4\"/><rect x=\"15\" y=\"21\" width=\"34\" height=\"24\" rx=\"12\" fill=\"#FB7185\" stroke=\"#1F2329\" stroke-width=\"2.5\"/><rect x=\"20\" y=\"28\" width=\"24\" height=\"10\" rx=\"5\" fill=\"#1E293B\" stroke=\"#1F2329\" stroke-width=\"1.8\"/><circle cx=\"26.5\" cy=\"33\" r=\"2.6\" fill=\"#FACC15\"/><circle cx=\"37.5\" cy=\"33\" r=\"2.6\" fill=\"#FACC15\"/><circle cx=\"27.3\" cy=\"32.2\" r=\"0.9\" fill=\"#FFFFFF\"/><circle cx=\"38.3\" cy=\"32.2\" r=\"0.9\" fill=\"#FFFFFF\"/><path d=\"M20 45 L16 53 M28 45 L27 53 M36 45 L37 53 M44 45 L48 53\" stroke=\"#1F2329\" stroke-width=\"2.6\" stroke-linecap=\"round\"/></svg>",
           "itemSvg": "<svg viewBox=\"0 0 64 64\"><circle cx=\"32\" cy=\"32\" r=\"20\" fill=\"#FACC15\" stroke=\"#1F2329\" stroke-width=\"2.6\"/><circle cx=\"32\" cy=\"32\" r=\"13.5\" fill=\"#FEF08A\" stroke=\"#CA8A04\" stroke-width=\"2\"/><path d=\"M32 20 L35.2 27.6 L43.5 28 L37 33.2 L39.2 41 L32 36.4 L24.8 41 L27 33.2 L20.5 28 L28.8 27.6 Z\" fill=\"#F97316\" stroke=\"#1F2329\" stroke-width=\"1.5\" stroke-linejoin=\"round\"/></svg>",
           "goalSvg": "<svg viewBox=\"0 0 64 64\"><ellipse cx=\"32\" cy=\"34\" rx=\"18\" ry=\"24\" fill=\"#A855F7\" stroke=\"#1F2329\" stroke-width=\"2.6\"/><ellipse cx=\"32\" cy=\"34\" rx=\"11\" ry=\"17\" fill=\"#38BDF8\" stroke=\"#FFFFFF\" stroke-width=\"2.4\"/><circle cx=\"32\" cy=\"34\" r=\"5\" fill=\"#FEF08A\"/></svg>",
-          "bossSvg": "<svg viewBox=\"0 0 64 64\"><ellipse cx=\"32\" cy=\"58\" rx=\"15\" ry=\"3.5\" fill=\"#111827\" opacity=\"0.18\"/><rect x=\"21\" y=\"40\" width=\"22\" height=\"12\" rx=\"3\" fill=\"#94A3B8\" stroke=\"#111827\" stroke-width=\"2.2\"/><rect x=\"17\" y=\"15\" width=\"30\" height=\"23\" rx=\"6\" fill=\"#F43F5E\" stroke=\"#111827\" stroke-width=\"2.8\"/><rect x=\"21\" y=\"38\" width=\"22\" height=\"14\" rx=\"5\" fill=\"#1E293B\" stroke=\"#111827\" stroke-width=\"2.6\"/><circle cx=\"32\" cy=\"45\" r=\"3\" fill=\"#22D3EE\" stroke=\"#111827\" stroke-width=\"1.6\"/><circle cx=\"26\" cy=\"26\" r=\"3.4\" fill=\"#FFFFFF\" stroke=\"#111827\" stroke-width=\"2\"/><circle cx=\"38\" cy=\"26\" r=\"3.4\" fill=\"#FFFFFF\" stroke=\"#111827\" stroke-width=\"2\"/><circle cx=\"27\" cy=\"26\" r=\"1.6\" fill=\"#111827\"/><circle cx=\"39\" cy=\"26\" r=\"1.6\" fill=\"#111827\"/><path d=\"M22 21 L29 24 M42 21 L35 24\" stroke=\"#111827\" stroke-width=\"2.2\" stroke-linecap=\"round\"/><path d=\"M27 34 Q32 31 37 34\" fill=\"none\" stroke=\"#111827\" stroke-width=\"2.2\" stroke-linecap=\"round\"/><polygon points=\"21,15 24,5 32,11 40,5 43,15\" fill=\"#FACC15\" stroke=\"#111827\" stroke-width=\"2.4\" stroke-linejoin=\"round\"/><line x1=\"49\" y1=\"45\" x2=\"53\" y2=\"23\" stroke=\"#92400E\" stroke-width=\"2.8\" stroke-linecap=\"round\"/><rect x=\"45\" y=\"16\" width=\"14\" height=\"9\" rx=\"2.5\" fill=\"#64748B\" stroke=\"#111827\" stroke-width=\"2.2\"/></svg>",
+          "bossSvg": "<svg viewBox=\"0 0 64 64\"><ellipse cx=\"32\" cy=\"58\" rx=\"15\" ry=\"3.5\" fill=\"#111827\" opacity=\"0.18\"/><rect x=\"21\" y=\"40\" width=\"22\" height=\"12\" rx=\"3\" fill=\"#94A3B8\" stroke=\"#111827\" stroke-width=\"2.2\"/><rect x=\"17\" y=\"15\" width=\"30\" height=\"23\" rx=\"6\" fill=\"#94A3B8\" stroke=\"#111827\" stroke-width=\"2.8\"/><rect x=\"21\" y=\"38\" width=\"22\" height=\"14\" rx=\"5\" fill=\"#FEF3C7\" stroke=\"#111827\" stroke-width=\"2.6\"/><circle cx=\"32\" cy=\"45\" r=\"3\" fill=\"#22D3EE\" stroke=\"#111827\" stroke-width=\"1.6\"/><rect x=\"20\" y=\"22\" width=\"24\" height=\"9\" rx=\"4.5\" fill=\"#0F172A\" stroke=\"#111827\" stroke-width=\"2\"/><circle cx=\"27\" cy=\"26.5\" r=\"2\" fill=\"#DC2626\"/><circle cx=\"37\" cy=\"26.5\" r=\"2\" fill=\"#DC2626\"/><line x1=\"32\" y1=\"15\" x2=\"32\" y2=\"6\" stroke=\"#111827\" stroke-width=\"2.6\" stroke-linecap=\"round\"/><circle cx=\"32\" cy=\"6\" r=\"3.5\" fill=\"#DC2626\" stroke=\"#111827\" stroke-width=\"2\"/><line x1=\"49\" y1=\"45\" x2=\"53\" y2=\"23\" stroke=\"#92400E\" stroke-width=\"2.8\" stroke-linecap=\"round\"/><rect x=\"45\" y=\"16\" width=\"14\" height=\"9\" rx=\"2.5\" fill=\"#64748B\" stroke=\"#111827\" stroke-width=\"2.2\"/></svg>",
           "heroLabel": "Акула в кроссовках",
           "enemyLabel": "Краб-дрон",
           "itemLabel": "Золотая звезда",
@@ -68,8 +68,8 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
         "acts": [
           {
             "index": 0,
-            "title": "Небесный мост",
-            "introLine": "Разбегись по радужным мосткам и перепрыгни крабов!",
+            "title": "Небесный разгон",
+            "introLine": "Уходи от волны и перепрыгивай крабов-дронов!",
             "archetype": "run",
             "biome": "sky",
             "skyTop": "#7DD3FC",
@@ -77,15 +77,15 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
             "groundTop": "#22C55E",
             "groundBody": "#B45309",
             "platColor": "#F59E0B",
-            "worldWidth": 4560,
+            "worldWidth": 4505,
             "worldHeight": 640,
             "spawn": {
               "x": 75,
               "y": 500
             },
             "goal": {
-              "x": 4445,
-              "y": 302
+              "x": 4390,
+              "y": 363
             },
             "platforms": [
               {
@@ -97,239 +97,212 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
                 "kind": "solid"
               },
               {
-                "id": "a0-c0-z1",
-                "x": 420,
-                "y": 524,
-                "w": 135,
-                "h": 22,
+                "id": "a0-c0-g",
+                "x": 405,
+                "y": 552,
+                "w": 330,
+                "h": 70,
                 "kind": "solid"
               },
               {
-                "id": "a0-c0-z2",
-                "x": 635,
-                "y": 472,
-                "w": 135,
-                "h": 22,
-                "kind": "solid"
+                "id": "a0-c0-qb1",
+                "x": 480,
+                "y": 450,
+                "w": 46,
+                "h": 36,
+                "kind": "qblock",
+                "qReward": "coins"
               },
               {
-                "id": "a0-c0-z3",
-                "x": 850,
-                "y": 535,
-                "w": 170,
-                "h": 26,
+                "id": "a0-c0-qb2",
+                "x": 585,
+                "y": 450,
+                "w": 46,
+                "h": 36,
+                "kind": "qblock",
+                "qReward": "heart"
+              },
+              {
+                "id": "a0-c0-top",
+                "x": 505,
+                "y": 372,
+                "w": 140,
+                "h": 22,
                 "kind": "solid"
               },
               {
                 "id": "a0-c1-in",
-                "x": 1080,
-                "y": 463,
-                "w": 200,
+                "x": 795,
+                "y": 484,
+                "w": 145,
                 "h": 26,
                 "kind": "solid"
               },
               {
-                "id": "a0-c1-bst",
-                "x": 1145,
-                "y": 449,
-                "w": 88,
-                "h": 14,
-                "kind": "boost"
-              },
-              {
-                "id": "a0-c1-sky1",
-                "x": 1365,
-                "y": 367,
-                "w": 185,
+                "id": "a0-c1-step",
+                "x": 1047,
+                "y": 359,
+                "w": 150,
                 "h": 22,
                 "kind": "solid"
               },
               {
-                "id": "a0-c1-cr1",
-                "x": 1442,
-                "y": 331,
-                "w": 36,
-                "h": 36,
-                "kind": "breakable",
-                "qReward": "coins"
-              },
-              {
-                "id": "a0-c1-cr2",
-                "x": 1442,
-                "y": 293,
-                "w": 36,
-                "h": 36,
-                "kind": "breakable",
-                "qReward": "boost"
-              },
-              {
-                "id": "a0-c1-sky2",
-                "x": 1635,
-                "y": 351,
-                "w": 145,
-                "h": 22,
-                "kind": "solid"
-              },
-              {
-                "id": "a0-c1-low1",
-                "x": 1345,
-                "y": 475,
-                "w": 145,
-                "h": 22,
-                "kind": "solid"
-              },
-              {
-                "id": "a0-c1-low2",
-                "x": 1565,
-                "y": 469,
-                "w": 145,
+                "id": "a0-c1-pk",
+                "x": 1305,
+                "y": 289,
+                "w": 155,
                 "h": 22,
                 "kind": "solid"
               },
               {
                 "id": "a0-c1-out",
-                "x": 1785,
-                "y": 463,
-                "w": 185,
-                "h": 26,
-                "kind": "solid"
-              },
-              {
-                "id": "a0-c2-p1",
-                "x": 2035,
-                "y": 391,
-                "w": 125,
-                "h": 120,
-                "kind": "solid"
-              },
-              {
-                "id": "a0-c2-p2",
-                "x": 2220,
-                "y": 333,
-                "w": 112,
-                "h": 145,
-                "kind": "solid"
-              },
-              {
-                "id": "a0-c2-p3",
-                "x": 2392,
-                "y": 279,
-                "w": 120,
-                "h": 170,
-                "kind": "solid"
-              },
-              {
-                "id": "a0-c2-out",
-                "x": 2575,
-                "y": 351,
-                "w": 180,
-                "h": 115,
-                "kind": "solid"
-              },
-              {
-                "id": "a0-c3-in",
-                "x": 2815,
-                "y": 390,
-                "w": 150,
-                "h": 24,
-                "kind": "solid"
-              },
-              {
-                "id": "a0-c3-pit",
-                "x": 2973,
-                "y": 515,
-                "w": 325,
-                "h": 26,
-                "kind": "solid"
-              },
-              {
-                "id": "a0-c3-cr1",
-                "x": 3025,
-                "y": 479,
-                "w": 36,
-                "h": 36,
-                "kind": "breakable",
-                "qReward": "coins"
-              },
-              {
-                "id": "a0-c3-cr2",
-                "x": 3065,
-                "y": 479,
-                "w": 36,
-                "h": 36,
-                "kind": "breakable",
-                "qReward": "boost"
-              },
-              {
-                "id": "a0-c3-cr3",
-                "x": 3105,
-                "y": 479,
-                "w": 36,
-                "h": 36,
-                "kind": "breakable",
-                "qReward": "coins"
-              },
-              {
-                "id": "a0-c3-cr4",
-                "x": 3065,
-                "y": 441,
-                "w": 36,
-                "h": 36,
-                "kind": "breakable",
-                "qReward": "shield"
-              },
-              {
-                "id": "a0-c3-bnc",
-                "x": 3217,
-                "y": 499,
-                "w": 62,
-                "h": 16,
-                "kind": "bounce"
-              },
-              {
-                "id": "a0-c3-out",
-                "x": 3350,
-                "y": 427,
-                "w": 180,
-                "h": 26,
-                "kind": "solid"
-              },
-              {
-                "id": "a0-c4-s1",
-                "x": 3590,
-                "y": 356,
-                "w": 165,
-                "h": 24,
-                "kind": "solid"
-              },
-              {
-                "id": "a0-c4-sb",
-                "x": 3630,
-                "y": 342,
-                "w": 86,
-                "h": 14,
-                "kind": "boost"
-              },
-              {
-                "id": "a0-c4-s2",
-                "x": 3815,
-                "y": 326,
-                "w": 145,
-                "h": 22,
-                "kind": "solid"
-              },
-              {
-                "id": "a0-c4-s3",
-                "x": 4020,
-                "y": 351,
+                "x": 1515,
+                "y": 389,
                 "w": 170,
                 "h": 26,
                 "kind": "solid"
               },
               {
+                "id": "a0-c2-in",
+                "x": 1745,
+                "y": 380,
+                "w": 140,
+                "h": 26,
+                "kind": "solid"
+              },
+              {
+                "id": "a0-c2-w1",
+                "x": 1960,
+                "y": 338,
+                "w": 58,
+                "h": 155,
+                "kind": "solid"
+              },
+              {
+                "id": "a0-c2-w2",
+                "x": 2103,
+                "y": 292,
+                "w": 62,
+                "h": 185,
+                "kind": "solid"
+              },
+              {
+                "id": "a0-c2-w3",
+                "x": 2250,
+                "y": 334,
+                "w": 58,
+                "h": 160,
+                "kind": "solid"
+              },
+              {
+                "id": "a0-c2-out",
+                "x": 2390,
+                "y": 380,
+                "w": 185,
+                "h": 26,
+                "kind": "solid"
+              },
+              {
+                "id": "a0-c3-in",
+                "x": 2635,
+                "y": 468,
+                "w": 175,
+                "h": 26,
+                "kind": "solid"
+              },
+              {
+                "id": "a0-c3-bnc",
+                "x": 2720,
+                "y": 452,
+                "w": 64,
+                "h": 16,
+                "kind": "bounce"
+              },
+              {
+                "id": "a0-c3-mid",
+                "x": 2850,
+                "y": 358,
+                "w": 155,
+                "h": 22,
+                "kind": "solid"
+              },
+              {
+                "id": "a0-c3-sky",
+                "x": 2850,
+                "y": 253,
+                "w": 155,
+                "h": 22,
+                "kind": "solid"
+              },
+              {
+                "id": "a0-c3-out",
+                "x": 3070,
+                "y": 418,
+                "w": 185,
+                "h": 26,
+                "kind": "solid"
+              },
+              {
+                "id": "a0-c3-outcr",
+                "x": 3150,
+                "y": 382,
+                "w": 36,
+                "h": 36,
+                "kind": "breakable",
+                "qReward": "coins"
+              },
+              {
+                "id": "a0-c4-s1",
+                "x": 3315,
+                "y": 382,
+                "w": 145,
+                "h": 24,
+                "kind": "solid"
+              },
+              {
+                "id": "a0-c4-s2",
+                "x": 3500,
+                "y": 452,
+                "w": 145,
+                "h": 24,
+                "kind": "solid"
+              },
+              {
+                "id": "a0-c4-s3",
+                "x": 3685,
+                "y": 527,
+                "w": 225,
+                "h": 26,
+                "kind": "solid"
+              },
+              {
+                "id": "a0-c4-bst",
+                "x": 3710,
+                "y": 513,
+                "w": 84,
+                "h": 14,
+                "kind": "boost"
+              },
+              {
+                "id": "a0-c4-bnc",
+                "x": 3830,
+                "y": 511,
+                "w": 62,
+                "h": 16,
+                "kind": "bounce"
+              },
+              {
+                "id": "a0-c4-out",
+                "x": 3960,
+                "y": 412,
+                "w": 175,
+                "h": 26,
+                "kind": "solid"
+              },
+              {
                 "id": "a0-goalplat",
-                "x": 4260,
-                "y": 366,
+                "x": 4205,
+                "y": 427,
                 "w": 300,
                 "h": 32,
                 "kind": "solid"
@@ -339,33 +312,33 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
             "enemies": [
               {
                 "id": "a0-e0",
-                "x": 2641,
-                "y": 303,
+                "x": 1098,
+                "y": 311,
                 "w": 48,
                 "h": 48,
                 "speed": 84,
-                "range": 56,
-                "fly": false,
-                "behavior": "patrol"
-              },
-              {
-                "id": "a0-e1",
-                "x": 2866,
-                "y": 342,
-                "w": 48,
-                "h": 48,
-                "speed": 87,
                 "range": 41,
                 "fly": false,
                 "behavior": "patrol"
               },
               {
-                "id": "a0-e2",
-                "x": 4081,
-                "y": 303,
+                "id": "a0-e1",
+                "x": 1358,
+                "y": 241,
                 "w": 48,
                 "h": 48,
-                "speed": 81,
+                "speed": 89,
+                "range": 43,
+                "fly": false,
+                "behavior": "hop"
+              },
+              {
+                "id": "a0-e2",
+                "x": 1576,
+                "y": 341,
+                "w": 48,
+                "h": 48,
+                "speed": 89,
                 "range": 51,
                 "fly": false,
                 "behavior": "patrol"
@@ -379,93 +352,102 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a0-i1",
-                "x": 487,
-                "y": 490
+                "x": 575,
+                "y": 338
               },
               {
                 "id": "a0-i2",
-                "x": 702,
-                "y": 438
+                "x": 867,
+                "y": 450
               },
               {
                 "id": "a0-i3",
-                "x": 935,
-                "y": 501
+                "x": 1815,
+                "y": 346
               },
               {
                 "id": "a0-i4",
-                "x": 1411,
-                "y": 333
+                "x": 2678,
+                "y": 434
               },
               {
                 "id": "a0-i5",
-                "x": 1417,
-                "y": 441
+                "x": 2927,
+                "y": 324
               },
               {
                 "id": "a0-i6",
-                "x": 1637,
-                "y": 435
+                "x": 3116,
+                "y": 384
               },
               {
                 "id": "a0-i7",
-                "x": 2097,
-                "y": 357
+                "x": 3387,
+                "y": 348
               },
               {
                 "id": "a0-i8",
-                "x": 2276,
-                "y": 299
+                "x": 3572,
+                "y": 418
               },
               {
                 "id": "a0-i9",
-                "x": 3174,
-                "y": 481
-              },
-              {
-                "id": "a0-i10",
-                "x": 3887,
-                "y": 292
-              },
-              {
-                "id": "a0-i11",
-                "x": 4335,
-                "y": 332
+                "x": 4280,
+                "y": 393
               }
             ],
             "checkpoints": [
               {
                 "id": "a0-cp1",
-                "x": 1868,
-                "y": 463
+                "x": 2473,
+                "y": 380
               },
               {
                 "id": "a0-cp2",
-                "x": 3431,
-                "y": 427
+                "x": 4038,
+                "y": 412
+              }
+            ],
+            "updrafts": [
+              {
+                "id": "a0-c1-up1",
+                "x": 955,
+                "y": 347,
+                "w": 74,
+                "h": 197,
+                "power": 1540
+              },
+              {
+                "id": "a0-c1-up2",
+                "x": 1213,
+                "y": 275,
+                "w": 74,
+                "h": 158,
+                "power": 1520
               }
             ],
             "chests": [
               {
-                "id": "a0-c1-ch",
-                "x": 1708,
-                "y": 351,
+                "id": "a0-c2-ch",
+                "x": 2134,
+                "y": 292,
                 "reward": "shield"
               },
               {
-                "id": "a0-c2-ch",
-                "x": 2452,
-                "y": 279,
+                "id": "a0-c3-ch",
+                "x": 2927,
+                "y": 253,
                 "reward": "heart"
               }
             ],
-            "twist": "classic",
-            "storyBubble": "Вперёд на мост!"
+            "twist": "speed_chase",
+            "storyBubble": "Вперёд по небу!",
+            "chaseSpeed": 118
           },
           {
             "index": 1,
-            "title": "Облачное обби",
-            "introLine": "Отталкивайся от стен, круши ящики и доберись до портала!",
+            "title": "Коралловый паркур",
+            "introLine": "Открывай водные мосты кнопками и ищи ключ!",
             "archetype": "obby",
             "biome": "underwater",
             "skyTop": "#0EA5E9",
@@ -473,15 +455,15 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
             "groundTop": "#14B8A6",
             "groundBody": "#0F766E",
             "platColor": "#06B6D4",
-            "worldWidth": 5008,
+            "worldWidth": 4980,
             "worldHeight": 640,
             "spawn": {
               "x": 75,
               "y": 485
             },
             "goal": {
-              "x": 4893,
-              "y": 221
+              "x": 4865,
+              "y": 428
             },
             "platforms": [
               {
@@ -493,171 +475,188 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
                 "kind": "solid"
               },
               {
-                "id": "a1-c0-p1",
-                "x": 345,
-                "y": 491,
-                "w": 140,
+                "id": "a1-c0-z1",
+                "x": 340,
+                "y": 521,
+                "w": 135,
                 "h": 22,
                 "kind": "solid"
               },
               {
-                "id": "a1-c0-p2",
-                "x": 570,
-                "y": 433,
-                "w": 165,
-                "h": 24,
+                "id": "a1-c0-z2",
+                "x": 555,
+                "y": 469,
+                "w": 135,
+                "h": 22,
                 "kind": "solid"
               },
               {
-                "id": "a1-c1-bot",
-                "x": 800,
-                "y": 418,
-                "w": 335,
+                "id": "a1-c0-z3",
+                "x": 770,
+                "y": 520,
+                "w": 170,
                 "h": 26,
                 "kind": "solid"
               },
               {
-                "id": "a1-c1-step",
-                "x": 830,
-                "y": 350,
-                "w": 115,
-                "h": 22,
+                "id": "a1-c1-in",
+                "x": 1005,
+                "y": 510,
+                "w": 185,
+                "h": 24,
                 "kind": "solid"
               },
               {
-                "id": "a1-c1-vault",
-                "x": 965,
-                "y": 284,
-                "w": 168,
+                "id": "a1-c1-bridge",
+                "x": 1195,
+                "y": 510,
+                "w": 540,
                 "h": 22,
+                "kind": "bridge",
+                "triggerId": "a1-c1-br"
+              },
+              {
+                "id": "a1-c1-out",
+                "x": 1740,
+                "y": 510,
+                "w": 185,
+                "h": 24,
                 "kind": "solid"
               },
               {
-                "id": "a1-c1-qb",
-                "x": 980,
-                "y": 180,
-                "w": 46,
-                "h": 36,
-                "kind": "qblock",
-                "qReward": "shield"
+                "id": "a1-c1-top",
+                "x": 1765,
+                "y": 422,
+                "w": 135,
+                "h": 22,
+                "kind": "solid"
               },
               {
                 "id": "a1-c2-in",
-                "x": 1195,
-                "y": 525,
+                "x": 1985,
+                "y": 545,
                 "w": 135,
                 "h": 26,
                 "kind": "solid"
               },
               {
-                "id": "a1-c2-w1",
-                "x": 1380,
-                "y": 487,
-                "w": 52,
-                "h": 165,
-                "kind": "solid"
-              },
-              {
                 "id": "a1-c2-floor",
-                "x": 1437,
-                "y": 560,
-                "w": 108,
-                "h": 24,
+                "x": 2130,
+                "y": 563,
+                "w": 195,
+                "h": 26,
                 "kind": "solid"
               },
               {
-                "id": "a1-c2-w2",
-                "x": 1550,
-                "y": 327,
-                "w": 54,
+                "id": "a1-c2-wl",
+                "x": 2165,
+                "y": 289,
+                "w": 46,
                 "h": 200,
                 "kind": "solid"
               },
               {
-                "id": "a1-c2-w3",
-                "x": 1680,
-                "y": 390,
-                "w": 54,
-                "h": 170,
+                "id": "a1-c2-wr",
+                "x": 2327,
+                "y": 337,
+                "w": 46,
+                "h": 200,
                 "kind": "solid"
               },
               {
                 "id": "a1-c2-out",
-                "x": 1810,
-                "y": 450,
+                "x": 2420,
+                "y": 377,
                 "w": 185,
                 "h": 26,
                 "kind": "solid"
               },
               {
                 "id": "a1-c3-in",
-                "x": 2055,
-                "y": 406,
-                "w": 185,
-                "h": 26,
+                "x": 2665,
+                "y": 340,
+                "w": 140,
+                "h": 24,
                 "kind": "solid"
               },
               {
-                "id": "a1-c3-bnc",
-                "x": 2145,
-                "y": 390,
-                "w": 64,
-                "h": 16,
-                "kind": "bounce"
-              },
-              {
-                "id": "a1-c3-sky",
-                "x": 2270,
-                "y": 202,
-                "w": 165,
-                "h": 22,
-                "kind": "solid"
-              },
-              {
-                "id": "a1-c3-out",
-                "x": 2490,
-                "y": 220,
-                "w": 185,
-                "h": 26,
-                "kind": "solid"
-              },
-              {
-                "id": "a1-c3-outcr",
-                "x": 2570,
-                "y": 184,
+                "id": "a1-c3-cr1",
+                "x": 2815,
+                "y": 340,
                 "w": 36,
                 "h": 36,
                 "kind": "breakable",
                 "qReward": "coins"
               },
               {
+                "id": "a1-c3-cr2",
+                "x": 2857,
+                "y": 340,
+                "w": 36,
+                "h": 36,
+                "kind": "breakable",
+                "qReward": "boost"
+              },
+              {
+                "id": "a1-c3-wall",
+                "x": 2903,
+                "y": 168,
+                "w": 46,
+                "h": 200,
+                "kind": "solid"
+              },
+              {
+                "id": "a1-c3-pit",
+                "x": 2810,
+                "y": 495,
+                "w": 335,
+                "h": 26,
+                "kind": "solid"
+              },
+              {
+                "id": "a1-c3-bnc",
+                "x": 3067,
+                "y": 479,
+                "w": 62,
+                "h": 16,
+                "kind": "bounce"
+              },
+              {
+                "id": "a1-c3-out",
+                "x": 3200,
+                "y": 407,
+                "w": 180,
+                "h": 26,
+                "kind": "solid"
+              },
+              {
                 "id": "a1-c4-in",
-                "x": 2735,
-                "y": 365,
+                "x": 3440,
+                "y": 493,
                 "w": 200,
                 "h": 26,
                 "kind": "solid"
               },
               {
                 "id": "a1-c4-bst",
-                "x": 2825,
-                "y": 351,
+                "x": 3530,
+                "y": 479,
                 "w": 96,
                 "h": 14,
                 "kind": "boost"
               },
               {
                 "id": "a1-c4-sky1",
-                "x": 3107,
-                "y": 293,
+                "x": 3812,
+                "y": 421,
                 "w": 210,
                 "h": 22,
                 "kind": "solid"
               },
               {
                 "id": "a1-c4-cr1",
-                "x": 3127,
-                "y": 257,
+                "x": 3832,
+                "y": 385,
                 "w": 36,
                 "h": 36,
                 "kind": "breakable",
@@ -665,8 +664,8 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-c4-cr2",
-                "x": 3127,
-                "y": 219,
+                "x": 3832,
+                "y": 347,
                 "w": 36,
                 "h": 36,
                 "kind": "breakable",
@@ -674,56 +673,32 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-c4-bst2",
-                "x": 3211,
-                "y": 279,
+                "x": 3916,
+                "y": 407,
                 "w": 86,
                 "h": 14,
                 "kind": "boost"
               },
               {
                 "id": "a1-c4-sky2",
-                "x": 3522,
-                "y": 279,
+                "x": 4227,
+                "y": 407,
                 "w": 145,
                 "h": 22,
                 "kind": "solid"
               },
               {
                 "id": "a1-c4-out",
-                "x": 3720,
-                "y": 349,
+                "x": 4425,
+                "y": 477,
                 "w": 185,
                 "h": 26,
                 "kind": "solid"
               },
               {
-                "id": "a1-c5-in",
-                "x": 3965,
-                "y": 360,
-                "w": 145,
-                "h": 26,
-                "kind": "solid"
-              },
-              {
-                "id": "a1-c5-mid",
-                "x": 4213,
-                "y": 225,
-                "w": 145,
-                "h": 22,
-                "kind": "solid"
-              },
-              {
-                "id": "a1-c5-out",
-                "x": 4463,
-                "y": 270,
-                "w": 175,
-                "h": 26,
-                "kind": "solid"
-              },
-              {
                 "id": "a1-goalplat",
-                "x": 4708,
-                "y": 285,
+                "x": 4680,
+                "y": 492,
                 "w": 300,
                 "h": 32,
                 "kind": "solid"
@@ -733,8 +708,8 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
             "enemies": [
               {
                 "id": "a1-ef0",
-                "x": 379,
-                "y": 386,
+                "x": 377,
+                "y": 416,
                 "w": 48,
                 "h": 48,
                 "speed": 78,
@@ -744,8 +719,8 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-ef1",
-                "x": 586,
-                "y": 328,
+                "x": 564,
+                "y": 364,
                 "w": 48,
                 "h": 48,
                 "speed": 78,
@@ -755,8 +730,8 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-ef2",
-                "x": 997,
-                "y": 75,
+                "x": 789,
+                "y": 415,
                 "w": 48,
                 "h": 48,
                 "speed": 78,
@@ -773,123 +748,91 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-i1",
-                "x": 967,
-                "y": 384
+                "x": 1143,
+                "y": 476
               },
               {
                 "id": "a1-i2",
-                "x": 887,
-                "y": 316
+                "x": 2052,
+                "y": 511
               },
               {
                 "id": "a1-i3",
-                "x": 1262,
-                "y": 491
+                "x": 2227,
+                "y": 529
               },
               {
                 "id": "a1-i4",
-                "x": 1491,
-                "y": 526
+                "x": 2735,
+                "y": 306
               },
               {
                 "id": "a1-i5",
-                "x": 2101,
-                "y": 372
+                "x": 2977,
+                "y": 461
               },
               {
                 "id": "a1-i6",
-                "x": 2536,
-                "y": 186
+                "x": 3490,
+                "y": 459
               },
               {
                 "id": "a1-i7",
-                "x": 2785,
-                "y": 331
+                "x": 4299,
+                "y": 373
               },
               {
                 "id": "a1-i8",
-                "x": 3594,
-                "y": 245
+                "x": 4517,
+                "y": 443
               },
               {
                 "id": "a1-i9",
-                "x": 4037,
-                "y": 326
-              },
-              {
-                "id": "a1-i10",
-                "x": 4285,
-                "y": 191
-              },
-              {
-                "id": "a1-i11",
-                "x": 4550,
-                "y": 236
-              },
-              {
-                "id": "a1-i12",
-                "x": 4783,
-                "y": 251
+                "x": 4755,
+                "y": 458
               }
             ],
             "checkpoints": [
               {
                 "id": "a1-cp1",
-                "x": 1893,
-                "y": 450
+                "x": 2460,
+                "y": 377
               },
               {
                 "id": "a1-cp2",
-                "x": 3803,
-                "y": 349
+                "x": 3281,
+                "y": 407
               }
             ],
-            "updrafts": [
+            "switches": [
               {
-                "id": "a1-c5-up1",
-                "x": 4123,
-                "y": 215,
-                "w": 74,
-                "h": 215,
-                "power": 1500
-              },
-              {
-                "id": "a1-c5-up2",
-                "x": 4373,
-                "y": 195,
-                "w": 74,
-                "h": 150,
-                "power": 1480
-              }
-            ],
-            "keys": [
-              {
-                "id": "a1-c1-k",
-                "x": 1093,
-                "y": 242
+                "id": "a1-c1-sw",
+                "x": 1065,
+                "y": 510,
+                "targetId": "a1-c1-br"
               }
             ],
             "chests": [
               {
-                "id": "a1-c2-ch",
-                "x": 1577,
-                "y": 327,
-                "reward": "boost"
+                "id": "a1-c1-ch",
+                "x": 1832,
+                "y": 422,
+                "reward": "shield"
               },
               {
-                "id": "a1-c3-ch",
-                "x": 2352,
-                "y": 202,
-                "reward": "heart"
+                "id": "a1-c2-ch",
+                "x": 2510,
+                "y": 377,
+                "reward": "shield"
               }
             ],
             "twist": "classic",
-            "storyBubble": "Паркур к порталу!"
+            "storyBubble": "Плывём к ключу!"
           },
           {
             "index": 2,
             "title": "Арена Мега-Краба",
-            "introLine": "Бей Мега-Краба сверху ударом вниз и уходи от лучей!",
+            "introLine": "Перепрыгни Мега-Краба и атакуй сверху!",
             "archetype": "boss",
             "biome": "sky",
             "skyTop": "#7DD3FC",
@@ -931,7 +874,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               "pattern": "hop"
             },
             "twist": "boss_rush",
-            "storyBubble": "Держись, Мега-Краб!"
+            "storyBubble": "Главный бой!"
           }
         ]
       }
@@ -941,36 +884,36 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
     "id": "sample-sticker-capybara-ninja",
     "definition": {
       "mode": "platformer",
-      "subgenre": "runner",
+      "subgenre": "classic",
       "title": "Капибара-Ниндзя и Мандарины",
-      "summary": "Быстрая капибара с повязкой ниндзя мчится по бамбуковому лесу и крышам города.",
-      "introLine": "Капибара поправляет алую повязку и отправляется за мандаринами!",
-      "victoryLine": "Все мандарины собраны! Капибара отдыхает у ворот храма!",
+      "summary": "Капибара-ниндзя в ночи пробирается через тёмный лес и древнюю башню к Королеве Ос.",
+      "introLine": "Капибара поправляет повязку и зажигает фонарик в ночном лесу!",
+      "victoryLine": "Мандарины спасены, Капибара-Ниндзя празднует победу!",
       "genre": "Стикер-платформер",
       "themeId": "magic-forest",
-      "accentColor": "#00A896",
-      "coverArt": "catPizza",
-      "controlsHint": "Стик — бег и удар вниз, A — двойной прыжок и от стен, B — быстрый рывок",
+      "accentColor": "#F97316",
+      "coverArt": "dino",
+      "controlsHint": "Стик — бег и удар вниз, A — двойной прыжок и от стен, B — действие",
       "difficulty": "normal",
       "palette": {
-        "sky": "#FDE68A",
+        "sky": "#BAE6FD",
         "ground": "#10B981",
         "platform": "#14B8A6",
-        "accent": "#00A896",
+        "accent": "#F97316",
         "hazard": "#EF4444"
       },
       "hero": {
         "name": "Капибара-Ниндзя",
         "sprite": "capybara",
         "color": "#D97706",
-        "speed": 85,
-        "jumpForce": 158,
+        "speed": 80,
+        "jumpForce": 160,
         "gravity": 320,
         "maxJumps": 1,
         "dashEnabled": true,
         "action": "dash",
         "hat": "none",
-        "accessory": "scarf"
+        "accessory": "none"
       },
       "stickerPlatformer": {
         "version": 2,
@@ -979,28 +922,28 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
         "speed": 265,
         "jumpPower": 562,
         "gravity": 1280,
-        "levelSeed": 1100,
-        "twist": "boss_rush",
-        "ambient": "adventure",
+        "levelSeed": 5200,
+        "twist": "dark_lantern",
+        "ambient": "night",
         "lives": 3,
-        "victoryLine": "Капибара-Ниндзя прошла все испытания и собрала урожай!",
+        "victoryLine": "Мандарины спасены, Королева Ос повержена!",
         "sprites": {
           "heroSvg": "<svg viewBox=\"0 0 64 64\"><ellipse cx=\"32\" cy=\"59\" rx=\"15\" ry=\"3.2\" fill=\"#1F2329\" opacity=\"0.16\"/><rect x=\"22\" y=\"41\" width=\"20\" height=\"12\" rx=\"6\" fill=\"#B45309\" stroke=\"#1F2329\" stroke-width=\"2.4\"/><rect x=\"22\" y=\"42\" width=\"20\" height=\"4\" fill=\"#EF4444\" stroke=\"#1F2329\" stroke-width=\"1.8\"/><circle cx=\"19\" cy=\"46\" r=\"3.2\" fill=\"#D97706\" stroke=\"#1F2329\" stroke-width=\"2.1\"/><circle cx=\"45\" cy=\"46\" r=\"3.2\" fill=\"#D97706\" stroke=\"#1F2329\" stroke-width=\"2.1\"/><rect x=\"23\" y=\"52\" width=\"6.5\" height=\"6\" rx=\"2.8\" fill=\"#78350F\" stroke=\"#1F2329\" stroke-width=\"2.1\"/><rect x=\"34.5\" y=\"52\" width=\"6.5\" height=\"6\" rx=\"2.8\" fill=\"#78350F\" stroke=\"#1F2329\" stroke-width=\"2.1\"/><circle cx=\"21\" cy=\"19\" r=\"4.6\" fill=\"#B45309\" stroke=\"#1F2329\" stroke-width=\"2.3\"/><circle cx=\"43\" cy=\"19\" r=\"4.6\" fill=\"#B45309\" stroke=\"#1F2329\" stroke-width=\"2.3\"/><ellipse cx=\"32\" cy=\"29\" rx=\"17\" ry=\"13.5\" fill=\"#D97706\" stroke=\"#1F2329\" stroke-width=\"2.5\"/><ellipse cx=\"38\" cy=\"34\" rx=\"9\" ry=\"6.5\" fill=\"#B45309\" stroke=\"#1F2329\" stroke-width=\"2\"/><ellipse cx=\"42\" cy=\"32.5\" rx=\"2.6\" ry=\"1.8\" fill=\"#1F2329\"/><path d=\"M16 21 Q32 23 48 21 V26 Q32 28 16 26 Z\" fill=\"#EF4444\" stroke=\"#1F2329\" stroke-width=\"2.2\"/><path d=\"M16 23 L7 18 L9 25 Z\" fill=\"#EF4444\" stroke=\"#1F2329\" stroke-width=\"2\" stroke-linejoin=\"round\"/><circle cx=\"27.5\" cy=\"28\" r=\"2.9\" fill=\"#1F2329\"/><circle cx=\"28.4\" cy=\"27\" r=\"1\" fill=\"#FFFFFF\"/><circle cx=\"38.5\" cy=\"28\" r=\"2.9\" fill=\"#1F2329\"/><circle cx=\"39.4\" cy=\"27\" r=\"1\" fill=\"#FFFFFF\"/><circle cx=\"32\" cy=\"14\" r=\"5\" fill=\"#FB923C\" stroke=\"#1F2329\" stroke-width=\"2.2\"/><path d=\"M32 9 L35 6.5\" stroke=\"#16A34A\" stroke-width=\"2.4\" stroke-linecap=\"round\"/></svg>",
           "enemySvg": "<svg viewBox=\"0 0 64 64\"><ellipse cx=\"32\" cy=\"56\" rx=\"14\" ry=\"3.2\" fill=\"#1F2329\" opacity=\"0.16\"/><ellipse cx=\"24\" cy=\"17\" rx=\"9\" ry=\"5.5\" fill=\"#E0F2FE\" stroke=\"#1F2329\" stroke-width=\"2.2\"/><ellipse cx=\"40\" cy=\"17\" rx=\"9\" ry=\"5.5\" fill=\"#E0F2FE\" stroke=\"#1F2329\" stroke-width=\"2.2\"/><ellipse cx=\"32\" cy=\"34\" rx=\"17\" ry=\"13\" fill=\"#FACC15\" stroke=\"#1F2329\" stroke-width=\"2.5\"/><path d=\"M24 22 V46 M33 21 V47\" stroke=\"#1F2329\" stroke-width=\"3.4\"/><circle cx=\"41.5\" cy=\"31\" r=\"3.4\" fill=\"#FFFFFF\" stroke=\"#1F2329\" stroke-width=\"1.8\"/><circle cx=\"42\" cy=\"31\" r=\"1.6\" fill=\"#EF4444\"/><path d=\"M15 34 L9 37 L15 39 Z\" fill=\"#1F2329\"/></svg>",
           "itemSvg": "<svg viewBox=\"0 0 64 64\"><circle cx=\"32\" cy=\"35\" r=\"18\" fill=\"#F97316\" stroke=\"#1F2329\" stroke-width=\"2.6\"/><ellipse cx=\"25\" cy=\"28\" rx=\"4.5\" ry=\"2.5\" fill=\"#FFEDD5\"/><path d=\"M32 17 Q38 10 44 14 Q38 20 32 17 Z\" fill=\"#22C55E\" stroke=\"#1F2329\" stroke-width=\"2.2\"/></svg>",
           "goalSvg": "<svg viewBox=\"0 0 64 64\"><rect x=\"14\" y=\"16\" width=\"8\" height=\"42\" rx=\"3\" fill=\"#DC2626\" stroke=\"#1F2329\" stroke-width=\"2.5\"/><rect x=\"42\" y=\"16\" width=\"8\" height=\"42\" rx=\"3\" fill=\"#DC2626\" stroke=\"#1F2329\" stroke-width=\"2.5\"/><path d=\"M8 18 L56 18 L50 10 L14 10 Z\" fill=\"#EF4444\" stroke=\"#1F2329\" stroke-width=\"2.5\" stroke-linejoin=\"round\"/><rect x=\"22\" y=\"28\" width=\"20\" height=\"30\" fill=\"#FDE047\" opacity=\"0.45\"/></svg>",
-          "bossSvg": "<svg viewBox=\"0 0 64 64\"><ellipse cx=\"32\" cy=\"58\" rx=\"15\" ry=\"3.5\" fill=\"#111827\" opacity=\"0.18\"/><path d=\"M17 28 Q5 18 9 35 Q13 40 19 36 Z\" fill=\"#E0F2FE\" stroke=\"#111827\" stroke-width=\"2.2\" stroke-linejoin=\"round\"/><path d=\"M47 28 Q59 18 55 35 Q51 40 45 36 Z\" fill=\"#E0F2FE\" stroke=\"#111827\" stroke-width=\"2.2\" stroke-linejoin=\"round\"/><polygon points=\"10,32 17,28 17,36\" fill=\"#111827\"/><ellipse cx=\"34\" cy=\"32\" rx=\"18\" ry=\"14\" fill=\"#FACC15\" stroke=\"#111827\" stroke-width=\"2.8\"/><rect x=\"27\" y=\"19\" width=\"5\" height=\"26\" fill=\"#1E293B\"/><rect x=\"37\" y=\"20\" width=\"5\" height=\"24\" fill=\"#1E293B\"/><ellipse cx=\"34\" cy=\"32\" rx=\"18\" ry=\"14\" fill=\"none\" stroke=\"#111827\" stroke-width=\"2.8\"/><circle cx=\"26\" cy=\"29\" r=\"3.4\" fill=\"#FFFFFF\" stroke=\"#111827\" stroke-width=\"2\"/><circle cx=\"38\" cy=\"29\" r=\"3.4\" fill=\"#FFFFFF\" stroke=\"#111827\" stroke-width=\"2\"/><circle cx=\"27\" cy=\"29\" r=\"1.6\" fill=\"#111827\"/><circle cx=\"39\" cy=\"29\" r=\"1.6\" fill=\"#111827\"/><path d=\"M22 24 L29 27 M42 24 L35 27\" stroke=\"#111827\" stroke-width=\"2.2\" stroke-linecap=\"round\"/><path d=\"M27 37 Q32 34 37 37\" fill=\"none\" stroke=\"#111827\" stroke-width=\"2.2\" stroke-linecap=\"round\"/><polygon points=\"21,15 24,5 32,11 40,5 43,15\" fill=\"#FACC15\" stroke=\"#111827\" stroke-width=\"2.4\" stroke-linejoin=\"round\"/><line x1=\"51\" y1=\"46\" x2=\"51\" y2=\"18\" stroke=\"#FACC15\" stroke-width=\"2.8\" stroke-linecap=\"round\"/><path d=\"M46 21 V15 M51 20 V13 M56 21 V15 M46 21 H56\" fill=\"none\" stroke=\"#FACC15\" stroke-width=\"2.4\" stroke-linecap=\"round\"/></svg>",
+          "bossSvg": "<svg viewBox=\"0 0 64 64\"><ellipse cx=\"32\" cy=\"58\" rx=\"15\" ry=\"3.5\" fill=\"#111827\" opacity=\"0.18\"/><path d=\"M17 28 Q5 18 9 35 Q13 40 19 36 Z\" fill=\"#E0F2FE\" stroke=\"#111827\" stroke-width=\"2.2\" stroke-linejoin=\"round\"/><path d=\"M47 28 Q59 18 55 35 Q51 40 45 36 Z\" fill=\"#E0F2FE\" stroke=\"#111827\" stroke-width=\"2.2\" stroke-linejoin=\"round\"/><polygon points=\"10,32 17,28 17,36\" fill=\"#111827\"/><ellipse cx=\"34\" cy=\"32\" rx=\"18\" ry=\"14\" fill=\"#FACC15\" stroke=\"#111827\" stroke-width=\"2.8\"/><rect x=\"27\" y=\"19\" width=\"5\" height=\"26\" fill=\"#1E293B\"/><rect x=\"37\" y=\"20\" width=\"5\" height=\"24\" fill=\"#1E293B\"/><ellipse cx=\"34\" cy=\"32\" rx=\"18\" ry=\"14\" fill=\"none\" stroke=\"#111827\" stroke-width=\"2.8\"/><circle cx=\"26\" cy=\"29\" r=\"3.4\" fill=\"#FFFFFF\" stroke=\"#111827\" stroke-width=\"2\"/><circle cx=\"38\" cy=\"29\" r=\"3.4\" fill=\"#FFFFFF\" stroke=\"#111827\" stroke-width=\"2\"/><circle cx=\"27\" cy=\"29\" r=\"1.6\" fill=\"#111827\"/><circle cx=\"39\" cy=\"29\" r=\"1.6\" fill=\"#111827\"/><path d=\"M22 24 L29 27 M42 24 L35 27\" stroke=\"#111827\" stroke-width=\"2.2\" stroke-linecap=\"round\"/><path d=\"M27 37 Q32 34 37 37\" fill=\"none\" stroke=\"#111827\" stroke-width=\"2.2\" stroke-linecap=\"round\"/><polygon points=\"21,15 24,5 32,11 40,5 43,15\" fill=\"#FACC15\" stroke=\"#111827\" stroke-width=\"2.4\" stroke-linejoin=\"round\"/><path d=\"M46 36 L57 18 L59 20 L48 38 Z\" fill=\"#E2E8F0\" stroke=\"#111827\" stroke-width=\"2.2\" stroke-linejoin=\"round\"/><line x1=\"43\" y1=\"33\" x2=\"51\" y2=\"39\" stroke=\"#FACC15\" stroke-width=\"3\" stroke-linecap=\"round\"/></svg>",
           "heroLabel": "Капибара-Ниндзя",
           "enemyLabel": "Оса-бот",
           "itemLabel": "Мандарин",
           "goalLabel": "Ворота храма",
-          "visualBrief": "Спокойная капибара с красной повязкой ниндзя и мандарином на голове"
+          "visualBrief": "Рыжая капибара в красной повязке ниндзя"
         },
         "acts": [
           {
             "index": 0,
-            "title": "Бамбуковая тропа",
-            "introLine": "Используй рывок B, чтобы проскочить мимо ос-ботов!",
+            "title": "Ночной сад",
+            "introLine": "Рывком проносись мимо дозорных ос и пушек!",
             "archetype": "run",
             "biome": "forest",
             "skyTop": "#BAE6FD",
@@ -1008,15 +951,15 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
             "groundTop": "#10B981",
             "groundBody": "#78350F",
             "platColor": "#14B8A6",
-            "worldWidth": 4335,
+            "worldWidth": 4930,
             "worldHeight": 640,
             "spawn": {
               "x": 75,
               "y": 500
             },
             "goal": {
-              "x": 4220,
-              "y": 372
+              "x": 4815,
+              "y": 316
             },
             "platforms": [
               {
@@ -1028,222 +971,255 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
                 "kind": "solid"
               },
               {
-                "id": "a0-c0-z1",
-                "x": 420,
-                "y": 488,
-                "w": 135,
-                "h": 22,
-                "kind": "solid"
-              },
-              {
-                "id": "a0-c0-z2",
-                "x": 635,
-                "y": 436,
-                "w": 135,
-                "h": 22,
-                "kind": "solid"
-              },
-              {
-                "id": "a0-c0-z3",
-                "x": 850,
-                "y": 501,
-                "w": 170,
+                "id": "a0-c0-g",
+                "x": 405,
+                "y": 485,
+                "w": 330,
                 "h": 26,
                 "kind": "solid"
               },
               {
-                "id": "a0-c1-bot",
-                "x": 1085,
-                "y": 427,
-                "w": 335,
-                "h": 26,
-                "kind": "solid"
+                "id": "a0-c0-qb1",
+                "x": 480,
+                "y": 383,
+                "w": 46,
+                "h": 36,
+                "kind": "qblock",
+                "qReward": "coins"
               },
               {
-                "id": "a0-c1-step",
-                "x": 1115,
-                "y": 359,
-                "w": 115,
-                "h": 22,
-                "kind": "solid"
-              },
-              {
-                "id": "a0-c1-vault",
-                "x": 1250,
-                "y": 293,
-                "w": 168,
-                "h": 22,
-                "kind": "solid"
-              },
-              {
-                "id": "a0-c1-qb",
-                "x": 1265,
-                "y": 189,
+                "id": "a0-c0-qb2",
+                "x": 585,
+                "y": 383,
                 "w": 46,
                 "h": 36,
                 "kind": "qblock",
                 "qReward": "shield"
               },
               {
-                "id": "a0-c2-in",
-                "x": 1480,
-                "y": 355,
+                "id": "a0-c0-top",
+                "x": 505,
+                "y": 305,
                 "w": 140,
+                "h": 22,
+                "kind": "solid"
+              },
+              {
+                "id": "a0-c1-in",
+                "x": 795,
+                "y": 413,
+                "w": 175,
                 "h": 26,
                 "kind": "solid"
               },
               {
-                "id": "a0-c2-w1",
-                "x": 1695,
-                "y": 313,
-                "w": 58,
-                "h": 155,
+                "id": "a0-c1-bnc",
+                "x": 880,
+                "y": 397,
+                "w": 64,
+                "h": 16,
+                "kind": "bounce"
+              },
+              {
+                "id": "a0-c1-mid",
+                "x": 1010,
+                "y": 303,
+                "w": 155,
+                "h": 22,
                 "kind": "solid"
               },
               {
-                "id": "a0-c2-w2",
-                "x": 1838,
-                "y": 267,
-                "w": 62,
-                "h": 185,
+                "id": "a0-c1-sky",
+                "x": 1010,
+                "y": 198,
+                "w": 155,
+                "h": 22,
                 "kind": "solid"
               },
               {
-                "id": "a0-c2-w3",
-                "x": 1985,
-                "y": 309,
-                "w": 58,
-                "h": 160,
-                "kind": "solid"
-              },
-              {
-                "id": "a0-c2-out",
-                "x": 2125,
-                "y": 355,
+                "id": "a0-c1-out",
+                "x": 1230,
+                "y": 363,
                 "w": 185,
                 "h": 26,
                 "kind": "solid"
               },
               {
-                "id": "a0-c3-in",
-                "x": 2370,
-                "y": 390,
-                "w": 150,
-                "h": 24,
-                "kind": "solid"
-              },
-              {
-                "id": "a0-c3-pit",
-                "x": 2528,
-                "y": 515,
-                "w": 325,
-                "h": 26,
-                "kind": "solid"
-              },
-              {
-                "id": "a0-c3-cr1",
-                "x": 2580,
-                "y": 479,
+                "id": "a0-c1-outcr",
+                "x": 1310,
+                "y": 327,
                 "w": 36,
                 "h": 36,
                 "kind": "breakable",
                 "qReward": "coins"
               },
               {
-                "id": "a0-c3-cr2",
-                "x": 2620,
-                "y": 479,
+                "id": "a0-c2-p1",
+                "x": 1480,
+                "y": 331,
+                "w": 125,
+                "h": 120,
+                "kind": "solid"
+              },
+              {
+                "id": "a0-c2-p2",
+                "x": 1665,
+                "y": 273,
+                "w": 112,
+                "h": 145,
+                "kind": "solid"
+              },
+              {
+                "id": "a0-c2-p3",
+                "x": 1837,
+                "y": 219,
+                "w": 120,
+                "h": 170,
+                "kind": "solid"
+              },
+              {
+                "id": "a0-c2-out",
+                "x": 2020,
+                "y": 291,
+                "w": 180,
+                "h": 115,
+                "kind": "solid"
+              },
+              {
+                "id": "a0-c3-in",
+                "x": 2260,
+                "y": 405,
+                "w": 185,
+                "h": 26,
+                "kind": "solid"
+              },
+              {
+                "id": "a0-c3-hi",
+                "x": 2495,
+                "y": 360,
+                "w": 160,
+                "h": 24,
+                "kind": "solid"
+              },
+              {
+                "id": "a0-c3-out",
+                "x": 2710,
+                "y": 405,
+                "w": 185,
+                "h": 26,
+                "kind": "solid"
+              },
+              {
+                "id": "a0-c3-cr1",
+                "x": 2520,
+                "y": 324,
+                "w": 36,
+                "h": 36,
+                "kind": "breakable",
+                "qReward": "coins"
+              },
+              {
+                "id": "a0-c4-in",
+                "x": 2955,
+                "y": 517,
+                "w": 200,
+                "h": 26,
+                "kind": "solid"
+              },
+              {
+                "id": "a0-c4-bst",
+                "x": 3020,
+                "y": 503,
+                "w": 88,
+                "h": 14,
+                "kind": "boost"
+              },
+              {
+                "id": "a0-c4-sky1",
+                "x": 3240,
+                "y": 421,
+                "w": 185,
+                "h": 22,
+                "kind": "solid"
+              },
+              {
+                "id": "a0-c4-cr1",
+                "x": 3317,
+                "y": 385,
+                "w": 36,
+                "h": 36,
+                "kind": "breakable",
+                "qReward": "coins"
+              },
+              {
+                "id": "a0-c4-cr2",
+                "x": 3317,
+                "y": 347,
                 "w": 36,
                 "h": 36,
                 "kind": "breakable",
                 "qReward": "boost"
               },
               {
-                "id": "a0-c3-cr3",
-                "x": 2660,
-                "y": 479,
-                "w": 36,
-                "h": 36,
-                "kind": "breakable",
-                "qReward": "coins"
-              },
-              {
-                "id": "a0-c3-cr4",
-                "x": 2620,
-                "y": 441,
-                "w": 36,
-                "h": 36,
-                "kind": "breakable",
-                "qReward": "shield"
-              },
-              {
-                "id": "a0-c3-bnc",
-                "x": 2772,
-                "y": 499,
-                "w": 62,
-                "h": 16,
-                "kind": "bounce"
-              },
-              {
-                "id": "a0-c3-out",
-                "x": 2905,
-                "y": 427,
-                "w": 180,
-                "h": 26,
-                "kind": "solid"
-              },
-              {
-                "id": "a0-c4-s1",
-                "x": 3145,
-                "y": 391,
+                "id": "a0-c4-sky2",
+                "x": 3510,
+                "y": 405,
                 "w": 145,
-                "h": 24,
+                "h": 22,
                 "kind": "solid"
               },
               {
-                "id": "a0-c4-s2",
-                "x": 3330,
-                "y": 461,
+                "id": "a0-c4-low1",
+                "x": 3220,
+                "y": 529,
                 "w": 145,
-                "h": 24,
+                "h": 22,
                 "kind": "solid"
               },
               {
-                "id": "a0-c4-s3",
-                "x": 3515,
-                "y": 536,
-                "w": 225,
-                "h": 26,
+                "id": "a0-c4-low2",
+                "x": 3440,
+                "y": 523,
+                "w": 145,
+                "h": 22,
                 "kind": "solid"
-              },
-              {
-                "id": "a0-c4-bst",
-                "x": 3540,
-                "y": 522,
-                "w": 84,
-                "h": 14,
-                "kind": "boost"
-              },
-              {
-                "id": "a0-c4-bnc",
-                "x": 3660,
-                "y": 520,
-                "w": 62,
-                "h": 16,
-                "kind": "bounce"
               },
               {
                 "id": "a0-c4-out",
-                "x": 3790,
-                "y": 421,
+                "x": 3660,
+                "y": 517,
+                "w": 185,
+                "h": 26,
+                "kind": "solid"
+              },
+              {
+                "id": "a0-c5-in",
+                "x": 3905,
+                "y": 558,
+                "w": 155,
+                "h": 26,
+                "kind": "solid"
+              },
+              {
+                "id": "a0-c5-sky",
+                "x": 4165,
+                "y": 290,
                 "w": 175,
+                "h": 22,
+                "kind": "solid"
+              },
+              {
+                "id": "a0-c5-out",
+                "x": 4395,
+                "y": 365,
+                "w": 165,
                 "h": 26,
                 "kind": "solid"
               },
               {
                 "id": "a0-goalplat",
-                "x": 4035,
-                "y": 436,
+                "x": 4630,
+                "y": 380,
                 "w": 300,
                 "h": 32,
                 "kind": "solid"
@@ -1253,36 +1229,36 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
             "enemies": [
               {
                 "id": "a0-e0",
-                "x": 1310,
-                "y": 245,
+                "x": 3958,
+                "y": 510,
                 "w": 48,
                 "h": 48,
-                "speed": 87,
-                "range": 50,
+                "speed": 81,
+                "range": 43,
                 "fly": false,
-                "behavior": "patrol"
+                "behavior": "shooter"
               },
               {
                 "id": "a0-e1",
-                "x": 911,
-                "y": 453,
+                "x": 4453,
+                "y": 317,
                 "w": 48,
                 "h": 48,
-                "speed": 88,
-                "range": 51,
+                "speed": 82,
+                "range": 48,
                 "fly": false,
                 "behavior": "patrol"
               },
               {
                 "id": "a0-e2",
-                "x": 2971,
-                "y": 379,
+                "x": 1063,
+                "y": 255,
                 "w": 48,
                 "h": 48,
-                "speed": 78,
-                "range": 56,
+                "speed": 89,
+                "range": 43,
                 "fly": false,
-                "behavior": "patrol"
+                "behavior": "shooter"
               }
             ],
             "items": [
@@ -1293,82 +1269,114 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a0-i1",
-                "x": 487,
-                "y": 454
+                "x": 575,
+                "y": 271
               },
               {
                 "id": "a0-i2",
-                "x": 702,
-                "y": 402
+                "x": 838,
+                "y": 379
               },
               {
                 "id": "a0-i3",
-                "x": 1252,
-                "y": 393
+                "x": 1276,
+                "y": 329
               },
               {
                 "id": "a0-i4",
-                "x": 1172,
-                "y": 325
+                "x": 1542,
+                "y": 297
               },
               {
                 "id": "a0-i5",
-                "x": 1550,
-                "y": 321
+                "x": 1721,
+                "y": 239
               },
               {
                 "id": "a0-i6",
-                "x": 2445,
-                "y": 356
+                "x": 2615,
+                "y": 326
               },
               {
                 "id": "a0-i7",
-                "x": 2729,
-                "y": 481
+                "x": 3286,
+                "y": 387
               },
               {
                 "id": "a0-i8",
-                "x": 3217,
-                "y": 357
+                "x": 3582,
+                "y": 371
               },
               {
                 "id": "a0-i9",
-                "x": 3402,
-                "y": 427
+                "x": 3292,
+                "y": 495
               },
               {
                 "id": "a0-i10",
-                "x": 4110,
-                "y": 402
+                "x": 3512,
+                "y": 489
+              },
+              {
+                "id": "a0-i11",
+                "x": 4252,
+                "y": 256
               }
             ],
             "checkpoints": [
               {
                 "id": "a0-cp1",
-                "x": 2208,
-                "y": 355
+                "x": 2101,
+                "y": 291
               },
               {
                 "id": "a0-cp2",
-                "x": 3868,
-                "y": 421
+                "x": 3743,
+                "y": 517
+              }
+            ],
+            "updrafts": [
+              {
+                "id": "a0-c5-up",
+                "x": 4073,
+                "y": 270,
+                "w": 76,
+                "h": 353,
+                "power": 1520
               }
             ],
             "chests": [
               {
+                "id": "a0-c1-ch",
+                "x": 1087,
+                "y": 198,
+                "reward": "heart"
+              },
+              {
                 "id": "a0-c2-ch",
-                "x": 1869,
-                "y": 267,
-                "reward": "boost"
+                "x": 1897,
+                "y": 219,
+                "reward": "heart"
               }
             ],
-            "twist": "classic",
-            "storyBubble": "Рывок ниндзя!"
+            "traps": [
+              {
+                "id": "a0-c3-cn",
+                "kind": "cannon",
+                "x": 2825,
+                "y": 405,
+                "dir": -1,
+                "period": 3.1,
+                "phase": 0
+              }
+            ],
+            "twist": "dark_lantern",
+            "storyBubble": "Свет фонаря!"
           },
           {
             "index": 1,
-            "title": "Башня мастеров",
-            "introLine": "Заберись на вершину по стенам и батутам!",
+            "title": "Башня Ниндзя",
+            "introLine": "Какой этаж выше? Оттолкнувшись от стен, забери ключ!",
             "archetype": "tower",
             "biome": "desert",
             "skyTop": "#FDE68A",
@@ -1379,11 +1387,11 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
             "worldWidth": 1120,
             "worldHeight": 1970,
             "spawn": {
-              "x": 95,
+              "x": 985,
               "y": 1830
             },
             "goal": {
-              "x": 798,
+              "x": 363,
               "y": 116
             },
             "platforms": [
@@ -1397,7 +1405,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-t0",
-                "x": 95,
+                "x": 815,
                 "y": 1786,
                 "w": 210,
                 "h": 22,
@@ -1405,7 +1413,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-t1",
-                "x": 368,
+                "x": 568,
                 "y": 1682,
                 "w": 185,
                 "h": 22,
@@ -1413,7 +1421,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-t2",
-                "x": 105,
+                "x": 805,
                 "y": 1578,
                 "w": 210,
                 "h": 22,
@@ -1421,7 +1429,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-t3",
-                "x": 378,
+                "x": 558,
                 "y": 1474,
                 "w": 185,
                 "h": 22,
@@ -1429,7 +1437,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-t4",
-                "x": 658,
+                "x": 278,
                 "y": 1318,
                 "w": 185,
                 "h": 22,
@@ -1437,7 +1445,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-t5",
-                "x": 788,
+                "x": 148,
                 "y": 1214,
                 "w": 185,
                 "h": 22,
@@ -1448,7 +1456,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-t6",
-                "x": 628,
+                "x": 308,
                 "y": 1110,
                 "w": 185,
                 "h": 22,
@@ -1456,7 +1464,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-tb6",
-                "x": 690,
+                "x": 370,
                 "y": 1094,
                 "w": 62,
                 "h": 16,
@@ -1464,7 +1472,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-t7",
-                "x": 368,
+                "x": 568,
                 "y": 908,
                 "w": 185,
                 "h": 22,
@@ -1472,7 +1480,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-t8",
-                "x": 618,
+                "x": 318,
                 "y": 804,
                 "w": 185,
                 "h": 22,
@@ -1480,7 +1488,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-t9",
-                "x": 358,
+                "x": 578,
                 "y": 700,
                 "w": 185,
                 "h": 22,
@@ -1491,7 +1499,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-t10",
-                "x": 628,
+                "x": 308,
                 "y": 596,
                 "w": 185,
                 "h": 22,
@@ -1499,7 +1507,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-t11",
-                "x": 293,
+                "x": 643,
                 "y": 492,
                 "w": 185,
                 "h": 22,
@@ -1507,7 +1515,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-tbst11",
-                "x": 344,
+                "x": 694,
                 "y": 478,
                 "w": 84,
                 "h": 14,
@@ -1515,7 +1523,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-t12",
-                "x": 688,
+                "x": 248,
                 "y": 388,
                 "w": 185,
                 "h": 22,
@@ -1523,7 +1531,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-t13",
-                "x": 378,
+                "x": 558,
                 "y": 284,
                 "w": 185,
                 "h": 22,
@@ -1531,7 +1539,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-twm0",
-                "x": 377,
+                "x": 566,
                 "y": 1270,
                 "w": 44,
                 "h": 158,
@@ -1539,7 +1547,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-twm1",
-                "x": 511,
+                "x": 700,
                 "y": 1270,
                 "w": 44,
                 "h": 158,
@@ -1547,7 +1555,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-top",
-                "x": 608,
+                "x": 173,
                 "y": 180,
                 "w": 340,
                 "h": 26,
@@ -1555,7 +1563,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-tw1",
-                "x": 648,
+                "x": 328,
                 "y": 1670,
                 "w": 145,
                 "h": 22,
@@ -1563,7 +1571,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-tqb1",
-                "x": 698,
+                "x": 378,
                 "y": 1568,
                 "w": 46,
                 "h": 36,
@@ -1572,7 +1580,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-twall0",
-                "x": 879,
+                "x": 198,
                 "y": 677,
                 "w": 44,
                 "h": 175,
@@ -1580,7 +1588,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-twall1",
-                "x": 889,
+                "x": 188,
                 "y": 459,
                 "w": 44,
                 "h": 185,
@@ -1588,7 +1596,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-tcr1",
-                "x": 133,
+                "x": 833,
                 "y": 1542,
                 "w": 36,
                 "h": 36,
@@ -1597,7 +1605,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-tcr2",
-                "x": 173,
+                "x": 873,
                 "y": 1542,
                 "w": 36,
                 "h": 36,
@@ -1608,31 +1616,31 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
             "hazards": [],
             "enemies": [
               {
-                "id": "a1-e0",
-                "x": 436,
-                "y": 1634,
-                "w": 48,
-                "h": 48,
-                "speed": 88,
-                "range": 58,
-                "fly": false,
-                "behavior": "patrol"
-              },
-              {
-                "id": "a1-e1",
-                "x": 446,
-                "y": 236,
+                "id": "a1-ef0",
+                "x": 871,
+                "y": 1681,
                 "w": 48,
                 "h": 48,
                 "speed": 78,
-                "range": 58,
-                "fly": false,
-                "behavior": "hop"
+                "range": 56,
+                "fly": true,
+                "behavior": "fly"
+              },
+              {
+                "id": "a1-ef1",
+                "x": 652,
+                "y": 1577,
+                "w": 48,
+                "h": 48,
+                "speed": 78,
+                "range": 56,
+                "fly": true,
+                "behavior": "fly"
               },
               {
                 "id": "a1-ef2",
-                "x": 207,
-                "y": 1681,
+                "x": 849,
+                "y": 1473,
                 "w": 48,
                 "h": 48,
                 "speed": 78,
@@ -1646,44 +1654,24 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
                 "id": "a1-i0",
                 "x": 560,
                 "y": 1856
-              },
-              {
-                "id": "a1-i1",
-                "x": 262,
-                "y": 1544
-              },
-              {
-                "id": "a1-i2",
-                "x": 470,
-                "y": 1440
-              },
-              {
-                "id": "a1-i3",
-                "x": 460,
-                "y": 874
-              },
-              {
-                "id": "a1-i4",
-                "x": 693,
-                "y": 146
               }
             ],
             "checkpoints": [
               {
                 "id": "a1-tcp1",
-                "x": 741,
+                "x": 361,
                 "y": 1318
               },
               {
                 "id": "a1-tcp2",
-                "x": 711,
+                "x": 391,
                 "y": 596
               }
             ],
             "updrafts": [
               {
                 "id": "a1-tup1",
-                "x": 1016,
+                "x": 28,
                 "y": 388,
                 "w": 76,
                 "h": 352,
@@ -1693,7 +1681,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
             "keys": [
               {
                 "id": "a1-tk1",
-                "x": 711,
+                "x": 411,
                 "y": 762
               }
             ],
@@ -1701,7 +1689,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               {
                 "id": "a1-ttr1",
                 "kind": "pendulum",
-                "x": 781,
+                "x": 341,
                 "y": 286,
                 "length": 74,
                 "swingAngle": 0.65,
@@ -1710,12 +1698,12 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               }
             ],
             "twist": "classic",
-            "storyBubble": "Вверх по стенам!"
+            "storyBubble": "Выше по стенам!"
           },
           {
             "index": 2,
-            "title": "Крыша Королевы Ос",
-            "introLine": "Уходи от бомб Королевы Ос и атакуй при перегреве!",
+            "title": "Святилище Ос",
+            "introLine": "Увернись от пикирующей Королевы Ос и атакуй сверху!",
             "archetype": "boss",
             "biome": "forest",
             "skyTop": "#BAE6FD",
@@ -1757,7 +1745,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               "pattern": "swoop"
             },
             "twist": "boss_rush",
-            "storyBubble": "Пора в атаку!"
+            "storyBubble": "Королева близко!"
           }
         ]
       }
@@ -1767,36 +1755,36 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
     "id": "sample-sticker-block-crafter",
     "definition": {
       "mode": "platformer",
-      "subgenre": "obby",
+      "subgenre": "classic",
       "title": "Блок-Крафтер: Алмазная Башня",
-      "summary": "Блочный герой в алмазном шлеме штурмует замковые башни и спасает сундук сокровищ.",
-      "introLine": "Крафтер надевает алмазный шлем и входит в каменную крепость!",
-      "victoryLine": "Сундук открыт! Алмазный шлем сияет ярче всех!",
+      "summary": "Блочный герой штурмует ледяную крепость с кнопками-мостами, батутами и Королём Слаймов.",
+      "introLine": "Крафтер берёт алмазный меч и входит в ледяную башню!",
+      "victoryLine": "Алмазная Башня покорена, сундук с сокровищами открыт!",
       "genre": "Стикер-платформер",
       "themeId": "pirates",
-      "accentColor": "#2563EB",
+      "accentColor": "#0EA5E9",
       "coverArt": "castle",
-      "controlsHint": "Стик — бег и удар вниз, A — двойной прыжок и от стен, B — звёздный рывок",
+      "controlsHint": "Стик — бег и удар вниз, A — двойной прыжок и от стен, B — действие",
       "difficulty": "normal",
       "palette": {
-        "sky": "#93C5FD",
-        "ground": "#22C55E",
-        "platform": "#64748B",
-        "accent": "#2563EB",
+        "sky": "#CBD5E1",
+        "ground": "#64748B",
+        "platform": "#94A3B8",
+        "accent": "#0EA5E9",
         "hazard": "#EF4444"
       },
       "hero": {
         "name": "Блочный Крафтер",
         "sprite": "knight",
         "color": "#22D3EE",
-        "speed": 78,
-        "jumpForce": 162,
+        "speed": 80,
+        "jumpForce": 160,
         "gravity": 320,
         "maxJumps": 2,
         "dashEnabled": false,
         "action": "dash",
         "hat": "helmet",
-        "accessory": "backpack"
+        "accessory": "none"
       },
       "stickerPlatformer": {
         "version": 2,
@@ -1805,28 +1793,28 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
         "speed": 265,
         "jumpPower": 562,
         "gravity": 1280,
-        "levelSeed": 1200,
+        "levelSeed": 6300,
         "twist": "ice_slip",
         "ambient": "adventure",
         "lives": 3,
-        "victoryLine": "Сундук с алмазами спасён! Победа за Крафтером!",
+        "victoryLine": "Алмазная Башня покорена!",
         "sprites": {
           "heroSvg": "<svg viewBox=\"0 0 64 64\"><ellipse cx=\"32\" cy=\"59\" rx=\"15\" ry=\"3.2\" fill=\"#1F2329\" opacity=\"0.16\"/><rect x=\"21\" y=\"36\" width=\"22\" height=\"15\" rx=\"3\" fill=\"#0EA5E9\" stroke=\"#1F2329\" stroke-width=\"2.4\"/><rect x=\"14\" y=\"37\" width=\"6.5\" height=\"12\" rx=\"2.5\" fill=\"#FDBA74\" stroke=\"#1F2329\" stroke-width=\"2.2\"/><rect x=\"43.5\" y=\"37\" width=\"6.5\" height=\"12\" rx=\"2.5\" fill=\"#FDBA74\" stroke=\"#1F2329\" stroke-width=\"2.2\"/><rect x=\"22\" y=\"50\" width=\"8.5\" height=\"8\" rx=\"2\" fill=\"#2563EB\" stroke=\"#1F2329\" stroke-width=\"2.2\"/><rect x=\"33.5\" y=\"50\" width=\"8.5\" height=\"8\" rx=\"2\" fill=\"#2563EB\" stroke=\"#1F2329\" stroke-width=\"2.2\"/><rect x=\"17\" y=\"11\" width=\"30\" height=\"25\" rx=\"5\" fill=\"#FDBA74\" stroke=\"#1F2329\" stroke-width=\"2.5\"/><path d=\"M16 19 V12 Q16 8 20 8 H44 Q48 8 48 12 V19 H39 V14 H25 V19 Z\" fill=\"#22D3EE\" stroke=\"#1F2329\" stroke-width=\"2.4\" stroke-linejoin=\"round\"/><rect x=\"22\" y=\"22\" width=\"6\" height=\"6\" rx=\"1.5\" fill=\"#FFFFFF\" stroke=\"#1F2329\" stroke-width=\"1.6\"/><rect x=\"36\" y=\"22\" width=\"6\" height=\"6\" rx=\"1.5\" fill=\"#FFFFFF\" stroke=\"#1F2329\" stroke-width=\"1.6\"/><rect x=\"24\" y=\"23.5\" width=\"3.2\" height=\"3.5\" fill=\"#0284C7\"/><rect x=\"37\" y=\"23.5\" width=\"3.2\" height=\"3.5\" fill=\"#0284C7\"/><path d=\"M28 31 Q32 34 36 31\" fill=\"none\" stroke=\"#1F2329\" stroke-width=\"2\" stroke-linecap=\"round\"/></svg>",
           "enemySvg": "<svg viewBox=\"0 0 64 64\"><ellipse cx=\"32\" cy=\"56\" rx=\"15\" ry=\"3.2\" fill=\"#1F2329\" opacity=\"0.16\"/><path d=\"M16 46 Q16 20 32 18 Q48 20 48 46 Q48 52 32 52 Q16 52 16 46 Z\" fill=\"#4ADE80\" stroke=\"#1F2329\" stroke-width=\"2.5\"/><ellipse cx=\"24\" cy=\"27\" rx=\"4\" ry=\"2.2\" fill=\"#BBF7D0\"/><circle cx=\"26\" cy=\"33\" r=\"3.4\" fill=\"#1F2329\"/><circle cx=\"38\" cy=\"33\" r=\"3.4\" fill=\"#1F2329\"/><circle cx=\"27\" cy=\"31.8\" r=\"1.2\" fill=\"#FFFFFF\"/><circle cx=\"39\" cy=\"31.8\" r=\"1.2\" fill=\"#FFFFFF\"/><path d=\"M28 40 Q32 43 36 40\" fill=\"none\" stroke=\"#1F2329\" stroke-width=\"2.2\" stroke-linecap=\"round\"/></svg>",
           "itemSvg": "<svg viewBox=\"0 0 64 64\"><polygon points=\"32,10 52,26 32,54 12,26\" fill=\"#22D3EE\" stroke=\"#1F2329\" stroke-width=\"2.6\" stroke-linejoin=\"round\"/><polygon points=\"32,10 42,26 32,54 22,26\" fill=\"#A5F3FC\" opacity=\"0.7\"/></svg>",
           "goalSvg": "<svg viewBox=\"0 0 64 64\"><rect x=\"14\" y=\"22\" width=\"36\" height=\"30\" rx=\"5\" fill=\"#B45309\" stroke=\"#1F2329\" stroke-width=\"2.6\"/><rect x=\"14\" y=\"22\" width=\"36\" height=\"11\" rx=\"4\" fill=\"#F59E0B\" stroke=\"#1F2329\" stroke-width=\"2.6\"/><rect x=\"28\" y=\"30\" width=\"8\" height=\"9\" rx=\"2\" fill=\"#FDE047\" stroke=\"#1F2329\" stroke-width=\"2.3\"/></svg>",
-          "bossSvg": "<svg viewBox=\"0 0 64 64\"><ellipse cx=\"32\" cy=\"58\" rx=\"15\" ry=\"3.5\" fill=\"#111827\" opacity=\"0.18\"/><path d=\"M18 32 L10 52 L22 50 Z\" fill=\"#DC2626\" stroke=\"#111827\" stroke-width=\"2.2\" stroke-linejoin=\"round\"/><path d=\"M13 42 Q14 17 32 17 Q50 17 51 42 Q51 50 32 50 Q13 50 13 42 Z\" fill=\"#22C55E\" stroke=\"#111827\" stroke-width=\"2.8\"/><ellipse cx=\"25\" cy=\"24\" rx=\"5\" ry=\"2.5\" fill=\"#FFFFFF\" opacity=\"0.55\"/><circle cx=\"26\" cy=\"32\" r=\"3.4\" fill=\"#FFFFFF\" stroke=\"#111827\" stroke-width=\"2\"/><circle cx=\"38\" cy=\"32\" r=\"3.4\" fill=\"#FFFFFF\" stroke=\"#111827\" stroke-width=\"2\"/><circle cx=\"27\" cy=\"32\" r=\"1.6\" fill=\"#111827\"/><circle cx=\"39\" cy=\"32\" r=\"1.6\" fill=\"#111827\"/><path d=\"M22 27 L29 30 M42 27 L35 30\" stroke=\"#111827\" stroke-width=\"2.2\" stroke-linecap=\"round\"/><path d=\"M27 40 Q32 37 37 40\" fill=\"none\" stroke=\"#111827\" stroke-width=\"2.2\" stroke-linecap=\"round\"/><polygon points=\"21,15 24,5 32,11 40,5 43,15\" fill=\"#FACC15\" stroke=\"#111827\" stroke-width=\"2.4\" stroke-linejoin=\"round\"/><line x1=\"50\" y1=\"48\" x2=\"53\" y2=\"18\" stroke=\"#78350F\" stroke-width=\"2.8\" stroke-linecap=\"round\"/><circle cx=\"53\" cy=\"15\" r=\"4.5\" fill=\"#DC2626\" stroke=\"#111827\" stroke-width=\"2\"/></svg>",
+          "bossSvg": "<svg viewBox=\"0 0 64 64\"><ellipse cx=\"32\" cy=\"58\" rx=\"15\" ry=\"3.5\" fill=\"#111827\" opacity=\"0.18\"/><rect x=\"21\" y=\"40\" width=\"22\" height=\"12\" rx=\"3\" fill=\"#94A3B8\" stroke=\"#111827\" stroke-width=\"2.2\"/><rect x=\"17\" y=\"12\" width=\"30\" height=\"30\" rx=\"5\" fill=\"#38BDF8\" stroke=\"#111827\" stroke-width=\"2.8\"/><rect x=\"20\" y=\"42\" width=\"24\" height=\"11\" rx=\"3\" fill=\"#FEF3C7\" stroke=\"#111827\" stroke-width=\"2.4\"/><ellipse cx=\"24\" cy=\"17\" rx=\"4\" ry=\"2\" fill=\"#FFFFFF\" opacity=\"0.25\"/><circle cx=\"26\" cy=\"25\" r=\"3.4\" fill=\"#FFFFFF\" stroke=\"#111827\" stroke-width=\"2\"/><circle cx=\"38\" cy=\"25\" r=\"3.4\" fill=\"#FFFFFF\" stroke=\"#111827\" stroke-width=\"2\"/><circle cx=\"27\" cy=\"25\" r=\"1.6\" fill=\"#111827\"/><circle cx=\"39\" cy=\"25\" r=\"1.6\" fill=\"#111827\"/><path d=\"M22 20 L29 23 M42 20 L35 23\" stroke=\"#111827\" stroke-width=\"2.2\" stroke-linecap=\"round\"/><path d=\"M27 33 Q32 30 37 33\" fill=\"none\" stroke=\"#111827\" stroke-width=\"2.2\" stroke-linecap=\"round\"/><polygon points=\"21,15 24,5 32,11 40,5 43,15\" fill=\"#FACC15\" stroke=\"#111827\" stroke-width=\"2.4\" stroke-linejoin=\"round\"/><line x1=\"51\" y1=\"46\" x2=\"51\" y2=\"18\" stroke=\"#FACC15\" stroke-width=\"2.8\" stroke-linecap=\"round\"/><path d=\"M46 21 V15 M51 20 V13 M56 21 V15 M46 21 H56\" fill=\"none\" stroke=\"#FACC15\" stroke-width=\"2.4\" stroke-linecap=\"round\"/></svg>",
           "heroLabel": "Блочный Крафтер",
           "enemyLabel": "Блок-Слайм",
           "itemLabel": "Алмаз",
           "goalLabel": "Сундук",
-          "visualBrief": "Блочный квадратный рыцарь в алмазном шлеме"
+          "visualBrief": "Квадратный герой в голубой алмазной броне"
         },
         "acts": [
           {
             "index": 0,
-            "title": "Каменная башня",
-            "introLine": "Поднимись наверх башни, собирая сверкающие алмазы!",
+            "title": "Подъём в крепость",
+            "introLine": "Нажимай кнопки мостов и взбирайся по стенам!",
             "archetype": "tower",
             "biome": "castle",
             "skyTop": "#CBD5E1",
@@ -1837,11 +1825,11 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
             "worldWidth": 1120,
             "worldHeight": 1716,
             "spawn": {
-              "x": 985,
+              "x": 95,
               "y": 1576
             },
             "goal": {
-              "x": 718,
+              "x": 443,
               "y": 116
             },
             "platforms": [
@@ -1855,7 +1843,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a0-t0",
-                "x": 835,
+                "x": 75,
                 "y": 1532,
                 "w": 210,
                 "h": 22,
@@ -1863,7 +1851,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a0-t1",
-                "x": 708,
+                "x": 228,
                 "y": 1428,
                 "w": 185,
                 "h": 22,
@@ -1871,7 +1859,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a0-t2",
-                "x": 835,
+                "x": 75,
                 "y": 1324,
                 "w": 210,
                 "h": 22,
@@ -1879,7 +1867,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a0-t3",
-                "x": 718,
+                "x": 218,
                 "y": 1220,
                 "w": 185,
                 "h": 22,
@@ -1887,7 +1875,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a0-tb3",
-                "x": 780,
+                "x": 280,
                 "y": 1204,
                 "w": 62,
                 "h": 16,
@@ -1895,7 +1883,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a0-t4",
-                "x": 853,
+                "x": 83,
                 "y": 1116,
                 "w": 185,
                 "h": 22,
@@ -1903,7 +1891,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a0-t5",
-                "x": 863,
+                "x": 73,
                 "y": 1012,
                 "w": 185,
                 "h": 22,
@@ -1911,7 +1899,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a0-t6",
-                "x": 856,
+                "x": 80,
                 "y": 908,
                 "w": 185,
                 "h": 22,
@@ -1919,7 +1907,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a0-t7",
-                "x": 108,
+                "x": 828,
                 "y": 804,
                 "w": 185,
                 "h": 22,
@@ -1927,7 +1915,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a0-t8",
-                "x": 218,
+                "x": 718,
                 "y": 700,
                 "w": 185,
                 "h": 22,
@@ -1935,7 +1923,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a0-t9",
-                "x": 70,
+                "x": 865,
                 "y": 596,
                 "w": 185,
                 "h": 22,
@@ -1943,7 +1931,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a0-t10",
-                "x": 218,
+                "x": 718,
                 "y": 492,
                 "w": 185,
                 "h": 22,
@@ -1954,7 +1942,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a0-t11",
-                "x": 108,
+                "x": 828,
                 "y": 388,
                 "w": 185,
                 "h": 22,
@@ -1962,7 +1950,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a0-t12",
-                "x": 298,
+                "x": 638,
                 "y": 284,
                 "w": 185,
                 "h": 22,
@@ -1970,7 +1958,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a0-top",
-                "x": 528,
+                "x": 253,
                 "y": 180,
                 "w": 340,
                 "h": 26,
@@ -1978,7 +1966,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a0-tbr1",
-                "x": 311,
+                "x": 270,
                 "y": 908,
                 "w": 540,
                 "h": 22,
@@ -1987,7 +1975,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a0-talc1",
-                "x": 146,
+                "x": 815,
                 "y": 908,
                 "w": 160,
                 "h": 22,
@@ -1995,7 +1983,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a0-twall0",
-                "x": 32,
+                "x": 1044,
                 "y": 1197,
                 "w": 44,
                 "h": 175,
@@ -2003,7 +1991,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a0-twall1",
-                "x": 479,
+                "x": 598,
                 "y": 355,
                 "w": 44,
                 "h": 185,
@@ -2011,7 +1999,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a0-tcr1",
-                "x": 863,
+                "x": 103,
                 "y": 1288,
                 "w": 36,
                 "h": 36,
@@ -2020,7 +2008,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a0-tcr2",
-                "x": 903,
+                "x": 143,
                 "y": 1288,
                 "w": 36,
                 "h": 36,
@@ -2032,8 +2020,19 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
             "enemies": [
               {
                 "id": "a0-e0",
-                "x": 176,
+                "x": 896,
                 "y": 340,
+                "w": 48,
+                "h": 48,
+                "speed": 82,
+                "range": 58,
+                "fly": false,
+                "behavior": "patrol"
+              },
+              {
+                "id": "a0-e1",
+                "x": 896,
+                "y": 756,
                 "w": 48,
                 "h": 48,
                 "speed": 79,
@@ -2042,19 +2041,8 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
                 "behavior": "hop"
               },
               {
-                "id": "a0-e1",
-                "x": 176,
-                "y": 756,
-                "w": 48,
-                "h": 48,
-                "speed": 83,
-                "range": 58,
-                "fly": false,
-                "behavior": "hop"
-              },
-              {
                 "id": "a0-ef2",
-                "x": 761,
+                "x": 302,
                 "y": 1323,
                 "w": 48,
                 "h": 48,
@@ -2069,24 +2057,49 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
                 "id": "a0-i0",
                 "x": 560,
                 "y": 1602
+              },
+              {
+                "id": "a0-i1",
+                "x": 180,
+                "y": 1498
+              },
+              {
+                "id": "a0-i2",
+                "x": 232,
+                "y": 1290
+              },
+              {
+                "id": "a0-i3",
+                "x": 165,
+                "y": 978
+              },
+              {
+                "id": "a0-i4",
+                "x": 218,
+                "y": 874
+              },
+              {
+                "id": "a0-i5",
+                "x": 338,
+                "y": 146
               }
             ],
             "checkpoints": [
               {
                 "id": "a0-tcp1",
-                "x": 936,
+                "x": 166,
                 "y": 1116
               },
               {
                 "id": "a0-tcp2",
-                "x": 153,
+                "x": 948,
                 "y": 596
               }
             ],
             "updrafts": [
               {
                 "id": "a0-tup1",
-                "x": 1016,
+                "x": 28,
                 "y": 388,
                 "w": 76,
                 "h": 352,
@@ -2096,14 +2109,14 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
             "keys": [
               {
                 "id": "a0-tk1",
-                "x": 311,
+                "x": 811,
                 "y": 658
               }
             ],
             "switches": [
               {
                 "id": "a0-tsw1",
-                "x": 993,
+                "x": 128,
                 "y": 908,
                 "targetId": "a0-tbr1"
               }
@@ -2111,16 +2124,16 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
             "chests": [
               {
                 "id": "a0-tch1",
-                "x": 226,
+                "x": 895,
                 "y": 908,
-                "reward": "shield"
+                "reward": "heart"
               }
             ],
             "traps": [
               {
                 "id": "a0-ttr1",
                 "kind": "pendulum",
-                "x": 391,
+                "x": 731,
                 "y": 182,
                 "length": 74,
                 "swingAngle": 0.65,
@@ -2128,13 +2141,13 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
                 "phase": 0.5
               }
             ],
-            "twist": "classic",
-            "storyBubble": "К вершине башни!"
+            "twist": "ice_slip",
+            "storyBubble": "Осторожно, лёд!"
           },
           {
             "index": 1,
-            "title": "Небесные блоки",
-            "introLine": "Круши ящики ударом вниз и прыгай по ледяным блокам!",
+            "title": "Ледяной обби-мост",
+            "introLine": "Разбивай хрупкие блоки и обходи стрелков на снегу!",
             "archetype": "obby",
             "biome": "snow",
             "skyTop": "#93C5FD",
@@ -2142,14 +2155,14 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
             "groundTop": "#E0F2FE",
             "groundBody": "#475569",
             "platColor": "#38BDF8",
-            "worldWidth": 4435,
+            "worldWidth": 4936,
             "worldHeight": 640,
             "spawn": {
               "x": 75,
               "y": 485
             },
             "goal": {
-              "x": 4320,
+              "x": 4821,
               "y": 300
             },
             "platforms": [
@@ -2162,173 +2175,169 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
                 "kind": "solid"
               },
               {
-                "id": "a1-c0-z1",
-                "x": 340,
+                "id": "a1-c0-launch",
+                "x": 325,
+                "y": 545,
+                "w": 200,
+                "h": 26,
+                "kind": "solid"
+              },
+              {
+                "id": "a1-c0-boost",
+                "x": 385,
+                "y": 531,
+                "w": 96,
+                "h": 14,
+                "kind": "boost"
+              },
+              {
+                "id": "a1-c0-land",
+                "x": 605,
                 "y": 521,
-                "w": 135,
-                "h": 22,
+                "w": 210,
+                "h": 28,
                 "kind": "solid"
               },
               {
-                "id": "a1-c0-z2",
-                "x": 555,
-                "y": 469,
-                "w": 135,
-                "h": 22,
-                "kind": "solid"
-              },
-              {
-                "id": "a1-c0-z3",
-                "x": 770,
-                "y": 520,
-                "w": 170,
+                "id": "a1-c1-in",
+                "x": 875,
+                "y": 481,
+                "w": 175,
                 "h": 26,
                 "kind": "solid"
               },
               {
-                "id": "a1-c1-g",
-                "x": 1000,
-                "y": 490,
-                "w": 380,
-                "h": 26,
-                "kind": "solid"
+                "id": "a1-c1-bst",
+                "x": 920,
+                "y": 467,
+                "w": 86,
+                "h": 14,
+                "kind": "boost"
               },
               {
                 "id": "a1-c1-cr1",
-                "x": 1085,
-                "y": 454,
-                "w": 36,
-                "h": 36,
-                "kind": "breakable",
-                "qReward": "coins"
+                "x": 1105,
+                "y": 469,
+                "w": 118,
+                "h": 22,
+                "kind": "crumbling"
               },
               {
                 "id": "a1-c1-cr2",
-                "x": 1125,
-                "y": 454,
-                "w": 36,
-                "h": 36,
-                "kind": "breakable",
-                "qReward": "boost"
+                "x": 1277,
+                "y": 453,
+                "w": 118,
+                "h": 22,
+                "kind": "crumbling"
               },
               {
                 "id": "a1-c1-cr3",
-                "x": 1105,
-                "y": 416,
-                "w": 36,
-                "h": 36,
-                "kind": "breakable",
-                "qReward": "shield"
+                "x": 1449,
+                "y": 471,
+                "w": 118,
+                "h": 22,
+                "kind": "crumbling"
               },
               {
-                "id": "a1-c1-top",
-                "x": 1195,
-                "y": 375,
-                "w": 145,
-                "h": 22,
+                "id": "a1-c1-out",
+                "x": 1621,
+                "y": 481,
+                "w": 175,
+                "h": 26,
                 "kind": "solid"
               },
               {
                 "id": "a1-c2-in",
-                "x": 1440,
-                "y": 419,
+                "x": 1856,
+                "y": 427,
                 "w": 135,
                 "h": 26,
                 "kind": "solid"
               },
               {
+                "id": "a1-c2-w1",
+                "x": 2041,
+                "y": 389,
+                "w": 52,
+                "h": 165,
+                "kind": "solid"
+              },
+              {
                 "id": "a1-c2-floor",
-                "x": 1585,
-                "y": 437,
-                "w": 195,
-                "h": 26,
+                "x": 2098,
+                "y": 462,
+                "w": 108,
+                "h": 24,
                 "kind": "solid"
               },
               {
-                "id": "a1-c2-wl",
-                "x": 1620,
-                "y": 163,
-                "w": 46,
+                "id": "a1-c2-w2",
+                "x": 2211,
+                "y": 229,
+                "w": 54,
                 "h": 200,
                 "kind": "solid"
               },
               {
-                "id": "a1-c2-wr",
-                "x": 1782,
-                "y": 211,
-                "w": 46,
-                "h": 200,
+                "id": "a1-c2-w3",
+                "x": 2341,
+                "y": 292,
+                "w": 54,
+                "h": 170,
                 "kind": "solid"
               },
               {
                 "id": "a1-c2-out",
-                "x": 1875,
-                "y": 251,
+                "x": 2471,
+                "y": 352,
                 "w": 185,
                 "h": 26,
                 "kind": "solid"
               },
               {
                 "id": "a1-c3-in",
-                "x": 2120,
-                "y": 339,
-                "w": 140,
-                "h": 24,
+                "x": 2716,
+                "y": 400,
+                "w": 185,
+                "h": 26,
                 "kind": "solid"
               },
               {
-                "id": "a1-c3-cr1",
-                "x": 2270,
-                "y": 339,
+                "id": "a1-c3-bnc",
+                "x": 2806,
+                "y": 384,
+                "w": 64,
+                "h": 16,
+                "kind": "bounce"
+              },
+              {
+                "id": "a1-c3-sky",
+                "x": 2931,
+                "y": 196,
+                "w": 165,
+                "h": 22,
+                "kind": "solid"
+              },
+              {
+                "id": "a1-c3-out",
+                "x": 3151,
+                "y": 214,
+                "w": 185,
+                "h": 26,
+                "kind": "solid"
+              },
+              {
+                "id": "a1-c3-outcr",
+                "x": 3231,
+                "y": 178,
                 "w": 36,
                 "h": 36,
                 "kind": "breakable",
                 "qReward": "coins"
               },
               {
-                "id": "a1-c3-cr2",
-                "x": 2312,
-                "y": 339,
-                "w": 36,
-                "h": 36,
-                "kind": "breakable",
-                "qReward": "boost"
-              },
-              {
-                "id": "a1-c3-wall",
-                "x": 2358,
-                "y": 167,
-                "w": 46,
-                "h": 200,
-                "kind": "solid"
-              },
-              {
-                "id": "a1-c3-pit",
-                "x": 2265,
-                "y": 494,
-                "w": 335,
-                "h": 26,
-                "kind": "solid"
-              },
-              {
-                "id": "a1-c3-bnc",
-                "x": 2522,
-                "y": 478,
-                "w": 62,
-                "h": 16,
-                "kind": "bounce"
-              },
-              {
-                "id": "a1-c3-out",
-                "x": 2655,
-                "y": 406,
-                "w": 180,
-                "h": 26,
-                "kind": "solid"
-              },
-              {
                 "id": "a1-c4-in",
-                "x": 2895,
+                "x": 3396,
                 "y": 365,
                 "w": 200,
                 "h": 26,
@@ -2336,7 +2345,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-c4-bst",
-                "x": 2985,
+                "x": 3486,
                 "y": 351,
                 "w": 96,
                 "h": 14,
@@ -2344,7 +2353,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-c4-sky1",
-                "x": 3267,
+                "x": 3768,
                 "y": 293,
                 "w": 210,
                 "h": 22,
@@ -2352,7 +2361,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-c4-cr1",
-                "x": 3287,
+                "x": 3788,
                 "y": 257,
                 "w": 36,
                 "h": 36,
@@ -2361,7 +2370,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-c4-cr2",
-                "x": 3287,
+                "x": 3788,
                 "y": 219,
                 "w": 36,
                 "h": 36,
@@ -2370,7 +2379,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-c4-bst2",
-                "x": 3371,
+                "x": 3872,
                 "y": 279,
                 "w": 86,
                 "h": 14,
@@ -2378,7 +2387,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-c4-sky2",
-                "x": 3682,
+                "x": 4183,
                 "y": 279,
                 "w": 145,
                 "h": 22,
@@ -2386,7 +2395,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-c4-out",
-                "x": 3880,
+                "x": 4381,
                 "y": 349,
                 "w": 185,
                 "h": 26,
@@ -2394,7 +2403,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-goalplat",
-                "x": 4135,
+                "x": 4636,
                 "y": 364,
                 "w": 300,
                 "h": 32,
@@ -2405,36 +2414,36 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
             "enemies": [
               {
                 "id": "a1-e0",
-                "x": 2721,
-                "y": 358,
+                "x": 1684,
+                "y": 433,
                 "w": 48,
                 "h": 48,
-                "speed": 84,
-                "range": 56,
-                "fly": false,
-                "behavior": "patrol"
-              },
-              {
-                "id": "a1-e1",
-                "x": 1658,
-                "y": 389,
-                "w": 48,
-                "h": 48,
-                "speed": 84,
-                "range": 63,
+                "speed": 87,
+                "range": 53,
                 "fly": false,
                 "behavior": "hop"
               },
               {
-                "id": "a1-e2",
-                "x": 831,
-                "y": 472,
+                "id": "a1-e1",
+                "x": 686,
+                "y": 473,
                 "w": 48,
                 "h": 48,
-                "speed": 89,
-                "range": 51,
+                "speed": 85,
+                "range": 68,
                 "fly": false,
-                "behavior": "patrol"
+                "behavior": "shooter"
+              },
+              {
+                "id": "a1-ef2",
+                "x": 436,
+                "y": 440,
+                "w": 48,
+                "h": 48,
+                "speed": 78,
+                "range": 56,
+                "fly": true,
+                "behavior": "fly"
               }
             ],
             "items": [
@@ -2445,83 +2454,88 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-i1",
-                "x": 407,
-                "y": 487
-              },
-              {
-                "id": "a1-i2",
-                "x": 622,
+                "x": 1164,
                 "y": 435
               },
               {
+                "id": "a1-i2",
+                "x": 1336,
+                "y": 419
+              },
+              {
                 "id": "a1-i3",
-                "x": 1190,
-                "y": 456
+                "x": 1508,
+                "y": 437
               },
               {
                 "id": "a1-i4",
-                "x": 1507,
-                "y": 385
+                "x": 1923,
+                "y": 393
               },
               {
                 "id": "a1-i5",
-                "x": 2190,
-                "y": 305
+                "x": 2152,
+                "y": 428
               },
               {
                 "id": "a1-i6",
-                "x": 2432,
-                "y": 460
+                "x": 2762,
+                "y": 366
               },
               {
                 "id": "a1-i7",
-                "x": 2945,
-                "y": 331
+                "x": 3197,
+                "y": 180
               },
               {
                 "id": "a1-i8",
-                "x": 3754,
-                "y": 245
+                "x": 3446,
+                "y": 331
               },
               {
                 "id": "a1-i9",
-                "x": 4210,
+                "x": 4255,
+                "y": 245
+              },
+              {
+                "id": "a1-i10",
+                "x": 4711,
                 "y": 330
               }
             ],
             "checkpoints": [
               {
                 "id": "a1-cp1",
-                "x": 1915,
-                "y": 251
+                "x": 2554,
+                "y": 352
               },
               {
                 "id": "a1-cp2",
-                "x": 3963,
+                "x": 4464,
                 "y": 349
               }
             ],
             "chests": [
               {
-                "id": "a1-c1-ch",
-                "x": 1268,
-                "y": 375,
-                "reward": "heart"
+                "id": "a1-c2-ch",
+                "x": 2238,
+                "y": 229,
+                "reward": "boost"
               },
               {
-                "id": "a1-c2-ch",
-                "x": 1965,
-                "y": 251,
-                "reward": "shield"
+                "id": "a1-c3-ch",
+                "x": 3013,
+                "y": 196,
+                "reward": "boost"
               }
             ],
             "twist": "ice_slip",
-            "storyBubble": "Осторожно, лёд!"
+            "storyBubble": "Снежный паркур!"
           },
           {
             "index": 2,
-            "title": "Тронный зал Слайма",
-            "introLine": "Уходи от залпов и прицельного луча Короля Слаймов!",
+            "title": "Зал Короля Слаймов",
+            "introLine": "Перепрыгни заряды Короля Слаймов и побей его сверху!",
             "archetype": "boss",
             "biome": "castle",
             "skyTop": "#CBD5E1",
@@ -2563,7 +2577,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               "pattern": "shoot"
             },
             "twist": "boss_rush",
-            "storyBubble": "Сразимся, Слайм!"
+            "storyBubble": "Король Слаймов!"
           }
         ]
       }
@@ -2575,34 +2589,34 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
       "mode": "platformer",
       "subgenre": "classic",
       "title": "Космо-Кот: Орбита",
-      "summary": "Кибер-кот в космических очках стреляет звёздными искрами и чинит ракету.",
-      "introLine": "Кибер-кот запускает визор и отправляется за батарейками для ракеты!",
-      "victoryLine": "Ракета заправлена! Космо-Кот летит к новым галактикам!",
+      "summary": "Кибер-Кот с лазерным бластером летит в невесомости по астероидам против Командира НЛО.",
+      "introLine": "Космо-Кот заряжает бластер и выходит на орбиту!",
+      "victoryLine": "Ракета заправлена, Космо-Кот летит к новым звёздам!",
       "genre": "Стикер-платформер",
       "themeId": "space",
       "accentColor": "#6366F1",
-      "coverArt": "dino",
-      "controlsHint": "Стик — бег и удар вниз, A — двойной прыжок и от стен, B — выстрел",
+      "coverArt": "catPizza",
+      "controlsHint": "Стик — бег и удар вниз, A — двойной прыжок и от стен, B — действие",
       "difficulty": "normal",
       "palette": {
         "sky": "#1E1B4B",
         "ground": "#38BDF8",
         "platform": "#818CF8",
         "accent": "#6366F1",
-        "hazard": "#FB7185"
+        "hazard": "#EF4444"
       },
       "hero": {
         "name": "Кибер-Кот",
         "sprite": "cat",
         "color": "#A5B4FC",
-        "speed": 82,
-        "jumpForce": 158,
-        "gravity": 315,
+        "speed": 80,
+        "jumpForce": 160,
+        "gravity": 320,
         "maxJumps": 1,
         "dashEnabled": false,
         "action": "shoot",
         "hat": "none",
-        "accessory": "glasses"
+        "accessory": "none"
       },
       "stickerPlatformer": {
         "version": 2,
@@ -2611,28 +2625,28 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
         "speed": 265,
         "jumpPower": 562,
         "gravity": 1280,
-        "levelSeed": 1300,
+        "levelSeed": 7400,
         "twist": "low_gravity",
         "ambient": "space",
         "lives": 3,
-        "victoryLine": "Все батарейки собраны, ракета готова к старту!",
+        "victoryLine": "Командир НЛО побеждён, ракета стартует!",
         "sprites": {
           "heroSvg": "<svg viewBox=\"0 0 64 64\"><ellipse cx=\"32\" cy=\"59\" rx=\"15\" ry=\"3.2\" fill=\"#1F2329\" opacity=\"0.16\"/><path d=\"M18 46 Q9 42 12 31\" fill=\"none\" stroke=\"#6366F1\" stroke-width=\"4.5\" stroke-linecap=\"round\"/><path d=\"M18 46 Q9 42 12 31\" fill=\"none\" stroke=\"#1F2329\" stroke-width=\"1.4\" stroke-linecap=\"round\" opacity=\"0.3\"/><rect x=\"23\" y=\"40\" width=\"18\" height=\"13\" rx=\"6\" fill=\"#6366F1\" stroke=\"#1F2329\" stroke-width=\"2.4\"/><rect x=\"27\" y=\"43\" width=\"10\" height=\"6\" rx=\"2\" fill=\"#38BDF8\" stroke=\"#1F2329\" stroke-width=\"1.6\"/><circle cx=\"19.5\" cy=\"45\" r=\"3.2\" fill=\"#A5B4FC\" stroke=\"#1F2329\" stroke-width=\"2.2\"/><circle cx=\"44.5\" cy=\"45\" r=\"3.2\" fill=\"#A5B4FC\" stroke=\"#1F2329\" stroke-width=\"2.2\"/><rect x=\"23\" y=\"51\" width=\"7\" height=\"6\" rx=\"3\" fill=\"#4F46E5\" stroke=\"#1F2329\" stroke-width=\"2.2\"/><rect x=\"34\" y=\"51\" width=\"7\" height=\"6\" rx=\"3\" fill=\"#4F46E5\" stroke=\"#1F2329\" stroke-width=\"2.2\"/><path d=\"M17 24 L15 9 L27 17 Z\" fill=\"#818CF8\" stroke=\"#1F2329\" stroke-width=\"2.4\" stroke-linejoin=\"round\"/><path d=\"M47 24 L49 9 L37 17 Z\" fill=\"#818CF8\" stroke=\"#1F2329\" stroke-width=\"2.4\" stroke-linejoin=\"round\"/><path d=\"M18.5 21 L17 13 L24 17.5 Z\" fill=\"#F472B6\"/><path d=\"M45.5 21 L47 13 L40 17.5 Z\" fill=\"#F472B6\"/><ellipse cx=\"32\" cy=\"28\" rx=\"16.5\" ry=\"13.5\" fill=\"#A5B4FC\" stroke=\"#1F2329\" stroke-width=\"2.5\"/><rect x=\"19\" y=\"21.5\" width=\"26\" height=\"10\" rx=\"5\" fill=\"#0F172A\" stroke=\"#1F2329\" stroke-width=\"2.2\"/><circle cx=\"26.5\" cy=\"26.5\" r=\"2.8\" fill=\"#38BDF8\"/><circle cx=\"37.5\" cy=\"26.5\" r=\"2.8\" fill=\"#38BDF8\"/><circle cx=\"27.3\" cy=\"25.5\" r=\"1\" fill=\"#FFFFFF\"/><circle cx=\"38.3\" cy=\"25.5\" r=\"1\" fill=\"#FFFFFF\"/><path d=\"M29.5 34.5 Q32 37 34.5 34.5\" fill=\"none\" stroke=\"#1F2329\" stroke-width=\"2\" stroke-linecap=\"round\"/></svg>",
           "enemySvg": "<svg viewBox=\"0 0 64 64\"><ellipse cx=\"32\" cy=\"56\" rx=\"15\" ry=\"3.2\" fill=\"#1F2329\" opacity=\"0.16\"/><path d=\"M20 29 A12 12 0 0 1 44 29 Z\" fill=\"#38BDF8\" stroke=\"#1F2329\" stroke-width=\"2.4\"/><circle cx=\"28\" cy=\"23\" r=\"2.2\" fill=\"#E0F2FE\"/><ellipse cx=\"32\" cy=\"33\" rx=\"22\" ry=\"9\" fill=\"#A855F7\" stroke=\"#1F2329\" stroke-width=\"2.5\"/><circle cx=\"21\" cy=\"33\" r=\"2.6\" fill=\"#FACC15\"/><circle cx=\"32\" cy=\"34.5\" r=\"2.6\" fill=\"#FACC15\"/><circle cx=\"43\" cy=\"33\" r=\"2.6\" fill=\"#FACC15\"/></svg>",
           "itemSvg": "<svg viewBox=\"0 0 64 64\"><rect x=\"25\" y=\"10\" width=\"14\" height=\"6\" rx=\"2\" fill=\"#94A3B8\" stroke=\"#1F2329\" stroke-width=\"2.3\"/><rect x=\"19\" y=\"16\" width=\"26\" height=\"38\" rx=\"6\" fill=\"#22C55E\" stroke=\"#1F2329\" stroke-width=\"2.6\"/><polygon points=\"34,24 25,36 32,36 30,46 39,34 32,34\" fill=\"#FEF08A\" stroke=\"#1F2329\" stroke-width=\"1.3\"/></svg>",
           "goalSvg": "<svg viewBox=\"0 0 64 64\"><path d=\"M32 6 C42 16 44 34 40 46 H24 C20 34 22 16 32 6 Z\" fill=\"#F8FAFC\" stroke=\"#1F2329\" stroke-width=\"2.5\" stroke-linejoin=\"round\"/><path d=\"M24 36 L14 48 L24 46 Z\" fill=\"#EF4444\" stroke=\"#1F2329\" stroke-width=\"2.3\" stroke-linejoin=\"round\"/><path d=\"M40 36 L50 48 L40 46 Z\" fill=\"#EF4444\" stroke=\"#1F2329\" stroke-width=\"2.3\" stroke-linejoin=\"round\"/><circle cx=\"32\" cy=\"25\" r=\"5.5\" fill=\"#38BDF8\" stroke=\"#1F2329\" stroke-width=\"2.3\"/><circle cx=\"33.5\" cy=\"23.5\" r=\"1.4\" fill=\"#FFFFFF\"/><polygon points=\"27,46 32,58 37,46\" fill=\"#F59E0B\"/></svg>",
-          "bossSvg": "<svg viewBox=\"0 0 64 64\"><ellipse cx=\"32\" cy=\"58\" rx=\"15\" ry=\"3.5\" fill=\"#111827\" opacity=\"0.18\"/><path d=\"M20 29 A12 12 0 0 1 44 29 Z\" fill=\"#BAE6FD\" stroke=\"#111827\" stroke-width=\"2.6\"/><ellipse cx=\"32\" cy=\"34\" rx=\"22\" ry=\"9\" fill=\"#A855F7\" stroke=\"#111827\" stroke-width=\"2.8\"/><circle cx=\"20\" cy=\"35\" r=\"2.6\" fill=\"#FACC15\"/><circle cx=\"32\" cy=\"36\" r=\"2.6\" fill=\"#FACC15\"/><circle cx=\"44\" cy=\"35\" r=\"2.6\" fill=\"#FACC15\"/><polygon points=\"21,15 24,5 32,11 40,5 43,15\" fill=\"#FACC15\" stroke=\"#111827\" stroke-width=\"2.4\" stroke-linejoin=\"round\"/><rect x=\"44\" y=\"30\" width=\"13\" height=\"7\" rx=\"2.5\" fill=\"#DC2626\" stroke=\"#111827\" stroke-width=\"2.2\"/><circle cx=\"57\" cy=\"33.5\" r=\"2.2\" fill=\"#38BDF8\"/></svg>",
+          "bossSvg": "<svg viewBox=\"0 0 64 64\"><ellipse cx=\"32\" cy=\"58\" rx=\"15\" ry=\"3.5\" fill=\"#111827\" opacity=\"0.18\"/><path d=\"M20 29 A12 12 0 0 1 44 29 Z\" fill=\"#BAE6FD\" stroke=\"#111827\" stroke-width=\"2.6\"/><ellipse cx=\"32\" cy=\"34\" rx=\"22\" ry=\"9\" fill=\"#94A3B8\" stroke=\"#111827\" stroke-width=\"2.8\"/><circle cx=\"20\" cy=\"35\" r=\"2.6\" fill=\"#22D3EE\"/><circle cx=\"32\" cy=\"36\" r=\"2.6\" fill=\"#22D3EE\"/><circle cx=\"44\" cy=\"35\" r=\"2.6\" fill=\"#22D3EE\"/><path d=\"M21 17 Q14 9 19 4 Q23 9 25 15 Z\" fill=\"#DC2626\" stroke=\"#111827\" stroke-width=\"2.2\" stroke-linejoin=\"round\"/><path d=\"M43 17 Q50 9 45 4 Q41 9 39 15 Z\" fill=\"#DC2626\" stroke=\"#111827\" stroke-width=\"2.2\" stroke-linejoin=\"round\"/><line x1=\"49\" y1=\"45\" x2=\"53\" y2=\"23\" stroke=\"#92400E\" stroke-width=\"2.8\" stroke-linecap=\"round\"/><rect x=\"45\" y=\"16\" width=\"14\" height=\"9\" rx=\"2.5\" fill=\"#64748B\" stroke=\"#111827\" stroke-width=\"2.2\"/></svg>",
           "heroLabel": "Кибер-Кот",
           "enemyLabel": "Летающая тарелка",
           "itemLabel": "Батарейка",
           "goalLabel": "Ракета",
-          "visualBrief": "Фиолетовый кот в неоновом космическом визоре"
+          "visualBrief": "Космический кот в фиолетовом кибер-визоре"
         },
         "acts": [
           {
             "index": 0,
-            "title": "Лунная база",
-            "introLine": "Стреляй кнопкой B по тарелкам и собирай батарейки!",
+            "title": "Лунная станция",
+            "introLine": "Прыгай в невесомости и сбивай тарелки бластером!",
             "archetype": "run",
             "biome": "space",
             "skyTop": "#1E1B4B",
@@ -2640,15 +2654,15 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
             "groundTop": "#38BDF8",
             "groundBody": "#1E293B",
             "platColor": "#818CF8",
-            "worldWidth": 4420,
+            "worldWidth": 4625,
             "worldHeight": 640,
             "spawn": {
               "x": 75,
               "y": 500
             },
             "goal": {
-              "x": 4305,
-              "y": 250
+              "x": 4510,
+              "y": 380
             },
             "platforms": [
               {
@@ -2660,57 +2674,41 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
                 "kind": "solid"
               },
               {
-                "id": "a0-c0-launch",
-                "x": 405,
-                "y": 548,
-                "w": 200,
+                "id": "a0-c0-ph1",
+                "x": 425,
+                "y": 540,
+                "w": 120,
+                "h": 105,
+                "kind": "solid"
+              },
+              {
+                "id": "a0-c0-ph2",
+                "x": 635,
+                "y": 495,
+                "w": 120,
+                "h": 140,
+                "kind": "solid"
+              },
+              {
+                "id": "a0-c0-ph3",
+                "x": 845,
+                "y": 520,
+                "w": 165,
+                "h": 125,
+                "kind": "solid"
+              },
+              {
+                "id": "a0-c1-g",
+                "x": 1070,
+                "y": 461,
+                "w": 380,
                 "h": 26,
-                "kind": "solid"
-              },
-              {
-                "id": "a0-c0-boost",
-                "x": 465,
-                "y": 534,
-                "w": 96,
-                "h": 14,
-                "kind": "boost"
-              },
-              {
-                "id": "a0-c0-land",
-                "x": 685,
-                "y": 524,
-                "w": 210,
-                "h": 28,
-                "kind": "solid"
-              },
-              {
-                "id": "a0-c1-in",
-                "x": 955,
-                "y": 463,
-                "w": 200,
-                "h": 26,
-                "kind": "solid"
-              },
-              {
-                "id": "a0-c1-bst",
-                "x": 1020,
-                "y": 449,
-                "w": 88,
-                "h": 14,
-                "kind": "boost"
-              },
-              {
-                "id": "a0-c1-sky1",
-                "x": 1240,
-                "y": 367,
-                "w": 185,
-                "h": 22,
                 "kind": "solid"
               },
               {
                 "id": "a0-c1-cr1",
-                "x": 1317,
-                "y": 331,
+                "x": 1155,
+                "y": 425,
                 "w": 36,
                 "h": 36,
                 "kind": "breakable",
@@ -2718,113 +2716,106 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a0-c1-cr2",
-                "x": 1317,
-                "y": 293,
+                "x": 1195,
+                "y": 425,
                 "w": 36,
                 "h": 36,
                 "kind": "breakable",
                 "qReward": "boost"
               },
               {
-                "id": "a0-c1-sky2",
+                "id": "a0-c1-cr3",
+                "x": 1175,
+                "y": 387,
+                "w": 36,
+                "h": 36,
+                "kind": "breakable",
+                "qReward": "shield"
+              },
+              {
+                "id": "a0-c1-top",
+                "x": 1265,
+                "y": 346,
+                "w": 145,
+                "h": 22,
+                "kind": "solid"
+              },
+              {
+                "id": "a0-c2-in",
                 "x": 1510,
-                "y": 351,
-                "w": 145,
-                "h": 22,
+                "y": 389,
+                "w": 140,
+                "h": 26,
                 "kind": "solid"
               },
               {
-                "id": "a0-c1-low1",
-                "x": 1220,
-                "y": 475,
-                "w": 145,
-                "h": 22,
+                "id": "a0-c2-w1",
+                "x": 1725,
+                "y": 347,
+                "w": 58,
+                "h": 155,
                 "kind": "solid"
               },
               {
-                "id": "a0-c1-low2",
-                "x": 1440,
-                "y": 469,
-                "w": 145,
-                "h": 22,
+                "id": "a0-c2-w2",
+                "x": 1868,
+                "y": 301,
+                "w": 62,
+                "h": 185,
                 "kind": "solid"
               },
               {
-                "id": "a0-c1-out",
-                "x": 1660,
-                "y": 463,
+                "id": "a0-c2-w3",
+                "x": 2015,
+                "y": 343,
+                "w": 58,
+                "h": 160,
+                "kind": "solid"
+              },
+              {
+                "id": "a0-c2-out",
+                "x": 2155,
+                "y": 389,
                 "w": 185,
                 "h": 26,
                 "kind": "solid"
               },
               {
-                "id": "a0-c2-p1",
-                "x": 1910,
-                "y": 396,
-                "w": 125,
-                "h": 120,
-                "kind": "solid"
-              },
-              {
-                "id": "a0-c2-p2",
-                "x": 2095,
-                "y": 338,
-                "w": 112,
-                "h": 145,
-                "kind": "solid"
-              },
-              {
-                "id": "a0-c2-p3",
-                "x": 2267,
-                "y": 284,
-                "w": 120,
-                "h": 170,
-                "kind": "solid"
-              },
-              {
-                "id": "a0-c2-out",
-                "x": 2450,
-                "y": 356,
-                "w": 180,
-                "h": 115,
-                "kind": "solid"
-              },
-              {
                 "id": "a0-c3-in",
-                "x": 2690,
-                "y": 462,
+                "x": 2400,
+                "y": 481,
                 "w": 175,
                 "h": 26,
                 "kind": "solid"
               },
               {
                 "id": "a0-c3-bnc",
-                "x": 2775,
-                "y": 446,
+                "x": 2485,
+                "y": 465,
                 "w": 64,
                 "h": 16,
                 "kind": "bounce"
               },
               {
                 "id": "a0-c3-mid",
-                "x": 2905,
-                "y": 352,
+                "x": 2615,
+                "y": 371,
                 "w": 155,
                 "h": 22,
                 "kind": "solid"
               },
               {
                 "id": "a0-c3-sky",
-                "x": 2905,
-                "y": 247,
+                "x": 2615,
+                "y": 266,
                 "w": 155,
                 "h": 22,
                 "kind": "solid"
               },
               {
                 "id": "a0-c3-skycr",
-                "x": 2964,
-                "y": 211,
+                "x": 2674,
+                "y": 230,
                 "w": 36,
                 "h": 36,
                 "kind": "breakable",
@@ -2832,73 +2823,73 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a0-c3-out",
-                "x": 3125,
-                "y": 412,
+                "x": 2835,
+                "y": 431,
                 "w": 185,
                 "h": 26,
                 "kind": "solid"
               },
               {
                 "id": "a0-c3-outcr",
-                "x": 3205,
-                "y": 376,
+                "x": 2915,
+                "y": 395,
                 "w": 36,
                 "h": 36,
                 "kind": "breakable",
                 "qReward": "coins"
               },
               {
-                "id": "a0-c4-in",
-                "x": 3370,
-                "y": 344,
-                "w": 205,
+                "id": "a0-c4-launch",
+                "x": 3085,
+                "y": 348,
+                "w": 200,
                 "h": 26,
                 "kind": "solid"
               },
               {
-                "id": "a0-c4-bst",
-                "x": 3390,
-                "y": 330,
-                "w": 84,
+                "id": "a0-c4-boost",
+                "x": 3145,
+                "y": 334,
+                "w": 96,
                 "h": 14,
                 "kind": "boost"
               },
               {
-                "id": "a0-c4-bnc",
-                "x": 3500,
-                "y": 328,
-                "w": 62,
-                "h": 16,
-                "kind": "bounce"
+                "id": "a0-c4-land",
+                "x": 3365,
+                "y": 324,
+                "w": 210,
+                "h": 28,
+                "kind": "solid"
               },
               {
-                "id": "a0-c4-sky",
-                "x": 3645,
-                "y": 212,
-                "w": 180,
+                "id": "a0-c5-z1",
+                "x": 3655,
+                "y": 416,
+                "w": 135,
                 "h": 22,
                 "kind": "solid"
               },
               {
-                "id": "a0-c4-low",
-                "x": 3635,
-                "y": 366,
-                "w": 155,
-                "h": 26,
+                "id": "a0-c5-z2",
+                "x": 3870,
+                "y": 364,
+                "w": 135,
+                "h": 22,
                 "kind": "solid"
               },
               {
-                "id": "a0-c4-out",
-                "x": 3875,
-                "y": 299,
-                "w": 175,
+                "id": "a0-c5-z3",
+                "x": 4085,
+                "y": 429,
+                "w": 170,
                 "h": 26,
                 "kind": "solid"
               },
               {
                 "id": "a0-goalplat",
-                "x": 4120,
-                "y": 314,
+                "x": 4325,
+                "y": 444,
                 "w": 300,
                 "h": 32,
                 "kind": "solid"
@@ -2908,35 +2899,35 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
             "enemies": [
               {
                 "id": "a0-e0",
-                "x": 766,
-                "y": 476,
+                "x": 4146,
+                "y": 381,
                 "w": 48,
                 "h": 48,
-                "speed": 78,
-                "range": 68,
+                "speed": 83,
+                "range": 51,
                 "fly": false,
                 "behavior": "shooter"
               },
               {
                 "id": "a0-e1",
-                "x": 3711,
-                "y": 164,
+                "x": 903,
+                "y": 472,
                 "w": 48,
                 "h": 48,
-                "speed": 85,
-                "range": 56,
+                "speed": 86,
+                "range": 48,
                 "fly": false,
                 "behavior": "shooter"
               },
               {
-                "id": "a0-e2",
-                "x": 1728,
-                "y": 415,
+                "id": "a0-ef2",
+                "x": 446,
+                "y": 435,
                 "w": 48,
                 "h": 48,
-                "speed": 79,
-                "range": 58,
-                "fly": false,
+                "speed": 78,
+                "range": 56,
+                "fly": true,
                 "behavior": "shooter"
               }
             ],
@@ -2948,88 +2939,83 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a0-i1",
-                "x": 1286,
-                "y": 333
+                "x": 695,
+                "y": 461
               },
               {
                 "id": "a0-i2",
-                "x": 1292,
-                "y": 441
+                "x": 1260,
+                "y": 427
               },
               {
                 "id": "a0-i3",
-                "x": 1512,
-                "y": 435
+                "x": 1580,
+                "y": 355
               },
               {
                 "id": "a0-i4",
-                "x": 1972,
-                "y": 362
+                "x": 2443,
+                "y": 447
               },
               {
                 "id": "a0-i5",
-                "x": 2151,
-                "y": 304
+                "x": 2692,
+                "y": 337
               },
               {
                 "id": "a0-i6",
-                "x": 2733,
-                "y": 428
+                "x": 2881,
+                "y": 397
               },
               {
                 "id": "a0-i7",
-                "x": 2982,
-                "y": 318
+                "x": 3722,
+                "y": 382
               },
               {
                 "id": "a0-i8",
-                "x": 3171,
-                "y": 378
+                "x": 3937,
+                "y": 330
               },
               {
                 "id": "a0-i9",
-                "x": 3712,
-                "y": 332
-              },
-              {
-                "id": "a0-i10",
-                "x": 4195,
-                "y": 280
+                "x": 4400,
+                "y": 410
               }
             ],
             "checkpoints": [
               {
                 "id": "a0-cp1",
-                "x": 2531,
-                "y": 356
+                "x": 2238,
+                "y": 389
               },
               {
                 "id": "a0-cp2",
-                "x": 3953,
-                "y": 299
+                "x": 3459,
+                "y": 324
               }
             ],
             "chests": [
               {
                 "id": "a0-c1-ch",
-                "x": 1583,
-                "y": 351,
-                "reward": "shield"
+                "x": 1338,
+                "y": 346,
+                "reward": "coins"
               },
               {
                 "id": "a0-c2-ch",
-                "x": 2327,
-                "y": 284,
-                "reward": "heart"
+                "x": 1899,
+                "y": 301,
+                "reward": "boost"
               }
             ],
-            "twist": "classic",
-            "storyBubble": "Заряжай бластер!"
+            "twist": "low_gravity",
+            "storyBubble": "Невесомость!"
           },
           {
             "index": 1,
-            "title": "Астероидный мост",
-            "introLine": "Перепрыгивай с метеорита на метеорит и уворачивайся!",
+            "title": "Пояс астероидов",
+            "introLine": "Активируй космические мосты и облетай лучи пушек!",
             "archetype": "obby",
             "biome": "space",
             "skyTop": "#1E1B4B",
@@ -3037,14 +3023,14 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
             "groundTop": "#38BDF8",
             "groundBody": "#1E293B",
             "platColor": "#818CF8",
-            "worldWidth": 5150,
+            "worldWidth": 4405,
             "worldHeight": 640,
             "spawn": {
               "x": 75,
               "y": 485
             },
             "goal": {
-              "x": 5035,
+              "x": 4290,
               "y": 300
             },
             "platforms": [
@@ -3057,171 +3043,163 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
                 "kind": "solid"
               },
               {
-                "id": "a1-c0-ph1",
-                "x": 345,
+                "id": "a1-c0-p1",
+                "x": 325,
                 "y": 525,
+                "w": 125,
+                "h": 120,
+                "kind": "solid"
+              },
+              {
+                "id": "a1-c0-p2",
+                "x": 510,
+                "y": 467,
+                "w": 112,
+                "h": 145,
+                "kind": "solid"
+              },
+              {
+                "id": "a1-c0-p3",
+                "x": 682,
+                "y": 413,
                 "w": 120,
-                "h": 105,
+                "h": 170,
                 "kind": "solid"
               },
               {
-                "id": "a1-c0-ph2",
-                "x": 555,
-                "y": 480,
-                "w": 120,
-                "h": 140,
+                "id": "a1-c0-out",
+                "x": 865,
+                "y": 485,
+                "w": 180,
+                "h": 115,
                 "kind": "solid"
               },
               {
-                "id": "a1-c0-ph3",
-                "x": 765,
-                "y": 505,
-                "w": 165,
-                "h": 125,
+                "id": "a1-c1-bot",
+                "x": 1110,
+                "y": 490,
+                "w": 335,
+                "h": 26,
                 "kind": "solid"
               },
               {
-                "id": "a1-c1-in",
-                "x": 995,
-                "y": 510,
-                "w": 185,
-                "h": 24,
-                "kind": "solid"
-              },
-              {
-                "id": "a1-c1-bridge",
-                "x": 1185,
-                "y": 510,
-                "w": 540,
-                "h": 22,
-                "kind": "bridge",
-                "triggerId": "a1-c1-br"
-              },
-              {
-                "id": "a1-c1-out",
-                "x": 1730,
-                "y": 510,
-                "w": 185,
-                "h": 24,
-                "kind": "solid"
-              },
-              {
-                "id": "a1-c1-top",
-                "x": 1755,
+                "id": "a1-c1-step",
+                "x": 1140,
                 "y": 422,
-                "w": 135,
+                "w": 115,
                 "h": 22,
                 "kind": "solid"
+              },
+              {
+                "id": "a1-c1-vault",
+                "x": 1275,
+                "y": 356,
+                "w": 168,
+                "h": 22,
+                "kind": "solid"
+              },
+              {
+                "id": "a1-c1-qb",
+                "x": 1290,
+                "y": 252,
+                "w": 46,
+                "h": 36,
+                "kind": "qblock",
+                "qReward": "shield"
               },
               {
                 "id": "a1-c2-in",
-                "x": 1975,
-                "y": 438,
+                "x": 1505,
+                "y": 419,
                 "w": 135,
                 "h": 26,
                 "kind": "solid"
               },
               {
-                "id": "a1-c2-w1",
-                "x": 2160,
-                "y": 400,
-                "w": 52,
-                "h": 165,
-                "kind": "solid"
-              },
-              {
                 "id": "a1-c2-floor",
-                "x": 2217,
-                "y": 473,
-                "w": 108,
-                "h": 24,
+                "x": 1650,
+                "y": 437,
+                "w": 195,
+                "h": 26,
                 "kind": "solid"
               },
               {
-                "id": "a1-c2-w2",
-                "x": 2330,
-                "y": 240,
-                "w": 54,
+                "id": "a1-c2-wl",
+                "x": 1685,
+                "y": 163,
+                "w": 46,
                 "h": 200,
                 "kind": "solid"
               },
               {
-                "id": "a1-c2-w3",
-                "x": 2460,
-                "y": 303,
-                "w": 54,
-                "h": 170,
+                "id": "a1-c2-wr",
+                "x": 1847,
+                "y": 211,
+                "w": 46,
+                "h": 200,
                 "kind": "solid"
               },
               {
                 "id": "a1-c2-out",
-                "x": 2590,
-                "y": 363,
+                "x": 1940,
+                "y": 251,
                 "w": 185,
                 "h": 26,
                 "kind": "solid"
               },
               {
                 "id": "a1-c3-in",
-                "x": 2835,
-                "y": 339,
-                "w": 140,
-                "h": 24,
+                "x": 2185,
+                "y": 400,
+                "w": 185,
+                "h": 26,
                 "kind": "solid"
               },
               {
-                "id": "a1-c3-cr1",
-                "x": 2985,
-                "y": 339,
-                "w": 36,
-                "h": 36,
-                "kind": "breakable",
-                "qReward": "coins"
+                "id": "a1-c3-bnc",
+                "x": 2275,
+                "y": 384,
+                "w": 64,
+                "h": 16,
+                "kind": "bounce"
               },
               {
-                "id": "a1-c3-cr2",
-                "x": 3027,
-                "y": 339,
+                "id": "a1-c3-sky",
+                "x": 2400,
+                "y": 196,
+                "w": 165,
+                "h": 22,
+                "kind": "solid"
+              },
+              {
+                "id": "a1-c3-skycr",
+                "x": 2464,
+                "y": 160,
                 "w": 36,
                 "h": 36,
                 "kind": "breakable",
                 "qReward": "boost"
               },
               {
-                "id": "a1-c3-wall",
-                "x": 3073,
-                "y": 167,
-                "w": 46,
-                "h": 200,
-                "kind": "solid"
-              },
-              {
-                "id": "a1-c3-pit",
-                "x": 2980,
-                "y": 494,
-                "w": 335,
-                "h": 26,
-                "kind": "solid"
-              },
-              {
-                "id": "a1-c3-bnc",
-                "x": 3237,
-                "y": 478,
-                "w": 62,
-                "h": 16,
-                "kind": "bounce"
-              },
-              {
                 "id": "a1-c3-out",
-                "x": 3370,
-                "y": 406,
-                "w": 180,
+                "x": 2620,
+                "y": 214,
+                "w": 185,
                 "h": 26,
                 "kind": "solid"
+              },
+              {
+                "id": "a1-c3-outcr",
+                "x": 2700,
+                "y": 178,
+                "w": 36,
+                "h": 36,
+                "kind": "breakable",
+                "qReward": "coins"
               },
               {
                 "id": "a1-c4-in",
-                "x": 3610,
+                "x": 2865,
                 "y": 365,
                 "w": 200,
                 "h": 26,
@@ -3229,7 +3207,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-c4-bst",
-                "x": 3700,
+                "x": 2955,
                 "y": 351,
                 "w": 96,
                 "h": 14,
@@ -3237,7 +3215,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-c4-sky1",
-                "x": 3982,
+                "x": 3237,
                 "y": 293,
                 "w": 210,
                 "h": 22,
@@ -3245,7 +3223,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-c4-cr1",
-                "x": 4002,
+                "x": 3257,
                 "y": 257,
                 "w": 36,
                 "h": 36,
@@ -3254,7 +3232,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-c4-cr2",
-                "x": 4002,
+                "x": 3257,
                 "y": 219,
                 "w": 36,
                 "h": 36,
@@ -3263,7 +3241,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-c4-bst2",
-                "x": 4086,
+                "x": 3341,
                 "y": 279,
                 "w": 86,
                 "h": 14,
@@ -3271,7 +3249,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-c4-sky2",
-                "x": 4397,
+                "x": 3652,
                 "y": 279,
                 "w": 145,
                 "h": 22,
@@ -3279,7 +3257,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-c4-out",
-                "x": 4595,
+                "x": 3850,
                 "y": 349,
                 "w": 185,
                 "h": 26,
@@ -3287,7 +3265,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-goalplat",
-                "x": 4850,
+                "x": 4105,
                 "y": 364,
                 "w": 300,
                 "h": 32,
@@ -3298,7 +3276,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
             "enemies": [
               {
                 "id": "a1-ef0",
-                "x": 385,
+                "x": 323,
                 "y": 420,
                 "w": 48,
                 "h": 48,
@@ -3309,8 +3287,8 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-ef1",
-                "x": 551,
-                "y": 375,
+                "x": 541,
+                "y": 362,
                 "w": 48,
                 "h": 48,
                 "speed": 78,
@@ -3320,8 +3298,8 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-ef2",
-                "x": 847,
-                "y": 400,
+                "x": 727,
+                "y": 308,
                 "w": 48,
                 "h": 48,
                 "speed": 78,
@@ -3338,92 +3316,95 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-i1",
-                "x": 1133,
-                "y": 476
+                "x": 955,
+                "y": 451
               },
               {
                 "id": "a1-i2",
-                "x": 2042,
-                "y": 404
+                "x": 1277,
+                "y": 456
               },
               {
                 "id": "a1-i3",
-                "x": 2271,
-                "y": 439
+                "x": 1197,
+                "y": 388
               },
               {
                 "id": "a1-i4",
-                "x": 2905,
-                "y": 305
+                "x": 1572,
+                "y": 385
               },
               {
                 "id": "a1-i5",
-                "x": 3147,
-                "y": 460
+                "x": 1747,
+                "y": 403
               },
               {
                 "id": "a1-i6",
-                "x": 3660,
-                "y": 331
+                "x": 2231,
+                "y": 366
               },
               {
                 "id": "a1-i7",
-                "x": 4469,
-                "y": 245
+                "x": 2666,
+                "y": 180
               },
               {
                 "id": "a1-i8",
-                "x": 4687,
-                "y": 315
+                "x": 2915,
+                "y": 331
               },
               {
                 "id": "a1-i9",
-                "x": 4925,
+                "x": 3724,
+                "y": 245
+              },
+              {
+                "id": "a1-i10",
+                "x": 4180,
                 "y": 330
               }
             ],
             "checkpoints": [
               {
                 "id": "a1-cp1",
-                "x": 2673,
-                "y": 363
+                "x": 1980,
+                "y": 251
               },
               {
                 "id": "a1-cp2",
-                "x": 3451,
-                "y": 406
+                "x": 3933,
+                "y": 349
               }
             ],
-            "switches": [
+            "keys": [
               {
-                "id": "a1-c1-sw",
-                "x": 1055,
-                "y": 510,
-                "targetId": "a1-c1-br"
+                "id": "a1-c1-k",
+                "x": 1403,
+                "y": 314
               }
             ],
             "chests": [
               {
-                "id": "a1-c1-ch",
-                "x": 1822,
-                "y": 422,
-                "reward": "shield"
+                "id": "a1-c0-ch",
+                "x": 742,
+                "y": 413,
+                "reward": "heart"
               },
               {
                 "id": "a1-c2-ch",
-                "x": 2357,
-                "y": 240,
+                "x": 2030,
+                "y": 251,
                 "reward": "boost"
               }
             ],
             "twist": "low_gravity",
-            "storyBubble": "Низкая гравитация!",
-            "meteors": true
+            "storyBubble": "Орбитальный обби!"
           },
           {
             "index": 2,
             "title": "Флагман НЛО",
-            "introLine": "Уходи от шторма лучей и пробей щит Командира НЛО ударом вниз!",
+            "introLine": "Стреляй по Командиру НЛО, когда опустится его лазер!",
             "archetype": "boss",
             "biome": "space",
             "skyTop": "#1E1B4B",
@@ -3465,7 +3446,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               "pattern": "laser"
             },
             "twist": "boss_rush",
-            "storyBubble": "Пробьём щит!"
+            "storyBubble": "Лазерный босс!"
           }
         ]
       }
@@ -3475,36 +3456,36 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
     "id": "sample-sticker-candy-unicorn",
     "definition": {
       "mode": "platformer",
-      "subgenre": "obby",
+      "subgenre": "classic",
       "title": "Единорог и Страна Пончиков",
-      "summary": "Сладкое приключение с розовыми платформами, пончиками и весёлым призраком.",
-      "introLine": "Единорог скачет в Конфетное Королевство за золотым кубком!",
-      "victoryLine": "Кубок Сладостей наш! Праздник начинается!",
+      "summary": "Конфетный Единорог прыгает на весёлых батутах, собирает пончики и добирается до Золотого Кубка.",
+      "introLine": "Единорог отправляется в Страну Пончиков за главным кубком!",
+      "victoryLine": "Все пончики собраны, Золотой Кубок у Единорога!",
       "genre": "Стикер-платформер",
       "themeId": "magic-forest",
       "accentColor": "#EC4899",
       "coverArt": "catPizza",
-      "controlsHint": "Стик — бег и удар вниз, A — двойной прыжок и от стен, B — звёздный рывок",
+      "controlsHint": "Стик — бег и удар вниз, A — двойной прыжок и от стен, B — действие",
       "difficulty": "easy",
       "palette": {
         "sky": "#FBCFE8",
         "ground": "#F472B6",
         "platform": "#FB7185",
         "accent": "#EC4899",
-        "hazard": "#BE123C"
+        "hazard": "#EF4444"
       },
       "hero": {
         "name": "Конфетный Единорог",
         "sprite": "unicorn",
         "color": "#F472B6",
-        "speed": 78,
-        "jumpForce": 162,
-        "gravity": 310,
+        "speed": 80,
+        "jumpForce": 160,
+        "gravity": 320,
         "maxJumps": 2,
         "dashEnabled": false,
         "action": "dash",
         "hat": "none",
-        "accessory": "wings"
+        "accessory": "none"
       },
       "stickerPlatformer": {
         "version": 2,
@@ -3513,27 +3494,28 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
         "speed": 255,
         "jumpPower": 605,
         "gravity": 1240,
-        "levelSeed": 1400,
+        "levelSeed": 8500,
         "twist": "trampoline_chaos",
         "ambient": "candy",
         "lives": 4,
-        "victoryLine": "Конфетный Единорог выиграл Золотой Кубок!",
+        "victoryLine": "Ура! Золотой Кубок и все пончики наши!",
         "sprites": {
           "heroSvg": "<svg viewBox=\"0 0 64 64\"><ellipse cx=\"32\" cy=\"59\" rx=\"15\" ry=\"3.2\" fill=\"#1F2329\" opacity=\"0.16\"/><path d=\"M18 46 Q10 42 13 33 Q17 37 19 44 Z\" fill=\"#F472B6\" stroke=\"#1F2329\" stroke-width=\"2.2\"/><rect x=\"23\" y=\"40\" width=\"18\" height=\"13\" rx=\"6\" fill=\"#F472B6\" stroke=\"#1F2329\" stroke-width=\"2.4\"/><ellipse cx=\"32\" cy=\"46\" rx=\"5.5\" ry=\"4.5\" fill=\"#FDF2F8\"/><rect x=\"23\" y=\"51\" width=\"6.5\" height=\"6\" rx=\"2.5\" fill=\"#FACC15\" stroke=\"#1F2329\" stroke-width=\"2.1\"/><rect x=\"34.5\" y=\"51\" width=\"6.5\" height=\"6\" rx=\"2.5\" fill=\"#FACC15\" stroke=\"#1F2329\" stroke-width=\"2.1\"/><path d=\"M28 16 L32 4 L36 16 Z\" fill=\"#FACC15\" stroke=\"#1F2329\" stroke-width=\"2.4\" stroke-linejoin=\"round\"/><path d=\"M21 20 Q13 18 15 28 Q12 34 19 36\" fill=\"#F472B6\" stroke=\"#1F2329\" stroke-width=\"2.3\" stroke-linecap=\"round\"/><path d=\"M22 18 L19 10 L27 16 Z\" fill=\"#FDF2F8\" stroke=\"#1F2329\" stroke-width=\"2.2\" stroke-linejoin=\"round\"/><path d=\"M42 18 L45 10 L37 16 Z\" fill=\"#FDF2F8\" stroke=\"#1F2329\" stroke-width=\"2.2\" stroke-linejoin=\"round\"/><ellipse cx=\"32\" cy=\"28\" rx=\"15.5\" ry=\"13\" fill=\"#FFFDFD\" stroke=\"#1F2329\" stroke-width=\"2.5\"/><ellipse cx=\"32\" cy=\"34\" rx=\"8.5\" ry=\"5\" fill=\"#FCE7F3\"/><circle cx=\"25.5\" cy=\"26\" r=\"3.2\" fill=\"#1F2329\"/><circle cx=\"38.5\" cy=\"26\" r=\"3.2\" fill=\"#1F2329\"/><circle cx=\"26.5\" cy=\"24.8\" r=\"1.2\" fill=\"#FFFFFF\"/><circle cx=\"39.5\" cy=\"24.8\" r=\"1.2\" fill=\"#FFFFFF\"/><ellipse cx=\"21.5\" cy=\"30\" rx=\"2.2\" ry=\"1.4\" fill=\"#F472B6\" opacity=\"0.65\"/><ellipse cx=\"42.5\" cy=\"30\" rx=\"2.2\" ry=\"1.4\" fill=\"#F472B6\" opacity=\"0.65\"/><path d=\"M29.5 34 Q32 36.5 34.5 34\" fill=\"none\" stroke=\"#1F2329\" stroke-width=\"2\" stroke-linecap=\"round\"/></svg>",
           "enemySvg": "<svg viewBox=\"0 0 64 64\"><ellipse cx=\"32\" cy=\"56\" rx=\"14\" ry=\"3.2\" fill=\"#1F2329\" opacity=\"0.16\"/><path d=\"M16 32 A16 16 0 0 1 48 32 V50 L41 45 L35 50 L29 45 L23 50 L16 45 Z\" fill=\"#C084FC\" stroke=\"#1F2329\" stroke-width=\"2.5\" stroke-linejoin=\"round\"/><circle cx=\"26\" cy=\"30\" r=\"3.5\" fill=\"#1F2329\"/><circle cx=\"38\" cy=\"30\" r=\"3.5\" fill=\"#1F2329\"/><circle cx=\"27\" cy=\"28.8\" r=\"1.2\" fill=\"#FFFFFF\"/><circle cx=\"39\" cy=\"28.8\" r=\"1.2\" fill=\"#FFFFFF\"/><ellipse cx=\"22\" cy=\"34.5\" rx=\"2.2\" ry=\"1.3\" fill=\"#F472B6\" opacity=\"0.6\"/><ellipse cx=\"42\" cy=\"34.5\" rx=\"2.2\" ry=\"1.3\" fill=\"#F472B6\" opacity=\"0.6\"/><ellipse cx=\"32\" cy=\"38\" rx=\"3.5\" ry=\"2.5\" fill=\"#1F2329\"/></svg>",
           "itemSvg": "<svg viewBox=\"0 0 64 64\"><circle cx=\"32\" cy=\"32\" r=\"19\" fill=\"#F59E0B\" stroke=\"#1F2329\" stroke-width=\"2.6\"/><path d=\"M14 29 Q22 20 32 20 Q42 20 50 29 Q45 36 39 33 Q32 37 25 33 Q19 36 14 29 Z\" fill=\"#F472B6\" stroke=\"#1F2329\" stroke-width=\"2\"/><circle cx=\"32\" cy=\"32\" r=\"6.5\" fill=\"#FAF9F6\" stroke=\"#1F2329\" stroke-width=\"2.3\"/></svg>",
           "goalSvg": "<svg viewBox=\"0 0 64 64\"><path d=\"M19 14 H45 V28 C45 36 39 41 32 41 C25 41 19 36 19 28 Z\" fill=\"#FACC15\" stroke=\"#1F2329\" stroke-width=\"2.5\"/><path d=\"M19 18 H12 C12 27 16 30 19 30\" fill=\"none\" stroke=\"#1F2329\" stroke-width=\"2.5\"/><path d=\"M45 18 H52 C52 27 48 30 45 30\" fill=\"none\" stroke=\"#1F2329\" stroke-width=\"2.5\"/><rect x=\"28\" y=\"41\" width=\"8\" height=\"8\" fill=\"#EAB308\" stroke=\"#1F2329\" stroke-width=\"2.2\"/><rect x=\"21\" y=\"49\" width=\"22\" height=\"7\" rx=\"2.5\" fill=\"#B45309\" stroke=\"#1F2329\" stroke-width=\"2.4\"/></svg>",
-          "heroLabel": "Единорог",
+          "bossSvg": "<svg viewBox=\"0 0 64 64\"><ellipse cx=\"32\" cy=\"58\" rx=\"15\" ry=\"3.5\" fill=\"#111827\" opacity=\"0.18\"/><rect x=\"21\" y=\"40\" width=\"22\" height=\"12\" rx=\"3\" fill=\"#94A3B8\" stroke=\"#111827\" stroke-width=\"2.2\"/><path d=\"M16 32 A16 16 0 0 1 48 32 V50 L41 45 L35 50 L29 45 L23 50 L16 45 Z\" fill=\"#A855F7\" stroke=\"#111827\" stroke-width=\"2.8\" stroke-linejoin=\"round\"/><ellipse cx=\"25\" cy=\"22\" rx=\"4\" ry=\"2.2\" fill=\"#FFFFFF\" opacity=\"0.26\"/><circle cx=\"26\" cy=\"27\" r=\"3.4\" fill=\"#FFFFFF\" stroke=\"#111827\" stroke-width=\"2\"/><circle cx=\"38\" cy=\"27\" r=\"3.4\" fill=\"#FFFFFF\" stroke=\"#111827\" stroke-width=\"2\"/><circle cx=\"27\" cy=\"27\" r=\"1.6\" fill=\"#111827\"/><circle cx=\"39\" cy=\"27\" r=\"1.6\" fill=\"#111827\"/><path d=\"M22 22 L29 25 M42 22 L35 25\" stroke=\"#111827\" stroke-width=\"2.2\" stroke-linecap=\"round\"/><path d=\"M27 35 Q32 32 37 35\" fill=\"none\" stroke=\"#111827\" stroke-width=\"2.2\" stroke-linecap=\"round\"/><path d=\"M21 17 Q14 9 19 4 Q23 9 25 15 Z\" fill=\"#DC2626\" stroke=\"#111827\" stroke-width=\"2.2\" stroke-linejoin=\"round\"/><path d=\"M43 17 Q50 9 45 4 Q41 9 39 15 Z\" fill=\"#DC2626\" stroke=\"#111827\" stroke-width=\"2.2\" stroke-linejoin=\"round\"/><path d=\"M46 36 L57 18 L59 20 L48 38 Z\" fill=\"#E2E8F0\" stroke=\"#111827\" stroke-width=\"2.2\" stroke-linejoin=\"round\"/><line x1=\"43\" y1=\"33\" x2=\"51\" y2=\"39\" stroke=\"#FACC15\" stroke-width=\"3\" stroke-linecap=\"round\"/></svg>",
+          "heroLabel": "Конфетный Единорог",
           "enemyLabel": "Сладкий призрак",
           "itemLabel": "Пончик",
           "goalLabel": "Золотой кубок",
-          "visualBrief": "Розовый единорог с золотым рогом и сладкой гривой"
+          "visualBrief": "Белый конфетный единорог с радужной гривой и золотым рогом"
         },
         "acts": [
           {
             "index": 0,
-            "title": "Зефирные облака",
-            "introLine": "Легко прыгай по сладким островам!",
+            "title": "Пончиковые островки",
+            "introLine": "Двойной прыжок и батуты донесут до самых вкусных пончиков!",
             "archetype": "obby",
             "biome": "candy",
             "skyTop": "#FBCFE8",
@@ -3541,15 +3523,15 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
             "groundTop": "#F472B6",
             "groundBody": "#9D174D",
             "platColor": "#FB7185",
-            "worldWidth": 4410,
+            "worldWidth": 4590,
             "worldHeight": 640,
             "spawn": {
               "x": 75,
               "y": 485
             },
             "goal": {
-              "x": 4295,
-              "y": 260
+              "x": 4475,
+              "y": 358
             },
             "platforms": [
               {
@@ -3561,227 +3543,252 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
                 "kind": "solid"
               },
               {
-                "id": "a0-c0-ph1",
-                "x": 345,
-                "y": 525,
-                "w": 120,
-                "h": 105,
-                "kind": "solid"
-              },
-              {
-                "id": "a0-c0-ph2",
-                "x": 555,
-                "y": 480,
-                "w": 120,
-                "h": 140,
-                "kind": "solid"
-              },
-              {
-                "id": "a0-c0-ph3",
-                "x": 765,
-                "y": 505,
-                "w": 165,
-                "h": 125,
-                "kind": "solid"
-              },
-              {
-                "id": "a0-c1-in",
-                "x": 990,
-                "y": 468,
-                "w": 130,
-                "h": 24,
-                "kind": "solid"
-              },
-              {
-                "id": "a0-c1-mx1",
-                "x": 1180,
-                "y": 456,
-                "w": 120,
-                "h": 22,
-                "kind": "moving",
-                "moveAxis": "x",
-                "moveRange": 44,
-                "moveSpeed": 64
-              },
-              {
-                "id": "a0-c1-my1",
-                "x": 1370,
-                "y": 414,
-                "w": 125,
-                "h": 22,
-                "kind": "moving",
-                "moveAxis": "y",
-                "moveRange": 40,
-                "moveSpeed": 56
-              },
-              {
-                "id": "a0-c1-mx2",
-                "x": 1565,
-                "y": 386,
-                "w": 120,
-                "h": 22,
-                "kind": "moving",
-                "moveAxis": "x",
-                "moveRange": 44,
-                "moveSpeed": 68
-              },
-              {
-                "id": "a0-c1-out",
-                "x": 1750,
-                "y": 400,
-                "w": 175,
+                "id": "a0-c0-launch",
+                "x": 325,
+                "y": 545,
+                "w": 200,
                 "h": 26,
+                "kind": "solid"
+              },
+              {
+                "id": "a0-c0-boost",
+                "x": 385,
+                "y": 531,
+                "w": 96,
+                "h": 14,
+                "kind": "boost"
+              },
+              {
+                "id": "a0-c0-land",
+                "x": 605,
+                "y": 521,
+                "w": 210,
+                "h": 28,
+                "kind": "bounce"
+              },
+              {
+                "id": "a0-c1-bot",
+                "x": 875,
+                "y": 462,
+                "w": 420,
+                "h": 26,
+                "kind": "solid"
+              },
+              {
+                "id": "a0-c1-bnc",
+                "x": 915,
+                "y": 446,
+                "w": 62,
+                "h": 16,
+                "kind": "bounce"
+              },
+              {
+                "id": "a0-c1-mid",
+                "x": 1000,
+                "y": 347,
+                "w": 120,
+                "h": 22,
+                "kind": "solid"
+              },
+              {
+                "id": "a0-c1-sky",
+                "x": 1140,
+                "y": 252,
+                "w": 155,
+                "h": 22,
                 "kind": "solid"
               },
               {
                 "id": "a0-c2-in",
-                "x": 1985,
-                "y": 395,
-                "w": 145,
-                "h": 26,
-                "kind": "solid"
-              },
-              {
-                "id": "a0-c2-wl",
-                "x": 2169,
-                "y": 199,
-                "w": 46,
-                "h": 164,
-                "kind": "solid"
-              },
-              {
-                "id": "a0-c2-floor",
-                "x": 2221,
-                "y": 413,
-                "w": 100,
-                "h": 26,
-                "kind": "solid"
-              },
-              {
-                "id": "a0-c2-wr",
-                "x": 2327,
-                "y": 224,
-                "w": 46,
-                "h": 187,
-                "kind": "solid"
-              },
-              {
-                "id": "a0-c2-crown",
-                "x": 2423,
-                "y": 260,
+                "x": 1355,
+                "y": 390,
                 "w": 140,
-                "h": 22,
+                "h": 26,
+                "kind": "bounce"
+              },
+              {
+                "id": "a0-c2-w1",
+                "x": 1570,
+                "y": 348,
+                "w": 58,
+                "h": 155,
+                "kind": "solid"
+              },
+              {
+                "id": "a0-c2-w2",
+                "x": 1713,
+                "y": 302,
+                "w": 62,
+                "h": 185,
+                "kind": "solid"
+              },
+              {
+                "id": "a0-c2-w3",
+                "x": 1860,
+                "y": 344,
+                "w": 58,
+                "h": 160,
                 "kind": "solid"
               },
               {
                 "id": "a0-c2-out",
-                "x": 2435,
-                "y": 359,
+                "x": 2000,
+                "y": 390,
                 "w": 185,
                 "h": 26,
                 "kind": "solid"
               },
               {
                 "id": "a0-c3-in",
-                "x": 2680,
-                "y": 380,
-                "w": 175,
+                "x": 2245,
+                "y": 343,
+                "w": 135,
                 "h": 26,
                 "kind": "solid"
               },
               {
                 "id": "a0-c3-bnc",
-                "x": 2765,
-                "y": 364,
-                "w": 64,
+                "x": 2300,
+                "y": 327,
+                "w": 60,
                 "h": 16,
                 "kind": "bounce"
               },
               {
-                "id": "a0-c3-mid",
-                "x": 2895,
-                "y": 270,
-                "w": 155,
+                "id": "a0-c3-perch",
+                "x": 2405,
+                "y": 235,
+                "w": 135,
                 "h": 22,
                 "kind": "solid"
               },
               {
-                "id": "a0-c3-sky",
-                "x": 2895,
-                "y": 165,
-                "w": 155,
-                "h": 22,
-                "kind": "solid"
-              },
-              {
-                "id": "a0-c3-out",
-                "x": 3115,
-                "y": 330,
-                "w": 185,
+                "id": "a0-c3-deck",
+                "x": 2430,
+                "y": 343,
+                "w": 390,
                 "h": 26,
                 "kind": "solid"
               },
               {
-                "id": "a0-c3-outcr",
-                "x": 3195,
-                "y": 294,
+                "id": "a0-c3-cr1",
+                "x": 2550,
+                "y": 307,
                 "w": 36,
                 "h": 36,
                 "kind": "breakable",
                 "qReward": "coins"
               },
               {
+                "id": "a0-c3-cr2",
+                "x": 2590,
+                "y": 307,
+                "w": 36,
+                "h": 36,
+                "kind": "breakable",
+                "qReward": "boost"
+              },
+              {
+                "id": "a0-c3-cr3",
+                "x": 2570,
+                "y": 269,
+                "w": 36,
+                "h": 36,
+                "kind": "breakable",
+                "qReward": "shield"
+              },
+              {
+                "id": "a0-c3-bst",
+                "x": 2660,
+                "y": 329,
+                "w": 84,
+                "h": 14,
+                "kind": "boost"
+              },
+              {
                 "id": "a0-c4-in",
-                "x": 3360,
-                "y": 354,
+                "x": 2880,
+                "y": 355,
                 "w": 205,
                 "h": 26,
                 "kind": "solid"
               },
               {
                 "id": "a0-c4-bst",
-                "x": 3380,
-                "y": 340,
+                "x": 2900,
+                "y": 341,
                 "w": 84,
                 "h": 14,
                 "kind": "boost"
               },
               {
                 "id": "a0-c4-bnc",
-                "x": 3490,
-                "y": 338,
+                "x": 3010,
+                "y": 339,
                 "w": 62,
                 "h": 16,
                 "kind": "bounce"
               },
               {
                 "id": "a0-c4-sky",
-                "x": 3635,
-                "y": 222,
+                "x": 3155,
+                "y": 223,
                 "w": 180,
                 "h": 22,
                 "kind": "solid"
               },
               {
                 "id": "a0-c4-low",
-                "x": 3625,
-                "y": 376,
+                "x": 3145,
+                "y": 377,
                 "w": 155,
                 "h": 26,
                 "kind": "solid"
               },
               {
                 "id": "a0-c4-out",
-                "x": 3865,
-                "y": 309,
+                "x": 3385,
+                "y": 310,
                 "w": 175,
                 "h": 26,
                 "kind": "solid"
               },
               {
+                "id": "a0-c5-s1",
+                "x": 3620,
+                "y": 412,
+                "w": 165,
+                "h": 24,
+                "kind": "solid"
+              },
+              {
+                "id": "a0-c5-sb",
+                "x": 3660,
+                "y": 398,
+                "w": 86,
+                "h": 14,
+                "kind": "boost"
+              },
+              {
+                "id": "a0-c5-s2",
+                "x": 3845,
+                "y": 382,
+                "w": 145,
+                "h": 22,
+                "kind": "bounce"
+              },
+              {
+                "id": "a0-c5-s3",
+                "x": 4050,
+                "y": 407,
+                "w": 170,
+                "h": 26,
+                "kind": "solid"
+              },
+              {
                 "id": "a0-goalplat",
-                "x": 4110,
-                "y": 324,
+                "x": 4290,
+                "y": 422,
                 "w": 300,
                 "h": 32,
                 "kind": "solid"
@@ -3791,23 +3798,23 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
             "enemies": [
               {
                 "id": "a0-e0",
-                "x": 823,
-                "y": 457,
+                "x": 3221,
+                "y": 175,
                 "w": 48,
                 "h": 48,
-                "speed": 62,
-                "range": 48,
+                "speed": 65,
+                "range": 56,
                 "fly": false,
                 "behavior": "hop"
               },
               {
                 "id": "a0-e1",
-                "x": 1813,
-                "y": 352,
+                "x": 3198,
+                "y": 329,
                 "w": 48,
                 "h": 48,
-                "speed": 67,
-                "range": 53,
+                "speed": 68,
+                "range": 43,
                 "fly": false,
                 "behavior": "hop"
               }
@@ -3820,93 +3827,63 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a0-i1",
-                "x": 405,
-                "y": 491
+                "x": 1085,
+                "y": 428
               },
               {
                 "id": "a0-i2",
-                "x": 615,
-                "y": 446
+                "x": 1060,
+                "y": 313
               },
               {
                 "id": "a0-i3",
-                "x": 1055,
-                "y": 434
+                "x": 2472,
+                "y": 201
               },
               {
                 "id": "a0-i4",
-                "x": 2057,
-                "y": 361
+                "x": 4135,
+                "y": 373
               },
               {
                 "id": "a0-i5",
-                "x": 2271,
-                "y": 379
-              },
-              {
-                "id": "a0-i6",
-                "x": 2723,
-                "y": 346
-              },
-              {
-                "id": "a0-i7",
-                "x": 2972,
-                "y": 236
-              },
-              {
-                "id": "a0-i8",
-                "x": 3161,
-                "y": 296
-              },
-              {
-                "id": "a0-i9",
-                "x": 3725,
-                "y": 188
-              },
-              {
-                "id": "a0-i10",
-                "x": 3702,
-                "y": 342
-              },
-              {
-                "id": "a0-i11",
-                "x": 4185,
-                "y": 290
+                "x": 4365,
+                "y": 388
               }
             ],
             "checkpoints": [
               {
                 "id": "a0-cp1",
-                "x": 2518,
-                "y": 359
+                "x": 2083,
+                "y": 390
               },
               {
                 "id": "a0-cp2",
-                "x": 3943,
-                "y": 309
+                "x": 3463,
+                "y": 310
               }
             ],
             "chests": [
               {
-                "id": "a0-c2-ch",
-                "x": 2493,
-                "y": 260,
-                "reward": "shield"
+                "id": "a0-c1-ch",
+                "x": 1217,
+                "y": 252,
+                "reward": "heart"
               },
               {
-                "id": "a0-c3-ch",
-                "x": 2972,
-                "y": 165,
+                "id": "a0-c2-ch",
+                "x": 1744,
+                "y": 302,
                 "reward": "boost"
               }
             ],
-            "twist": "classic",
-            "storyBubble": "За пончиками!"
+            "twist": "trampoline_chaos",
+            "storyBubble": "Сладкий старт!"
           },
           {
             "index": 1,
-            "title": "Карамельный парк",
-            "introLine": "Собирай пончики и подпрыгивай на весёлых батутах!",
+            "title": "Карамельная дорожка",
+            "introLine": "Прыгай с батута на батут и ломай сладкие блоки!",
             "archetype": "run",
             "biome": "candy",
             "skyTop": "#FBCFE8",
@@ -3914,14 +3891,14 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
             "groundTop": "#F472B6",
             "groundBody": "#9D174D",
             "platColor": "#FB7185",
-            "worldWidth": 5080,
+            "worldWidth": 5445,
             "worldHeight": 640,
             "spawn": {
               "x": 75,
               "y": 500
             },
             "goal": {
-              "x": 4965,
+              "x": 5330,
               "y": 300
             },
             "platforms": [
@@ -3998,99 +3975,81 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
                 "kind": "solid"
               },
               {
-                "id": "a1-c1-g",
-                "x": 1465,
-                "y": 465,
-                "w": 380,
-                "h": 26,
+                "id": "a1-c1-in",
+                "x": 1470,
+                "y": 525,
+                "w": 185,
+                "h": 24,
                 "kind": "solid"
               },
               {
-                "id": "a1-c1-cr1",
-                "x": 1550,
-                "y": 429,
-                "w": 36,
-                "h": 36,
-                "kind": "breakable",
-                "qReward": "coins"
+                "id": "a1-c1-bridge",
+                "x": 1660,
+                "y": 525,
+                "w": 540,
+                "h": 22,
+                "kind": "bridge",
+                "triggerId": "a1-c1-br"
               },
               {
-                "id": "a1-c1-cr2",
-                "x": 1590,
-                "y": 429,
-                "w": 36,
-                "h": 36,
-                "kind": "breakable",
-                "qReward": "boost"
-              },
-              {
-                "id": "a1-c1-cr3",
-                "x": 1570,
-                "y": 391,
-                "w": 36,
-                "h": 36,
-                "kind": "breakable",
-                "qReward": "shield"
+                "id": "a1-c1-out",
+                "x": 2205,
+                "y": 525,
+                "w": 185,
+                "h": 24,
+                "kind": "solid"
               },
               {
                 "id": "a1-c1-top",
-                "x": 1660,
-                "y": 350,
-                "w": 145,
+                "x": 2230,
+                "y": 437,
+                "w": 135,
                 "h": 22,
                 "kind": "solid"
               },
               {
                 "id": "a1-c2-in",
-                "x": 1905,
-                "y": 400,
+                "x": 2450,
+                "y": 453,
                 "w": 135,
                 "h": 26,
                 "kind": "bounce"
               },
               {
-                "id": "a1-c2-w1",
-                "x": 2090,
-                "y": 362,
-                "w": 52,
-                "h": 165,
+                "id": "a1-c2-floor",
+                "x": 2595,
+                "y": 471,
+                "w": 195,
+                "h": 26,
                 "kind": "solid"
               },
               {
-                "id": "a1-c2-floor",
-                "x": 2147,
-                "y": 435,
-                "w": 108,
-                "h": 24,
-                "kind": "bounce"
-              },
-              {
-                "id": "a1-c2-w2",
-                "x": 2260,
-                "y": 202,
-                "w": 54,
+                "id": "a1-c2-wl",
+                "x": 2630,
+                "y": 197,
+                "w": 46,
                 "h": 200,
                 "kind": "solid"
               },
               {
-                "id": "a1-c2-w3",
-                "x": 2390,
-                "y": 265,
-                "w": 54,
-                "h": 170,
+                "id": "a1-c2-wr",
+                "x": 2792,
+                "y": 245,
+                "w": 46,
+                "h": 200,
                 "kind": "solid"
               },
               {
                 "id": "a1-c2-out",
-                "x": 2520,
-                "y": 325,
+                "x": 2885,
+                "y": 285,
                 "w": 185,
                 "h": 26,
                 "kind": "solid"
               },
               {
                 "id": "a1-c3-in",
-                "x": 2765,
+                "x": 3130,
                 "y": 340,
                 "w": 140,
                 "h": 24,
@@ -4098,7 +4057,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-c3-cr1",
-                "x": 2915,
+                "x": 3280,
                 "y": 340,
                 "w": 36,
                 "h": 36,
@@ -4107,7 +4066,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-c3-cr2",
-                "x": 2957,
+                "x": 3322,
                 "y": 340,
                 "w": 36,
                 "h": 36,
@@ -4116,7 +4075,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-c3-wall",
-                "x": 3003,
+                "x": 3368,
                 "y": 168,
                 "w": 46,
                 "h": 200,
@@ -4124,7 +4083,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-c3-pit",
-                "x": 2910,
+                "x": 3275,
                 "y": 495,
                 "w": 335,
                 "h": 26,
@@ -4132,7 +4091,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-c3-bnc",
-                "x": 3167,
+                "x": 3532,
                 "y": 479,
                 "w": 62,
                 "h": 16,
@@ -4140,7 +4099,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-c3-out",
-                "x": 3300,
+                "x": 3665,
                 "y": 407,
                 "w": 180,
                 "h": 26,
@@ -4148,7 +4107,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-c4-in",
-                "x": 3540,
+                "x": 3905,
                 "y": 365,
                 "w": 200,
                 "h": 26,
@@ -4156,7 +4115,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-c4-bst",
-                "x": 3630,
+                "x": 3995,
                 "y": 351,
                 "w": 96,
                 "h": 14,
@@ -4164,7 +4123,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-c4-sky1",
-                "x": 3912,
+                "x": 4277,
                 "y": 293,
                 "w": 210,
                 "h": 22,
@@ -4172,7 +4131,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-c4-cr1",
-                "x": 3932,
+                "x": 4297,
                 "y": 257,
                 "w": 36,
                 "h": 36,
@@ -4181,7 +4140,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-c4-cr2",
-                "x": 3932,
+                "x": 4297,
                 "y": 219,
                 "w": 36,
                 "h": 36,
@@ -4190,7 +4149,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-c4-bst2",
-                "x": 4016,
+                "x": 4381,
                 "y": 279,
                 "w": 86,
                 "h": 14,
@@ -4198,7 +4157,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-c4-sky2",
-                "x": 4327,
+                "x": 4692,
                 "y": 279,
                 "w": 145,
                 "h": 22,
@@ -4206,15 +4165,15 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-c4-out",
-                "x": 4525,
+                "x": 4890,
                 "y": 349,
                 "w": 185,
                 "h": 26,
-                "kind": "solid"
+                "kind": "bounce"
               },
               {
                 "id": "a1-goalplat",
-                "x": 4780,
+                "x": 5145,
                 "y": 364,
                 "w": 300,
                 "h": 32,
@@ -4225,29 +4184,29 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
             "enemies": [
               {
                 "id": "a1-e0",
-                "x": 4593,
-                "y": 301,
+                "x": 1293,
+                "y": 382,
                 "w": 48,
                 "h": 48,
-                "speed": 62,
-                "range": 58,
+                "speed": 70,
+                "range": 53,
                 "fly": false,
                 "behavior": "patrol"
               },
               {
                 "id": "a1-e1",
-                "x": 1293,
-                "y": 382,
+                "x": 2668,
+                "y": 423,
                 "w": 48,
                 "h": 48,
-                "speed": 69,
-                "range": 53,
+                "speed": 62,
+                "range": 63,
                 "fly": false,
-                "behavior": "hop"
+                "behavior": "patrol"
               },
               {
                 "id": "a1-ef2",
-                "x": 411,
+                "x": 471,
                 "y": 445,
                 "w": 48,
                 "h": 48,
@@ -4270,63 +4229,71 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-i2",
-                "x": 1655,
-                "y": 431
+                "x": 1608,
+                "y": 491
               },
               {
                 "id": "a1-i3",
-                "x": 3077,
+                "x": 3442,
                 "y": 461
               },
               {
                 "id": "a1-i4",
-                "x": 3590,
+                "x": 3955,
                 "y": 331
               },
               {
                 "id": "a1-i5",
-                "x": 4399,
+                "x": 4764,
                 "y": 245
               },
               {
                 "id": "a1-i6",
-                "x": 4855,
+                "x": 5220,
                 "y": 330
               }
             ],
             "checkpoints": [
               {
                 "id": "a1-cp1",
-                "x": 2603,
-                "y": 325
+                "x": 2288,
+                "y": 525
               },
               {
                 "id": "a1-cp2",
-                "x": 3381,
+                "x": 3746,
                 "y": 407
+              }
+            ],
+            "switches": [
+              {
+                "id": "a1-c1-sw",
+                "x": 1530,
+                "y": 525,
+                "targetId": "a1-c1-br"
               }
             ],
             "chests": [
               {
                 "id": "a1-c1-ch",
-                "x": 1733,
-                "y": 350,
-                "reward": "coins"
+                "x": 2297,
+                "y": 437,
+                "reward": "shield"
               },
               {
                 "id": "a1-c2-ch",
-                "x": 2287,
-                "y": 202,
+                "x": 2975,
+                "y": 285,
                 "reward": "shield"
               }
             ],
             "twist": "trampoline_chaos",
-            "storyBubble": "Прыг-скок по батутам!"
+            "storyBubble": "Выше на батутах!"
           },
           {
             "index": 2,
-            "title": "Башня Торта",
-            "introLine": "Оттолкнись от кремовых стен и доберись до кубка!",
+            "title": "Торт-Башня",
+            "introLine": "Найди ключ от верхних ворот и забери Золотой Кубок!",
             "archetype": "tower",
             "biome": "candy",
             "skyTop": "#FBCFE8",
@@ -4335,68 +4302,68 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
             "groundBody": "#9D174D",
             "platColor": "#FB7185",
             "worldWidth": 1120,
-            "worldHeight": 1992,
+            "worldHeight": 2035,
             "spawn": {
-              "x": 95,
-              "y": 1852
+              "x": 985,
+              "y": 1895
             },
             "goal": {
-              "x": 493,
+              "x": 668,
               "y": 116
             },
             "platforms": [
               {
                 "id": "a2-base",
                 "x": 0,
-                "y": 1912,
+                "y": 1955,
                 "w": 1120,
                 "h": 80,
                 "kind": "solid"
               },
               {
                 "id": "a2-t0",
-                "x": 95,
-                "y": 1800,
+                "x": 815,
+                "y": 1843,
                 "w": 210,
                 "h": 22,
                 "kind": "solid"
               },
               {
                 "id": "a2-t1",
-                "x": 368,
-                "y": 1688,
+                "x": 568,
+                "y": 1731,
                 "w": 185,
                 "h": 22,
                 "kind": "solid"
               },
               {
                 "id": "a2-t2",
-                "x": 105,
-                "y": 1576,
+                "x": 805,
+                "y": 1619,
                 "w": 210,
                 "h": 22,
                 "kind": "solid"
               },
               {
                 "id": "a2-t3",
-                "x": 378,
-                "y": 1464,
+                "x": 558,
+                "y": 1507,
                 "w": 185,
                 "h": 22,
                 "kind": "solid"
               },
               {
                 "id": "a2-t4",
-                "x": 658,
-                "y": 1278,
+                "x": 278,
+                "y": 1321,
                 "w": 185,
                 "h": 22,
                 "kind": "solid"
               },
               {
                 "id": "a2-t5",
-                "x": 788,
-                "y": 1166,
+                "x": 148,
+                "y": 1209,
                 "w": 185,
                 "h": 22,
                 "kind": "moving",
@@ -4406,31 +4373,31 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a2-t6",
-                "x": 628,
-                "y": 1054,
+                "x": 308,
+                "y": 1097,
                 "w": 185,
                 "h": 22,
                 "kind": "solid"
               },
               {
                 "id": "a2-tb6",
-                "x": 690,
-                "y": 1038,
+                "x": 370,
+                "y": 1081,
                 "w": 62,
                 "h": 16,
                 "kind": "bounce"
               },
               {
                 "id": "a2-t7",
-                "x": 368,
+                "x": 568,
                 "y": 852,
                 "w": 185,
                 "h": 22,
-                "kind": "solid"
+                "kind": "crumbling"
               },
               {
                 "id": "a2-t8",
-                "x": 618,
+                "x": 318,
                 "y": 740,
                 "w": 185,
                 "h": 22,
@@ -4438,7 +4405,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a2-t9",
-                "x": 358,
+                "x": 578,
                 "y": 628,
                 "w": 185,
                 "h": 22,
@@ -4449,7 +4416,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a2-t10",
-                "x": 628,
+                "x": 308,
                 "y": 516,
                 "w": 185,
                 "h": 22,
@@ -4457,7 +4424,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a2-t11",
-                "x": 293,
+                "x": 643,
                 "y": 404,
                 "w": 185,
                 "h": 22,
@@ -4465,7 +4432,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a2-tbst11",
-                "x": 344,
+                "x": 694,
                 "y": 390,
                 "w": 84,
                 "h": 14,
@@ -4473,31 +4440,55 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a2-t12",
-                "x": 688,
+                "x": 248,
                 "y": 292,
                 "w": 185,
                 "h": 22,
                 "kind": "solid"
               },
               {
+                "id": "a2-tbc0",
+                "x": 889,
+                "y": 1827,
+                "w": 62,
+                "h": 16,
+                "kind": "bounce"
+              },
+              {
+                "id": "a2-tbc1",
+                "x": 630,
+                "y": 1715,
+                "w": 62,
+                "h": 16,
+                "kind": "bounce"
+              },
+              {
+                "id": "a2-tbc10",
+                "x": 370,
+                "y": 500,
+                "w": 62,
+                "h": 16,
+                "kind": "bounce"
+              },
+              {
                 "id": "a2-twm0",
-                "x": 377,
-                "y": 1230,
+                "x": 566,
+                "y": 1273,
                 "w": 44,
                 "h": 188,
                 "kind": "solid"
               },
               {
                 "id": "a2-twm1",
-                "x": 511,
-                "y": 1230,
+                "x": 700,
+                "y": 1273,
                 "w": 44,
                 "h": 188,
                 "kind": "solid"
               },
               {
                 "id": "a2-top",
-                "x": 303,
+                "x": 478,
                 "y": 180,
                 "w": 340,
                 "h": 26,
@@ -4505,16 +4496,16 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a2-tw1",
-                "x": 648,
-                "y": 1676,
+                "x": 328,
+                "y": 1719,
                 "w": 145,
                 "h": 22,
                 "kind": "solid"
               },
               {
                 "id": "a2-tqb1",
-                "x": 698,
-                "y": 1574,
+                "x": 378,
+                "y": 1617,
                 "w": 46,
                 "h": 36,
                 "kind": "qblock",
@@ -4522,7 +4513,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a2-twall0",
-                "x": 879,
+                "x": 198,
                 "y": 613,
                 "w": 44,
                 "h": 175,
@@ -4530,7 +4521,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a2-twall1",
-                "x": 889,
+                "x": 188,
                 "y": 379,
                 "w": 44,
                 "h": 185,
@@ -4538,8 +4529,8 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a2-tcr1",
-                "x": 133,
-                "y": 1540,
+                "x": 833,
+                "y": 1583,
                 "w": 36,
                 "h": 36,
                 "kind": "breakable",
@@ -4547,8 +4538,8 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a2-tcr2",
-                "x": 173,
-                "y": 1540,
+                "x": 873,
+                "y": 1583,
                 "w": 36,
                 "h": 36,
                 "kind": "breakable",
@@ -4559,8 +4550,8 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
             "enemies": [
               {
                 "id": "a2-ef0",
-                "x": 190,
-                "y": 1695,
+                "x": 860,
+                "y": 1738,
                 "w": 48,
                 "h": 48,
                 "speed": 60,
@@ -4570,8 +4561,8 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a2-ef1",
-                "x": 406,
-                "y": 1583,
+                "x": 675,
+                "y": 1626,
                 "w": 48,
                 "h": 48,
                 "speed": 60,
@@ -4584,45 +4575,25 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               {
                 "id": "a2-i0",
                 "x": 560,
-                "y": 1878
-              },
-              {
-                "id": "a2-i1",
-                "x": 262,
-                "y": 1542
-              },
-              {
-                "id": "a2-i2",
-                "x": 470,
-                "y": 1430
-              },
-              {
-                "id": "a2-i3",
-                "x": 460,
-                "y": 818
-              },
-              {
-                "id": "a2-i4",
-                "x": 388,
-                "y": 146
+                "y": 1921
               }
             ],
             "checkpoints": [
               {
                 "id": "a2-tcp1",
-                "x": 741,
-                "y": 1278
+                "x": 361,
+                "y": 1321
               },
               {
                 "id": "a2-tcp2",
-                "x": 711,
+                "x": 337,
                 "y": 516
               }
             ],
             "updrafts": [
               {
                 "id": "a2-tup1",
-                "x": 1016,
+                "x": 28,
                 "y": 404,
                 "w": 76,
                 "h": 360,
@@ -4632,12 +4603,12 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
             "keys": [
               {
                 "id": "a2-tk1",
-                "x": 711,
+                "x": 411,
                 "y": 698
               }
             ],
-            "twist": "classic",
-            "storyBubble": "К вершине торта!"
+            "twist": "trampoline_chaos",
+            "storyBubble": "Кубок наверху!"
           }
         ]
       }
@@ -4647,36 +4618,36 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
     "id": "sample-sticker-pirate-fox",
     "definition": {
       "mode": "platformer",
-      "subgenre": "jumper",
+      "subgenre": "classic",
       "title": "Лис-Пират: Золотой Флаг",
-      "summary": "Отважный лис в треуголке ищет сундуки с монетами в жаркой пустыне и лавовых пещерах.",
-      "introLine": "Капитан Лис выходит на охоту за сокровищами древнего острова!",
-      "victoryLine": "Флаг поднят! Лис-Пират стал самым главным капитаном!",
+      "summary": "Лис-Пират спасается от поднимающейся лавы, пробивается мимо пушек и побеждает Главного Голема.",
+      "introLine": "Капитан Лис выходит на горячий берег за сокровищами!",
+      "victoryLine": "Сокровища острова найдены, флаг капитана поднят!",
       "genre": "Стикер-платформер",
       "themeId": "pirates",
-      "accentColor": "#F97316",
-      "coverArt": "dino",
-      "controlsHint": "Стик — бег и удар вниз, A — двойной прыжок и от стен, B — рывок",
+      "accentColor": "#F59E0B",
+      "coverArt": "tower",
+      "controlsHint": "Стик — бег и удар вниз, A — двойной прыжок и от стен, B — действие",
       "difficulty": "normal",
       "palette": {
         "sky": "#FDE68A",
         "ground": "#F59E0B",
         "platform": "#D97706",
-        "accent": "#F97316",
-        "hazard": "#DC2626"
+        "accent": "#F59E0B",
+        "hazard": "#EF4444"
       },
       "hero": {
         "name": "Лис-Пират",
         "sprite": "pirate",
         "color": "#F97316",
-        "speed": 82,
-        "jumpForce": 158,
+        "speed": 80,
+        "jumpForce": 160,
         "gravity": 320,
         "maxJumps": 1,
         "dashEnabled": true,
         "action": "dash",
-        "hat": "pirate_hat",
-        "accessory": "cape"
+        "hat": "none",
+        "accessory": "none"
       },
       "stickerPlatformer": {
         "version": 2,
@@ -4685,9 +4656,9 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
         "speed": 265,
         "jumpPower": 562,
         "gravity": 1280,
-        "levelSeed": 1500,
-        "twist": "boss_rush",
-        "ambient": "adventure",
+        "levelSeed": 9600,
+        "twist": "floor_is_lava",
+        "ambient": "volcano",
         "lives": 3,
         "victoryLine": "Сокровища острова найдены, флаг капитана поднят!",
         "sprites": {
@@ -4695,7 +4666,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
           "enemySvg": "<svg viewBox=\"0 0 64 64\"><ellipse cx=\"32\" cy=\"56\" rx=\"16\" ry=\"3.2\" fill=\"#1F2329\" opacity=\"0.16\"/><polygon points=\"16,18 32,10 48,18 52,38 42,50 22,50 12,38\" fill=\"#57534E\" stroke=\"#1F2329\" stroke-width=\"2.5\" stroke-linejoin=\"round\"/><rect x=\"20\" y=\"24\" width=\"8\" height=\"6\" rx=\"2\" fill=\"#FB923C\" stroke=\"#1F2329\" stroke-width=\"1.6\"/><rect x=\"36\" y=\"24\" width=\"8\" height=\"6\" rx=\"2\" fill=\"#FB923C\" stroke=\"#1F2329\" stroke-width=\"1.6\"/><circle cx=\"24\" cy=\"27\" r=\"1.4\" fill=\"#FEF08A\"/><circle cx=\"40\" cy=\"27\" r=\"1.4\" fill=\"#FEF08A\"/><path d=\"M24 38 L32 34 L40 38\" fill=\"none\" stroke=\"#F97316\" stroke-width=\"3\" stroke-linecap=\"round\"/></svg>",
           "itemSvg": "<svg viewBox=\"0 0 64 64\"><circle cx=\"32\" cy=\"32\" r=\"19\" fill=\"#FACC15\" stroke=\"#1F2329\" stroke-width=\"2.6\"/><circle cx=\"32\" cy=\"32\" r=\"12.5\" fill=\"#FEF08A\" stroke=\"#CA8A04\" stroke-width=\"2\"/><rect x=\"29.5\" y=\"24\" width=\"5\" height=\"16\" rx=\"2\" fill=\"#CA8A04\"/></svg>",
           "goalSvg": "<svg viewBox=\"0 0 64 64\"><rect x=\"16\" y=\"10\" width=\"5\" height=\"46\" rx=\"2\" fill=\"#1E293B\" stroke=\"#1F2329\" stroke-width=\"2.1\"/><path d=\"M21 12 L52 20 L21 32 Z\" fill=\"#10B981\" stroke=\"#1F2329\" stroke-width=\"2.5\" stroke-linejoin=\"round\"/><ellipse cx=\"18.5\" cy=\"56\" rx=\"8\" ry=\"3\" fill=\"#64748B\" stroke=\"#1F2329\" stroke-width=\"2\"/></svg>",
-          "bossSvg": "<svg viewBox=\"0 0 64 64\"><ellipse cx=\"32\" cy=\"58\" rx=\"15\" ry=\"3.5\" fill=\"#111827\" opacity=\"0.18\"/><rect x=\"21\" y=\"40\" width=\"22\" height=\"12\" rx=\"3\" fill=\"#94A3B8\" stroke=\"#111827\" stroke-width=\"2.2\"/><rect x=\"17\" y=\"13\" width=\"30\" height=\"25\" rx=\"10\" fill=\"#57534E\" stroke=\"#111827\" stroke-width=\"2.8\"/><rect x=\"19\" y=\"38\" width=\"26\" height=\"14\" rx=\"5\" fill=\"#FB923C\" stroke=\"#111827\" stroke-width=\"2.6\"/><line x1=\"32\" y1=\"38\" x2=\"32\" y2=\"52\" stroke=\"#111827\" stroke-width=\"2\"/><circle cx=\"26\" cy=\"26\" r=\"3.4\" fill=\"#FFFFFF\" stroke=\"#111827\" stroke-width=\"2\"/><circle cx=\"38\" cy=\"26\" r=\"3.4\" fill=\"#FFFFFF\" stroke=\"#111827\" stroke-width=\"2\"/><circle cx=\"27\" cy=\"26\" r=\"1.6\" fill=\"#111827\"/><circle cx=\"39\" cy=\"26\" r=\"1.6\" fill=\"#111827\"/><path d=\"M22 21 L29 24 M42 21 L35 24\" stroke=\"#111827\" stroke-width=\"2.2\" stroke-linecap=\"round\"/><path d=\"M27 34 Q32 31 37 34\" fill=\"none\" stroke=\"#111827\" stroke-width=\"2.2\" stroke-linecap=\"round\"/><path d=\"M21 17 Q14 9 19 4 Q23 9 25 15 Z\" fill=\"#DC2626\" stroke=\"#111827\" stroke-width=\"2.2\" stroke-linejoin=\"round\"/><path d=\"M43 17 Q50 9 45 4 Q41 9 39 15 Z\" fill=\"#DC2626\" stroke=\"#111827\" stroke-width=\"2.2\" stroke-linejoin=\"round\"/><line x1=\"49\" y1=\"45\" x2=\"53\" y2=\"23\" stroke=\"#92400E\" stroke-width=\"2.8\" stroke-linecap=\"round\"/><rect x=\"45\" y=\"16\" width=\"14\" height=\"9\" rx=\"2.5\" fill=\"#64748B\" stroke=\"#111827\" stroke-width=\"2.2\"/></svg>",
+          "bossSvg": "<svg viewBox=\"0 0 64 64\"><ellipse cx=\"32\" cy=\"58\" rx=\"15\" ry=\"3.5\" fill=\"#111827\" opacity=\"0.18\"/><rect x=\"21\" y=\"40\" width=\"22\" height=\"12\" rx=\"3\" fill=\"#94A3B8\" stroke=\"#111827\" stroke-width=\"2.2\"/><path d=\"M13 42 Q14 17 32 17 Q50 17 51 42 Q51 50 32 50 Q13 50 13 42 Z\" fill=\"#F472B6\" stroke=\"#111827\" stroke-width=\"2.8\"/><ellipse cx=\"25\" cy=\"24\" rx=\"5\" ry=\"2.5\" fill=\"#FFFFFF\" opacity=\"0.55\"/><circle cx=\"26\" cy=\"32\" r=\"3.4\" fill=\"#FFFFFF\" stroke=\"#111827\" stroke-width=\"2\"/><circle cx=\"38\" cy=\"32\" r=\"3.4\" fill=\"#FFFFFF\" stroke=\"#111827\" stroke-width=\"2\"/><circle cx=\"27\" cy=\"32\" r=\"1.6\" fill=\"#111827\"/><circle cx=\"39\" cy=\"32\" r=\"1.6\" fill=\"#111827\"/><path d=\"M22 27 L29 30 M42 27 L35 30\" stroke=\"#111827\" stroke-width=\"2.2\" stroke-linecap=\"round\"/><path d=\"M27 40 Q32 37 37 40\" fill=\"none\" stroke=\"#111827\" stroke-width=\"2.2\" stroke-linecap=\"round\"/><path d=\"M21 17 Q14 9 19 4 Q23 9 25 15 Z\" fill=\"#DC2626\" stroke=\"#111827\" stroke-width=\"2.2\" stroke-linejoin=\"round\"/><path d=\"M43 17 Q50 9 45 4 Q41 9 39 15 Z\" fill=\"#DC2626\" stroke=\"#111827\" stroke-width=\"2.2\" stroke-linejoin=\"round\"/><line x1=\"51\" y1=\"46\" x2=\"51\" y2=\"18\" stroke=\"#FACC15\" stroke-width=\"2.8\" stroke-linecap=\"round\"/><path d=\"M46 21 V15 M51 20 V13 M56 21 V15 M46 21 H56\" fill=\"none\" stroke=\"#FACC15\" stroke-width=\"2.4\" stroke-linecap=\"round\"/></svg>",
           "heroLabel": "Лис-Пират",
           "enemyLabel": "Каменный голем",
           "itemLabel": "Дублон",
@@ -4706,7 +4677,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
           {
             "index": 0,
             "title": "Песчаный берег",
-            "introLine": "Собери золотые дублоны и обогни големов!",
+            "introLine": "Рывком пробивайся к дублонам и не попадись под пушки!",
             "archetype": "run",
             "biome": "desert",
             "skyTop": "#FDE68A",
@@ -4714,15 +4685,15 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
             "groundTop": "#F59E0B",
             "groundBody": "#92400E",
             "platColor": "#D97706",
-            "worldWidth": 4675,
+            "worldWidth": 4560,
             "worldHeight": 640,
             "spawn": {
               "x": 75,
               "y": 500
             },
             "goal": {
-              "x": 4560,
-              "y": 292
+              "x": 4445,
+              "y": 281
             },
             "platforms": [
               {
@@ -4734,115 +4705,104 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
                 "kind": "solid"
               },
               {
-                "id": "a0-c0-g",
+                "id": "a0-c0-launch",
                 "x": 405,
-                "y": 547,
-                "w": 330,
+                "y": 536,
+                "w": 200,
                 "h": 26,
                 "kind": "solid"
               },
               {
-                "id": "a0-c0-qb1",
-                "x": 480,
-                "y": 445,
-                "w": 46,
-                "h": 36,
-                "kind": "qblock",
-                "qReward": "coins"
+                "id": "a0-c0-boost",
+                "x": 465,
+                "y": 522,
+                "w": 96,
+                "h": 14,
+                "kind": "boost"
               },
               {
-                "id": "a0-c0-qb2",
-                "x": 585,
-                "y": 445,
-                "w": 46,
-                "h": 36,
-                "kind": "qblock",
-                "qReward": "heart"
-              },
-              {
-                "id": "a0-c0-top",
-                "x": 505,
-                "y": 367,
-                "w": 140,
-                "h": 22,
+                "id": "a0-c0-land",
+                "x": 685,
+                "y": 512,
+                "w": 210,
+                "h": 28,
                 "kind": "solid"
               },
               {
-                "id": "a0-c1-bot",
-                "x": 800,
-                "y": 481,
-                "w": 335,
+                "id": "a0-c1-in",
+                "x": 955,
+                "y": 466,
+                "w": 145,
                 "h": 26,
                 "kind": "solid"
               },
               {
                 "id": "a0-c1-step",
-                "x": 830,
-                "y": 413,
-                "w": 115,
+                "x": 1207,
+                "y": 341,
+                "w": 150,
                 "h": 22,
                 "kind": "solid"
               },
               {
-                "id": "a0-c1-vault",
-                "x": 965,
-                "y": 347,
-                "w": 168,
+                "id": "a0-c1-pk",
+                "x": 1465,
+                "y": 271,
+                "w": 155,
                 "h": 22,
                 "kind": "solid"
               },
               {
-                "id": "a0-c1-qb",
-                "x": 980,
-                "y": 243,
-                "w": 46,
-                "h": 36,
-                "kind": "qblock",
-                "qReward": "shield"
+                "id": "a0-c1-out",
+                "x": 1675,
+                "y": 371,
+                "w": 170,
+                "h": 26,
+                "kind": "solid"
               },
               {
                 "id": "a0-c2-in",
-                "x": 1195,
-                "y": 410,
+                "x": 1905,
+                "y": 384,
                 "w": 140,
                 "h": 26,
                 "kind": "solid"
               },
               {
                 "id": "a0-c2-w1",
-                "x": 1410,
-                "y": 368,
+                "x": 2120,
+                "y": 342,
                 "w": 58,
                 "h": 155,
                 "kind": "solid"
               },
               {
                 "id": "a0-c2-w2",
-                "x": 1553,
-                "y": 322,
+                "x": 2263,
+                "y": 296,
                 "w": 62,
                 "h": 185,
                 "kind": "solid"
               },
               {
                 "id": "a0-c2-w3",
-                "x": 1700,
-                "y": 364,
+                "x": 2410,
+                "y": 338,
                 "w": 58,
                 "h": 160,
                 "kind": "solid"
               },
               {
                 "id": "a0-c2-out",
-                "x": 1840,
-                "y": 410,
+                "x": 2550,
+                "y": 384,
                 "w": 185,
                 "h": 26,
                 "kind": "solid"
               },
               {
                 "id": "a0-c3-in",
-                "x": 2085,
+                "x": 2795,
                 "y": 390,
                 "w": 150,
                 "h": 24,
@@ -4850,7 +4810,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a0-c3-pit",
-                "x": 2243,
+                "x": 2953,
                 "y": 515,
                 "w": 325,
                 "h": 26,
@@ -4858,7 +4818,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a0-c3-cr1",
-                "x": 2295,
+                "x": 3005,
                 "y": 479,
                 "w": 36,
                 "h": 36,
@@ -4867,7 +4827,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a0-c3-cr2",
-                "x": 2335,
+                "x": 3045,
                 "y": 479,
                 "w": 36,
                 "h": 36,
@@ -4876,7 +4836,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a0-c3-cr3",
-                "x": 2375,
+                "x": 3085,
                 "y": 479,
                 "w": 36,
                 "h": 36,
@@ -4885,7 +4845,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a0-c3-cr4",
-                "x": 2335,
+                "x": 3045,
                 "y": 441,
                 "w": 36,
                 "h": 36,
@@ -4894,7 +4854,7 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a0-c3-bnc",
-                "x": 2487,
+                "x": 3197,
                 "y": 499,
                 "w": 62,
                 "h": 16,
@@ -4902,72 +4862,65 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a0-c3-out",
-                "x": 2620,
+                "x": 3330,
                 "y": 427,
                 "w": 180,
                 "h": 26,
                 "kind": "solid"
               },
               {
-                "id": "a0-c4-launch",
-                "x": 2865,
+                "id": "a0-c4-in",
+                "x": 3570,
+                "y": 380,
+                "w": 175,
+                "h": 26,
+                "kind": "solid"
+              },
+              {
+                "id": "a0-c4-bnc",
+                "x": 3655,
                 "y": 364,
-                "w": 200,
-                "h": 26,
-                "kind": "solid"
+                "w": 64,
+                "h": 16,
+                "kind": "bounce"
               },
               {
-                "id": "a0-c4-boost",
-                "x": 2925,
-                "y": 350,
-                "w": 96,
-                "h": 14,
-                "kind": "boost"
-              },
-              {
-                "id": "a0-c4-land",
-                "x": 3145,
-                "y": 340,
-                "w": 210,
-                "h": 28,
-                "kind": "solid"
-              },
-              {
-                "id": "a0-c5-in",
-                "x": 3415,
-                "y": 436,
-                "w": 145,
-                "h": 26,
-                "kind": "solid"
-              },
-              {
-                "id": "a0-c5-step",
-                "x": 3667,
-                "y": 311,
-                "w": 150,
-                "h": 22,
-                "kind": "solid"
-              },
-              {
-                "id": "a0-c5-pk",
-                "x": 3925,
-                "y": 241,
+                "id": "a0-c4-mid",
+                "x": 3785,
+                "y": 270,
                 "w": 155,
                 "h": 22,
                 "kind": "solid"
               },
               {
-                "id": "a0-c5-out",
-                "x": 4135,
-                "y": 341,
-                "w": 170,
+                "id": "a0-c4-sky",
+                "x": 3785,
+                "y": 165,
+                "w": 155,
+                "h": 22,
+                "kind": "solid"
+              },
+              {
+                "id": "a0-c4-out",
+                "x": 4005,
+                "y": 330,
+                "w": 185,
                 "h": 26,
                 "kind": "solid"
               },
               {
+                "id": "a0-c4-outcr",
+                "x": 4085,
+                "y": 294,
+                "w": 36,
+                "h": 36,
+                "kind": "breakable",
+                "qReward": "coins"
+              },
+              {
                 "id": "a0-goalplat",
-                "x": 4375,
-                "y": 356,
+                "x": 4260,
+                "y": 345,
                 "w": 300,
                 "h": 32,
                 "kind": "solid"
@@ -4977,34 +4930,34 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
             "enemies": [
               {
                 "id": "a0-e0",
-                "x": 1025,
-                "y": 299,
+                "x": 1736,
+                "y": 323,
                 "w": 48,
                 "h": 48,
-                "speed": 79,
-                "range": 50,
+                "speed": 88,
+                "range": 51,
                 "fly": false,
                 "behavior": "patrol"
               },
               {
                 "id": "a0-e1",
-                "x": 3718,
-                "y": 263,
+                "x": 3838,
+                "y": 222,
                 "w": 48,
                 "h": 48,
-                "speed": 84,
-                "range": 41,
+                "speed": 79,
+                "range": 43,
                 "fly": false,
-                "behavior": "patrol"
+                "behavior": "shooter"
               },
               {
                 "id": "a0-e2",
-                "x": 4196,
-                "y": 293,
+                "x": 1518,
+                "y": 223,
                 "w": 48,
                 "h": 48,
-                "speed": 86,
-                "range": 51,
+                "speed": 83,
+                "range": 43,
                 "fly": false,
                 "behavior": "patrol"
               }
@@ -5017,80 +4970,75 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a0-i1",
-                "x": 575,
-                "y": 333
+                "x": 790,
+                "y": 478
               },
               {
                 "id": "a0-i2",
-                "x": 967,
-                "y": 447
+                "x": 1027,
+                "y": 432
               },
               {
                 "id": "a0-i3",
-                "x": 887,
-                "y": 379
+                "x": 1282,
+                "y": 307
               },
               {
                 "id": "a0-i4",
-                "x": 1265,
-                "y": 376
+                "x": 1975,
+                "y": 350
               },
               {
                 "id": "a0-i5",
-                "x": 2160,
+                "x": 2870,
                 "y": 356
               },
               {
                 "id": "a0-i6",
-                "x": 2444,
+                "x": 3154,
                 "y": 481
               },
               {
                 "id": "a0-i7",
-                "x": 2710,
-                "y": 393
+                "x": 3613,
+                "y": 346
               },
               {
                 "id": "a0-i8",
-                "x": 3487,
-                "y": 402
+                "x": 4051,
+                "y": 296
               },
               {
                 "id": "a0-i9",
-                "x": 4002,
-                "y": 207
-              },
-              {
-                "id": "a0-i10",
-                "x": 4450,
-                "y": 322
+                "x": 4335,
+                "y": 311
               }
             ],
             "checkpoints": [
               {
                 "id": "a0-cp1",
-                "x": 1923,
-                "y": 410
+                "x": 2633,
+                "y": 384
               },
               {
                 "id": "a0-cp2",
-                "x": 3239,
-                "y": 340
+                "x": 3411,
+                "y": 427
               }
             ],
             "updrafts": [
               {
-                "id": "a0-c5-up1",
-                "x": 3575,
-                "y": 299,
+                "id": "a0-c1-up1",
+                "x": 1115,
+                "y": 329,
                 "w": 74,
                 "h": 197,
                 "power": 1540
               },
               {
-                "id": "a0-c5-up2",
-                "x": 3833,
-                "y": 227,
+                "id": "a0-c1-up2",
+                "x": 1373,
+                "y": 257,
                 "w": 74,
                 "h": 158,
                 "power": 1520
@@ -5099,18 +5047,24 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
             "chests": [
               {
                 "id": "a0-c2-ch",
-                "x": 1584,
-                "y": 322,
+                "x": 2294,
+                "y": 296,
                 "reward": "shield"
+              },
+              {
+                "id": "a0-c4-ch",
+                "x": 3862,
+                "y": 165,
+                "reward": "heart"
               }
             ],
             "twist": "classic",
-            "storyBubble": "Вперёд, капитан!"
+            "storyBubble": "Вперёд за кладом!"
           },
           {
             "index": 1,
-            "title": "Скала Капитана",
-            "introLine": "Поднимись по скалам к пиратской вышке!",
+            "title": "Вулкан Капитана",
+            "introLine": "Лава поднимается снизу — хватай ключ и беги наверх!",
             "archetype": "tower",
             "biome": "desert",
             "skyTop": "#FDE68A",
@@ -5355,10 +5309,10 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
                 "y": 1634,
                 "w": 48,
                 "h": 48,
-                "speed": 88,
+                "speed": 83,
                 "range": 58,
                 "fly": false,
-                "behavior": "patrol"
+                "behavior": "shooter"
               },
               {
                 "id": "a1-e1",
@@ -5366,21 +5320,21 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
                 "y": 236,
                 "w": 48,
                 "h": 48,
-                "speed": 88,
+                "speed": 83,
                 "range": 58,
                 "fly": false,
                 "behavior": "hop"
               },
               {
                 "id": "a1-ef2",
-                "x": 189,
-                "y": 1681,
+                "x": 190,
+                "y": 1473,
                 "w": 48,
                 "h": 48,
                 "speed": 78,
                 "range": 56,
                 "fly": true,
-                "behavior": "fly"
+                "behavior": "shooter"
               }
             ],
             "items": [
@@ -5391,8 +5345,8 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
               },
               {
                 "id": "a1-i1",
-                "x": 262,
-                "y": 1544
+                "x": 200,
+                "y": 1752
               },
               {
                 "id": "a1-i2",
@@ -5451,13 +5405,14 @@ export const SAMPLE_GAME_ENTRIES: SampleGameEntry[] = [
                 "phase": 0.5
               }
             ],
-            "twist": "classic",
-            "storyBubble": "По скалам вверх!"
+            "twist": "floor_is_lava",
+            "storyBubble": "Лава поднимается!",
+            "lavaSpeed": 21
           },
           {
             "index": 2,
             "title": "Пещера Голема",
-            "introLine": "Подлови Главного Голема после тарана и атакуй рывком!",
+            "introLine": "Уворачивайся от тарана Главного Голема и бей сверху!",
             "archetype": "boss",
             "biome": "castle",
             "skyTop": "#CBD5E1",

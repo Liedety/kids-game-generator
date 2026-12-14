@@ -492,4 +492,56 @@ describe("health, SQLite, CORS, and auth (ФТ-1)", () => {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
+
+  it("requires valid 4-digit PIN to delete account and cascades deletion", async () => {
+    const app = await buildApp({
+      config: { databasePath: ":memory:" },
+    });
+
+    try {
+      const regRes = await app.inject({
+        method: "POST",
+        url: "/api/auth/register-nickname",
+        payload: { nickname: "УдаляемыйГерой", pin: "2580" },
+      });
+      expect(regRes.statusCode).toBe(201);
+      const created = AuthSessionResponseSchema.parse(regRes.json());
+
+      // Wrong PIN -> 401 INVALID_PIN, user remains intact
+      const wrongRes = await app.inject({
+        method: "POST",
+        url: "/api/auth/delete-account",
+        headers: { authorization: `Bearer ${created.token}` },
+        payload: { pin: "9999" },
+      });
+      expect(wrongRes.statusCode).toBe(401);
+      expect(ApiErrorResponseSchema.parse(wrongRes.json()).error.code).toBe("INVALID_PIN");
+
+      const stillMeRes = await app.inject({
+        method: "GET",
+        url: "/api/auth/me",
+        headers: { authorization: `Bearer ${created.token}` },
+      });
+      expect(stillMeRes.statusCode).toBe(200);
+
+      // Valid PIN -> 200 deleted, user + session removed
+      const okRes = await app.inject({
+        method: "POST",
+        url: "/api/auth/delete-account",
+        headers: { authorization: `Bearer ${created.token}` },
+        payload: { pin: "2580" },
+      });
+      expect(okRes.statusCode).toBe(200);
+      expect(okRes.json()).toEqual({ deleted: true, userId: created.user.id });
+
+      const goneMeRes = await app.inject({
+        method: "GET",
+        url: "/api/auth/me",
+        headers: { authorization: `Bearer ${created.token}` },
+      });
+      expect(goneMeRes.statusCode).toBe(401);
+    } finally {
+      await app.close();
+    }
+  });
 });

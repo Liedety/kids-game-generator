@@ -244,58 +244,15 @@ async function convertAudioToWavBase64(
 
     let lastStatus = 0;
 
-    // 1. Primary: OpenRouter dedicated STT endpoint (JSON + input_audio, Russian supported)
-    for (const model of sttModels) {
-      try {
-        const res = await fetchImpl(`${llmBaseUrl}/audio/transcriptions`, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${llmKey}`,
-          },
-          body: JSON.stringify({
-            model,
-            language: "ru",
-            input_audio: { data, format },
-          }),
-          signal: AbortSignal.timeout(deps.sttConfig.timeoutMs),
-        });
-        lastStatus = res.status;
-        if (!res.ok) continue;
-        const payload = (await res.json()) as { text?: unknown };
-        const raw = typeof payload.text === "string" ? payload.text : "";
-        const cleaned = stripEmojis(raw).replace(/^["«]+|["»]+$/g, "").trim();
-        const isWhisperSilenceHallucination =
-          /^(продолжение следует|спасибо за просмотр|субтитры|редактор субтитров|подписывайтесь)/i.test(cleaned);
-        if (!cleaned || isWhisperSilenceHallucination) {
-          throw new AppError({
-            statusCode: 400,
-            code: "EMPTY_TRANSCRIPT",
-            message: "Не расслышал слова. Нажми на микрофон и скажи чуть громче.",
-          });
-        }
-        return cleaned;
-      } catch (err) {
-        if (err instanceof AppError) throw err;
-        if (isAbortOrTimeout(err)) {
-          throw new AppError({
-            statusCode: 504,
-            code: "STT_TIMEOUT",
-            message: "Распознавание речи заняло слишком много времени. Попробуй ещё раз.",
-            retryable: true,
-            cause: err,
-          });
-        }
-      }
-    }
-
-    // 2. Fallback: OpenRouter multimodal chat/completions with verified affordable audio models
+    // 1. Primary: OpenRouter multimodal audio LLM with Russian meme/character prompt
     const envChatModel = process.env.STT_AUDIO_LLM_MODEL?.trim();
-    const candidateModels = [
-      ...(envChatModel ? [envChatModel] : []),
-      "google/gemini-2.5-flash-lite",
-      "qwen/qwen3.8-omni-flash",
-    ];
+    const candidateModels = Array.from(
+      new Set([
+        ...(envChatModel ? [envChatModel] : []),
+        "google/gemini-3.5-flash-lite",
+        "google/gemini-3.1-flash-lite",
+      ])
+    );
 
     for (const model of candidateModels) {
       try {
@@ -347,6 +304,51 @@ async function convertAudioToWavBase64(
         const cleaned = stripEmojis(text).replace(/^["«]+|["»]+$/g, "").trim();
 
         if (!cleaned || /^тишина[.!]?$/i.test(cleaned)) {
+          throw new AppError({
+            statusCode: 400,
+            code: "EMPTY_TRANSCRIPT",
+            message: "Не расслышал слова. Нажми на микрофон и скажи чуть громче.",
+          });
+        }
+        return cleaned;
+      } catch (err) {
+        if (err instanceof AppError) throw err;
+        if (isAbortOrTimeout(err)) {
+          throw new AppError({
+            statusCode: 504,
+            code: "STT_TIMEOUT",
+            message: "Распознавание речи заняло слишком много времени. Попробуй ещё раз.",
+            retryable: true,
+            cause: err,
+          });
+        }
+      }
+    }
+
+    // 2. Fallback: OpenRouter dedicated STT endpoint (JSON + input_audio, Russian supported)
+    for (const model of sttModels) {
+      try {
+        const res = await fetchImpl(`${llmBaseUrl}/audio/transcriptions`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${llmKey}`,
+          },
+          body: JSON.stringify({
+            model,
+            language: "ru",
+            input_audio: { data, format },
+          }),
+          signal: AbortSignal.timeout(deps.sttConfig.timeoutMs),
+        });
+        lastStatus = res.status;
+        if (!res.ok) continue;
+        const payload = (await res.json()) as { text?: unknown };
+        const raw = typeof payload.text === "string" ? payload.text : "";
+        const cleaned = stripEmojis(raw).replace(/^["«]+|["»]+$/g, "").trim();
+        const isWhisperSilenceHallucination =
+          /^(продолжение следует|спасибо за просмотр|субтитры|редактор субтитров|подписывайтесь)/i.test(cleaned);
+        if (!cleaned || isWhisperSilenceHallucination) {
           throw new AppError({
             statusCode: 400,
             code: "EMPTY_TRANSCRIPT",

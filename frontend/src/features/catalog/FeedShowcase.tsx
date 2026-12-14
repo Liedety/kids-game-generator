@@ -1,19 +1,18 @@
-import type { CSSProperties } from "react";
 import type { CatalogItem } from "@kids-game/shared";
 import { Heart, Play } from "lucide-react";
 import { Link } from "react-router-dom";
 import { LiveCover } from "../../components/LiveCover.tsx";
 
-function CoverArt({ item, wide }: { item: CatalogItem; wide?: boolean }) {
+function PosterCoverArt({ item }: { item: CatalogItem }) {
   if (!item.cover) return null;
   return (
     <LiveCover
       cover={item.cover}
       heroSprite={item.heroSprite}
-      width={wide ? 128 : 96}
-      height={wide ? 72 : 54}
+      width={360}
+      height={202}
       title={item.title}
-      className={wide ? "is-wide" : undefined}
+      className="is-wide"
     />
   );
 }
@@ -33,52 +32,39 @@ function Stats({ plays, likes, liked }: { plays: number; likes: number; liked?: 
   );
 }
 
-/** Feed "showcase": one big featured game on top, the rest in a swipeable strip below. */
+/** Variant 2Б ("Постерная лента"): full-width vertical poster cards with title overlay and Play pill. */
 export function FeedShowcase({ items }: { items: CatalogItem[] }) {
   if (items.length === 0) return null;
 
-  const [featured, ...rest] = items;
-
   return (
-    <div className="gbc-showcase">
-      <Link to={`/play/${featured.id}`} className="gbc-feature-card" aria-label={`Играть: ${featured.title}`}>
-        <div className="gbc-feature-cover">
-          <CoverArt item={featured} wide />
-        </div>
-
-        <div className="gbc-feature-bar">
-          <div className="gbc-feature-text">
-            <div className="gbc-feature-title">{featured.title}</div>
-            <div className="gbc-feature-meta">
-              <span className="gbc-feature-author">{featured.authorNickname}</span>
-              <Stats plays={featured.playsCount} likes={featured.likesCount} liked={featured.likedByMe} />
+    <div className="poster-feed-list" role="list">
+      {items.map((item) => (
+        <Link
+          key={item.id}
+          to={`/play/${item.id}`}
+          role="listitem"
+          className="poster-feed-card"
+          aria-label={`Играть: ${item.title}`}
+        >
+          <div className="poster-feed-cover">
+            <PosterCoverArt item={item} />
+            <div className="poster-feed-grad">
+              <div className="poster-feed-title">{item.title}</div>
             </div>
           </div>
-          <span className="gbc-feature-play" aria-hidden="true">
-            <Play size={22} fill="currentColor" />
-          </span>
-        </div>
-      </Link>
 
-      {rest.length > 0 && (
-        <div className="gbc-strip" role="list">
-          {rest.map((item, idx) => (
-            <Link
-              key={item.id}
-              to={`/play/${item.id}`}
-              role="listitem"
-              className="gbc-strip-item"
-              style={{ "--i": idx } as CSSProperties}
-            >
-              <div className="gbc-strip-cover">
-                <CoverArt item={item} />
-              </div>
-              <div className="gbc-strip-title">{item.title}</div>
+          <div className="poster-feed-foot">
+            <div className="poster-feed-meta">
+              <span className="poster-feed-author">@{item.authorNickname}</span>
               <Stats plays={item.playsCount} likes={item.likesCount} liked={item.likedByMe} />
-            </Link>
-          ))}
-        </div>
-      )}
+            </div>
+            <span className="poster-feed-play" aria-hidden="true">
+              <Play size={13} fill="currentColor" />
+              <span>Играть</span>
+            </span>
+          </div>
+        </Link>
+      ))}
     </div>
   );
 }

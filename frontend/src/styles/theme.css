@@ -2737,9 +2737,20 @@ textarea {
 .gbc-strip-cover .studio-sticker-cover,
 .gbc-wide-thumb .studio-sticker-cover,
 .gbc-my-thumb .studio-sticker-cover,
-.gbc-stack-mini .studio-sticker-cover {
+.gbc-stack-mini .studio-sticker-cover,
+.poster-feed-cover .studio-sticker-cover,
+.profile-mini-cover .studio-sticker-cover,
+.studio-edit-thumb .studio-sticker-cover {
   border-radius: 0;
   border: none;
+}
+
+.studio-cover-scenery {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
 }
 
 .studio-cover-cloud {
@@ -2748,7 +2759,7 @@ textarea {
   width: 28%;
   height: 14%;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.58);
+  background: rgba(255, 255, 255, 0.52);
 }
 
 .studio-cover-cloud.is-left { left: 10%; }
@@ -2762,6 +2773,12 @@ textarea {
   height: 9%;
   border-radius: 999px;
   border: 1.5px solid #1F2329;
+}
+
+.studio-cover-plat.is-plat-b,
+.studio-cover-plat.is-plat-c,
+.studio-cover-ground.is-right {
+  display: none;
 }
 
 .studio-cover-ground {
@@ -2806,6 +2823,72 @@ textarea {
   width: 18%;
   height: 34%;
 }
+
+/* Scene 1: Leap over chasm */
+.studio-sticker-cover.is-scene-leap .studio-cover-ground.is-main {
+  right: auto;
+  width: 40%;
+  height: 24%;
+  border-right: 2px solid #1F2329;
+  border-top-right-radius: 8px;
+}
+.studio-sticker-cover.is-scene-leap .studio-cover-ground.is-right {
+  display: block;
+  left: auto;
+  right: 0;
+  width: 36%;
+  height: 32%;
+  border-left: 2px solid #1F2329;
+  border-top-left-radius: 8px;
+}
+.studio-sticker-cover.is-scene-leap .studio-cover-plat.is-plat-a { left: 43%; bottom: 38%; width: 16%; height: 8%; }
+.studio-sticker-cover.is-scene-leap .studio-cover-sprite.is-hero { left: 26%; bottom: 44%; transform: rotate(-10deg); }
+.studio-sticker-cover.is-scene-leap .studio-cover-sprite.is-item { left: 45%; bottom: 54%; }
+.studio-sticker-cover.is-scene-leap .studio-cover-sprite.is-enemy { right: 20%; bottom: 31%; width: 17%; }
+.studio-sticker-cover.is-scene-leap .studio-cover-sprite.is-goal { right: 4%; bottom: 31%; }
+
+/* Scene 2: Rising tower steps */
+.studio-sticker-cover.is-scene-tower .studio-cover-cloud.is-left { left: 6%; top: 10%; }
+.studio-sticker-cover.is-scene-tower .studio-cover-plat.is-plat-a { left: 10%; bottom: 34%; width: 26%; height: 8%; }
+.studio-sticker-cover.is-scene-tower .studio-cover-plat.is-plat-b { display: block; left: 38%; bottom: 52%; width: 26%; height: 8%; }
+.studio-sticker-cover.is-scene-tower .studio-cover-plat.is-plat-c { display: block; left: 66%; bottom: 68%; width: 26%; height: 8%; }
+.studio-sticker-cover.is-scene-tower .studio-cover-sprite.is-hero { left: 12%; bottom: 42%; width: 22%; height: 34%; }
+.studio-sticker-cover.is-scene-tower .studio-cover-sprite.is-enemy { left: 44%; right: auto; bottom: 59%; width: 17%; height: 26%; }
+.studio-sticker-cover.is-scene-tower .studio-cover-sprite.is-item { left: 46%; bottom: 24%; }
+.studio-sticker-cover.is-scene-tower .studio-cover-sprite.is-goal { right: 11%; bottom: 75%; width: 16%; height: 26%; }
+
+/* Scene 3: Dramatic duel spotlight */
+.studio-sticker-cover.is-scene-duel .studio-cover-plat.is-plat-a { left: 37%; bottom: 60%; width: 26%; height: 8%; }
+.studio-sticker-cover.is-scene-duel .studio-cover-ground.is-main { height: 22%; }
+.studio-sticker-cover.is-scene-duel .studio-cover-sprite.is-hero { left: 14%; bottom: 21%; width: 25%; height: 40%; }
+.studio-sticker-cover.is-scene-duel .studio-cover-sprite.is-item { left: 44%; bottom: 70%; }
+.studio-sticker-cover.is-scene-duel .studio-cover-sprite.is-enemy { right: 20%; bottom: 20%; width: 26%; height: 40%; }
+.studio-sticker-cover.is-scene-duel .studio-cover-sprite.is-goal { right: 4%; bottom: 22%; width: 15%; height: 28%; opacity: 0.92; }
+
+/* Scene 4: High-speed sprint */
+.studio-sticker-cover.is-scene-sprint .studio-cover-cloud.is-left { left: 20%; top: 12%; width: 22%; }
+.studio-sticker-cover.is-scene-sprint .studio-cover-plat.is-plat-a { left: 26%; bottom: 56%; width: 46%; height: 8%; }
+.studio-sticker-cover.is-scene-sprint .studio-cover-sprite.is-hero { left: 16%; bottom: 21%; transform: rotate(9deg); }
+.studio-sticker-cover.is-scene-sprint .studio-cover-sprite.is-item { left: 44%; bottom: 65%; }
+.studio-sticker-cover.is-scene-sprint .studio-cover-sprite.is-enemy { right: 24%; bottom: 62%; width: 17%; height: 26%; }
+.studio-sticker-cover.is-scene-sprint .studio-cover-sprite.is-goal { right: 8%; bottom: 21%; }
+
+/* Scene 5: Floating island center */
+.studio-sticker-cover.is-scene-island .studio-cover-ground.is-main { height: 15%; }
+.studio-sticker-cover.is-scene-island .studio-cover-plat.is-plat-a { left: 28%; bottom: 38%; width: 44%; height: 11%; }
+.studio-sticker-cover.is-scene-island .studio-cover-plat.is-plat-b { display: block; left: 66%; bottom: 62%; width: 26%; height: 8%; }
+.studio-sticker-cover.is-scene-island .studio-cover-sprite.is-hero { left: 39%; bottom: 48%; width: 24%; height: 38%; }
+.studio-sticker-cover.is-scene-island .studio-cover-sprite.is-item { left: 12%; bottom: 34%; }
+.studio-sticker-cover.is-scene-island .studio-cover-sprite.is-enemy { left: 14%; right: auto; bottom: 14%; width: 18%; }
+.studio-sticker-cover.is-scene-island .studio-cover-sprite.is-goal { right: 11%; bottom: 69%; width: 16%; height: 26%; }
+
+/* Scene 6: Lantern night climb */
+.studio-sticker-cover.is-scene-night .studio-cover-plat.is-plat-a { left: 14%; bottom: 48%; width: 26%; height: 8%; }
+.studio-sticker-cover.is-scene-night .studio-cover-plat.is-plat-b { display: block; left: 54%; bottom: 64%; width: 28%; height: 8%; }
+.studio-sticker-cover.is-scene-night .studio-cover-sprite.is-hero { left: 16%; bottom: 20%; }
+.studio-sticker-cover.is-scene-night .studio-cover-sprite.is-item { left: 21%; bottom: 58%; }
+.studio-sticker-cover.is-scene-night .studio-cover-sprite.is-enemy { right: 28%; bottom: 20%; }
+.studio-sticker-cover.is-scene-night .studio-cover-sprite.is-goal { right: 20%; bottom: 71%; width: 16%; height: 26%; }
 
 /* Landscape Play Page & Controls (Zero Blur / Zero Emoji) */
 .studio-play-page {
@@ -2961,10 +3044,10 @@ textarea {
 /* Left Control: Corner-Tucked Mobile Roblox Virtual Joystick */
 .sticker-stick-base {
   position: absolute;
-  left: max(14px, env(safe-area-inset-left, 0px));
-  bottom: max(10px, env(safe-area-inset-bottom, 0px));
-  width: clamp(106px, 27vh, 126px);
-  height: clamp(106px, 27vh, 126px);
+  left: max(18px, env(safe-area-inset-left, 0px));
+  bottom: max(14px, env(safe-area-inset-bottom, 0px));
+  width: clamp(128px, 34vh, 152px);
+  height: clamp(128px, 34vh, 152px);
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.2);
   border: 2px solid rgba(255, 255, 255, 0.56);
@@ -2990,13 +3073,13 @@ textarea {
   pointer-events: none;
 }
 
-/* Right Control: Low Side-by-Side Corner-Tucked R1 Buttons */
+/* Right Control: Enlarged Jump + Ability Arc (Ability top-left of Jump) */
 .sticker-r1-pad {
   position: absolute;
-  right: max(14px, env(safe-area-inset-right, 0px));
-  bottom: max(10px, env(safe-area-inset-bottom, 0px));
-  width: clamp(164px, 42vh, 188px);
-  height: clamp(92px, 24vh, 108px);
+  right: max(18px, env(safe-area-inset-right, 0px));
+  bottom: max(14px, env(safe-area-inset-bottom, 0px));
+  width: clamp(178px, 46vh, 212px);
+  height: clamp(168px, 44vh, 198px);
   pointer-events: none;
   z-index: 5;
 }
@@ -3005,8 +3088,8 @@ textarea {
   position: absolute;
   right: 0;
   bottom: 0;
-  width: clamp(86px, 22vh, 100px);
-  height: clamp(86px, 22vh, 100px);
+  width: clamp(104px, 28vh, 124px);
+  height: clamp(104px, 28vh, 124px);
   border-radius: 999px;
   background: rgba(0, 168, 150, 0.38);
   border: 2.5px solid rgba(255, 255, 255, 0.82);
@@ -3031,10 +3114,10 @@ textarea {
 .sticker-r1-ability {
   position: absolute;
   left: 0;
-  top: auto;
-  bottom: 6px;
-  width: clamp(64px, 16.5vh, 74px);
-  height: clamp(64px, 16.5vh, 74px);
+  top: 0;
+  bottom: auto;
+  width: clamp(78px, 21vh, 92px);
+  height: clamp(78px, 21vh, 92px);
   border-radius: 999px;
   background: rgba(255, 90, 54, 0.4);
   border: 2px solid rgba(255, 255, 255, 0.8);
@@ -3432,19 +3515,6 @@ body.is-landscape-play .gbc-main {
     position: absolute;
     inset: 0;
   }
-
-  .poster-toast {
-    position: absolute;
-    top: 24px;
-  }
-
-  .poster-hero {
-    margin-top: -28px;
-  }
-
-  .poster-top-overlay {
-    top: 20px;
-  }
 }
 
 /* =========================================================
@@ -3697,8 +3767,8 @@ body.is-landscape-play .gbc-main {
   min-height: 56px;
   border-radius: 20px;
   border: none;
-  background: var(--gbc-mint);
-  color: #FFFFFF;
+  background: var(--gbc-accent);
+  color: var(--gbc-accent-fg);
   font-size: 18px;
   font-weight: 900;
   display: flex;
@@ -3706,13 +3776,13 @@ body.is-landscape-play .gbc-main {
   justify-content: center;
   gap: 10px;
   cursor: pointer;
-  box-shadow: 0 5px 0 var(--studio-teal-shadow);
+  box-shadow: 0 5px 0 var(--studio-coral-shadow);
   transition: transform 90ms ease, box-shadow 90ms ease;
 }
 
 .roblox-play-btn:active {
   transform: translateY(3px);
-  box-shadow: 0 2px 0 var(--studio-teal-shadow);
+  box-shadow: 0 2px 0 var(--studio-coral-shadow);
 }
 
 .roblox-actions-row {
@@ -4126,6 +4196,535 @@ body.is-landscape-play .gbc-main {
   width: 8px;
   height: 8px;
   border-radius: 999px;
-  background: #14B8A6;
+  background: var(--gbc-accent);
   flex-shrink: 0;
+}
+
+/* =========================================================
+   Variant 1Б: Floating Top Error Mini-Toast (Creator & Edit)
+   ========================================================= */
+@keyframes topToastSlideIn {
+  0% { opacity: 0; transform: translate(-50%, -8px) scale(0.96); }
+  100% { opacity: 1; transform: translate(-50%, 0) scale(1); }
+}
+
+.studio-top-toast {
+  position: fixed;
+  top: calc(14px + max(env(safe-area-inset-top, 0px), var(--safe-area-inset-top, 0px)));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 48;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: min(calc(100% - 28px), 360px);
+  padding: 8px 10px;
+  border-radius: 14px;
+  border: 1.5px solid rgba(255, 255, 255, 0.14);
+  background: #1F2329;
+  color: #FFFFFF;
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1.25;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.24);
+  animation: topToastSlideIn 190ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.studio-top-toast-icon {
+  width: 24px;
+  height: 24px;
+  border-radius: 8px;
+  background: #D97706;
+  color: #FFFFFF;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.studio-top-toast-text {
+  flex: 1;
+  min-width: 0;
+  word-break: break-word;
+}
+
+.studio-top-toast-retry {
+  border: none;
+  border-radius: 8px;
+  padding: 5px 8px;
+  background: rgba(255, 255, 255, 0.16);
+  color: #FFFFFF;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 900;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.studio-top-toast-close {
+  border: none;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.72);
+  padding: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+/* =========================================================
+   Variant 2Б: Poster Feed Catalog (Постерная лента)
+   ========================================================= */
+.poster-feed-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding-bottom: 10px;
+}
+
+.poster-feed-card {
+  display: flex;
+  flex-direction: column;
+  background: var(--gbc-card);
+  border: 2px solid var(--gbc-card-border);
+  border-radius: 18px;
+  overflow: hidden;
+  text-decoration: none;
+  color: inherit;
+  box-shadow: 0 4px 0 var(--studio-shadow);
+  transition: transform 100ms ease;
+}
+
+.poster-feed-card:active {
+  transform: translateY(2px);
+}
+
+.poster-feed-cover {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  background: #111827;
+}
+
+.poster-feed-cover > .studio-sticker-cover,
+.poster-feed-cover > canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.poster-feed-grad {
+  position: absolute;
+  inset: auto 0 0 0;
+  padding: 26px 12px 10px;
+  background: linear-gradient(
+    180deg,
+    rgba(15, 23, 42, 0) 0%,
+    rgba(15, 23, 42, 0.88) 76%,
+    rgba(15, 23, 42, 0.96) 100%
+  );
+  color: #FFFFFF;
+}
+
+.poster-feed-title {
+  font-size: 15px;
+  font-weight: 900;
+  line-height: 1.2;
+  color: #FFFFFF;
+}
+
+.poster-feed-foot {
+  padding: 9px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  background: var(--gbc-card);
+}
+
+.poster-feed-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.poster-feed-author {
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--gbc-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.poster-feed-play {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 7px 12px;
+  border-radius: 11px;
+  background: var(--gbc-accent);
+  color: var(--gbc-accent-fg);
+  box-shadow: 0 3px 0 var(--studio-coral-shadow);
+  font-size: 12px;
+  font-weight: 900;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+/* =========================================================
+   Variant 3А: Unified Studio Editor (Anchor + Mic + Tray)
+   ========================================================= */
+.studio-edit-screen {
+  flex: 1;
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  position: relative;
+}
+
+.studio-edit-anchor {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px;
+  border-radius: 16px;
+  background: var(--gbc-card);
+  border: 2px solid var(--gbc-card-border);
+  box-shadow: 0 3px 0 var(--studio-shadow);
+}
+
+.studio-edit-thumb {
+  width: 84px;
+  height: 52px;
+  border-radius: 10px;
+  overflow: hidden;
+  flex-shrink: 0;
+  border: 1.5px solid var(--gbc-card-border);
+  background: #111827;
+}
+
+.studio-edit-thumb > .studio-sticker-cover,
+.studio-edit-thumb > canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.studio-edit-anchor-meta {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.studio-edit-anchor-title {
+  font-size: 14px;
+  font-weight: 900;
+  line-height: 1.2;
+  color: var(--gbc-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.studio-edit-anchor-sub {
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--gbc-muted);
+}
+
+.studio-edit-voice {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 140px;
+}
+
+/* =========================================================
+   Variant 4Г: Profile Mini-Shelf, Settings & PIN Delete
+   ========================================================= */
+.profile-games-section {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: auto;
+}
+
+.profile-games-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 2px;
+}
+
+.profile-games-label {
+  font-size: 13px;
+  font-weight: 900;
+  color: var(--gbc-muted);
+}
+
+.profile-games-all {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-size: 12.5px;
+  font-weight: 900;
+  color: var(--gbc-accent);
+  text-decoration: none;
+}
+
+.profile-games-shelf {
+  display: flex;
+  gap: 10px;
+  overflow-x: auto;
+  padding: 2px 2px 6px;
+  scrollbar-width: none;
+}
+
+.profile-games-shelf::-webkit-scrollbar {
+  display: none;
+}
+
+.profile-mini-game {
+  width: 148px;
+  flex-shrink: 0;
+  background: var(--gbc-card);
+  border: 2px solid var(--gbc-card-border);
+  border-radius: 16px;
+  padding: 7px;
+  box-shadow: 0 3px 0 var(--studio-shadow);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  text-decoration: none;
+  color: var(--gbc-text);
+}
+
+.profile-mini-cover {
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1.5px solid var(--gbc-card-border);
+  background: #111827;
+}
+
+.profile-mini-cover > .studio-sticker-cover,
+.profile-mini-cover > canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.profile-mini-title {
+  font-size: 12px;
+  font-weight: 900;
+  line-height: 1.2;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.profile-mini-new {
+  width: 120px;
+  flex-shrink: 0;
+  background: var(--gbc-card);
+  border: 2px dashed var(--gbc-accent);
+  border-radius: 16px;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  text-decoration: none;
+  color: var(--gbc-accent);
+  font-size: 12px;
+  font-weight: 900;
+}
+
+.profile-mini-new-plus {
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  background: var(--gbc-well);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.settings-modal-card {
+  gap: 14px;
+}
+
+.settings-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.settings-section-title {
+  font-size: 12px;
+  font-weight: 900;
+  color: var(--gbc-muted);
+}
+
+.settings-theme-seg {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+}
+
+.settings-theme-seg .gbc-seg-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.profile-danger-zone {
+  border-top: 1.5px solid var(--gbc-border);
+  padding-top: 10px;
+}
+
+.profile-danger-open-btn {
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 13px;
+  border: 2px solid var(--gbc-danger);
+  background: transparent;
+  color: var(--gbc-danger);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 900;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  cursor: pointer;
+}
+
+.profile-delete-desc {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.35;
+  color: var(--gbc-text);
+}
+
+.profile-pin-entry {
+  position: relative;
+  cursor: text;
+}
+
+.profile-pin-hidden-input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  font-size: 16px;
+}
+
+.profile-pin-boxes {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 10px;
+}
+
+.profile-pin-box {
+  height: 48px;
+  border-radius: 13px;
+  background: var(--gbc-well);
+  border: 2px solid var(--gbc-card-border);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 20px;
+  font-weight: 800;
+  color: var(--gbc-muted);
+}
+
+.profile-pin-box.is-cursor {
+  border-color: var(--gbc-accent);
+}
+
+.profile-pin-box.is-filled {
+  background: var(--gbc-card);
+  border-color: var(--gbc-text);
+  color: var(--gbc-text);
+}
+
+.profile-pin-tip {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--gbc-muted);
+  text-align: center;
+}
+
+.profile-delete-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.profile-delete-confirm-btn {
+  height: 42px;
+  padding: 0 14px;
+  border-radius: 13px;
+  border: none;
+  background: var(--gbc-danger);
+  color: #FFFFFF;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 900;
+  cursor: pointer;
+}
+
+.profile-delete-confirm-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* Final cascade overrides for Desktop Phone Simulator & Full-Bleed Poster */
+.gbc-main:has(.roblox-game-page--poster) {
+  padding-top: 0;
+}
+
+.gbc-main:has(.roblox-game-page--poster) .poster-hero {
+  margin-top: 0;
+}
+
+@media (min-width: 768px) {
+  .gbc-shell .poster-toast,
+  .gbc-shell .studio-top-toast {
+    position: absolute;
+    top: 24px;
+  }
+
+  .gbc-shell .poster-hero {
+    margin-top: -28px;
+  }
+
+  .gbc-shell .gbc-main:has(.roblox-game-page--poster) .poster-hero {
+    margin-top: 0;
+  }
+
+  .gbc-shell .poster-top-overlay {
+    top: 20px;
+  }
 }

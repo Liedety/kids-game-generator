@@ -6,16 +6,22 @@ import {
   ArrowRight,
   Check,
   Copy,
+  Crosshair,
+  Flame,
   Globe,
   Heart,
   Mic,
+  Moon,
   Play,
   RefreshCw,
   Share2,
+  Shield,
   Sliders,
+  Sparkles,
   Square,
   Trash2,
   X,
+  Zap,
 } from "lucide-react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { ApiClientError, apiClient } from "../../api/client.ts";
@@ -32,13 +38,31 @@ import { useAuth } from "../auth/AuthContext.tsx";
 import { shareGameLink } from "./shareLink.ts";
 
 const QUICK_EDIT_IDEAS = [
-  { label: "Лава снизу", prompt: "Добавь поднимающуюся лаву снизу" },
-  { label: "Ночь и фонарь", prompt: "Сделай ночь с фонариком" },
-  { label: "Гигантский герой", prompt: "Сделай гигантского героя" },
-  { label: "Летающие враги", prompt: "Сделай летающих врагов" },
-  { label: "Стрельба", prompt: "Дай герою способность стрелять" },
-  { label: "Полегче", prompt: "Сделай уровни полегче" },
+  { id: "lava", label: "Лава снизу", prompt: "Добавь поднимающуюся лаву снизу", color: "#EF4444" },
+  { id: "night", label: "Ночь и фонарь", prompt: "Сделай ночь с фонариком", color: "#6366F1" },
+  { id: "giant", label: "Гигантский герой", prompt: "Сделай гигантского героя", color: "#8B5CF6" },
+  { id: "fly", label: "Летающие враги", prompt: "Сделай летающих врагов", color: "#F59E0B" },
+  { id: "shoot", label: "Стрельба", prompt: "Дай герою способность стрелять", color: "#0284C7" },
+  { id: "easy", label: "Полегче", prompt: "Сделай уровни полегче", color: "#10B981" },
 ];
+
+function QuickEditChipIcon({ id, color }: { id: string; color: string }) {
+  switch (id) {
+    case "lava":
+      return <Flame size={13} color={color} />;
+    case "night":
+      return <Moon size={13} color={color} />;
+    case "giant":
+      return <Sparkles size={13} color={color} />;
+    case "fly":
+      return <Zap size={13} color={color} />;
+    case "shoot":
+      return <Crosshair size={13} color={color} />;
+    case "easy":
+    default:
+      return <Shield size={13} color={color} />;
+  }
+}
 
 export function formatApiErrorMessage(err: unknown, fallback: string): string {
   if (!(err instanceof ApiClientError)) {
@@ -431,7 +455,7 @@ export function PlayPage({ initialTab }: PlayPageProps = {}) {
     );
   }
 
-  // Portrait Edit View
+  // Portrait Edit View (Variant 3А "Единый стиль Студии" + Variant 1Б Top Toast)
   if (isEditing && isAuthor) {
     const isListening = voice.status === "recording";
     const isVoiceBusy = voice.status === "processing" || voice.refining;
@@ -440,9 +464,47 @@ export function PlayPage({ initialTab }: PlayPageProps = {}) {
       instruction,
       lastAttemptedInstruction
     );
+    const editCover = definitionToCatalogCover(game.definition);
+    const actsCount = game.definition.stickerPlatformer?.acts.length ?? 3;
 
     return (
-      <div className="roblox-game-page">
+      <div className="studio-edit-screen">
+        {/* Variant 1Б: Floating top mini-toast for voice & revision errors */}
+        {hasEditError && editErrorMessage && (
+          <div className="studio-top-toast is-error" role="alert">
+            <span className="studio-top-toast-icon" aria-hidden="true">
+              {voice.error && !reviseError ? <Mic size={13} /> : <AlertCircle size={13} />}
+            </span>
+            <span className="studio-top-toast-text">
+              {editErrorMessage}
+              {reviseError?.violations && reviseError.violations.length > 0
+                ? ` — ${reviseError.violations[0]}`
+                : ""}
+            </span>
+            {reviseError?.retryable && !revising && retryInstruction.length >= 2 && (
+              <button
+                type="button"
+                className="studio-top-toast-retry"
+                onClick={() => void applyRevision(retryInstruction)}
+              >
+                <RefreshCw size={11} />
+                <span>Повтор</span>
+              </button>
+            )}
+            <button
+              type="button"
+              className="studio-top-toast-close"
+              aria-label="Закрыть подсказку"
+              onClick={() => {
+                setReviseError(null);
+                voice.clearError();
+              }}
+            >
+              <X size={13} />
+            </button>
+          </div>
+        )}
+
         <div className="roblox-top-bar">
           <button
             type="button"
@@ -459,8 +521,36 @@ export function PlayPage({ initialTab }: PlayPageProps = {}) {
           <span className="roblox-ver-chip">v{game.version}</span>
         </div>
 
-        <div className="roblox-edit-card">
-          <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "12px", paddingTop: "8px", width: "100%", minWidth: 0 }}>
+        {/* Game Anchor Card */}
+        <div className="studio-edit-anchor">
+          {editCover && (
+            <div className="studio-edit-thumb">
+              <LiveCover
+                cover={editCover}
+                heroSprite={game.definition.hero.sprite}
+                width={84}
+                height={52}
+                title={game.title}
+              />
+            </div>
+          )}
+          <div className="studio-edit-anchor-meta">
+            <div className="studio-edit-anchor-title">{game.title}</div>
+            <div className="studio-edit-anchor-sub">
+              {actsCount} акта · версия v{game.version}
+            </div>
+          </div>
+        </div>
+
+        {/* Centered Voice Deck */}
+        <div className="studio-edit-voice">
+          <div className="gbc-mic-wrap">
+            {isListening && (
+              <>
+                <span className="gbc-mic-ring" />
+                <span className="gbc-mic-ring gbc-mic-ring--outer" />
+              </>
+            )}
             <button
               type="button"
               disabled={revising || isVoiceBusy}
@@ -479,65 +569,68 @@ export function PlayPage({ initialTab }: PlayPageProps = {}) {
               {isListening ? (
                 <Square size={36} fill="currentColor" />
               ) : (
-                <Mic size={42} strokeWidth={2.2} />
+                <Mic size={44} strokeWidth={2.2} />
               )}
             </button>
+          </div>
 
-            <div className="gbc-wave-row" style={{ minHeight: "22px" }}>
-              {isListening &&
-                barMultipliers.map((mult, idx) => {
-                  const dynamicScale = Math.max(
-                    0.28,
-                    Math.min(1.15, (0.35 + voice.audioLevel * 0.85) * mult)
-                  );
-                  return (
-                    <span
-                      key={idx}
-                      className="gbc-wave-bar is-reactive"
-                      style={{ transform: `scaleY(${dynamicScale.toFixed(2)})` }}
-                    />
-                  );
-                })}
-              {!isListening &&
-                isVoiceBusy &&
-                [0, 120, 240, 120, 0].map((delay, idx) => (
+          <div className="gbc-wave-row" style={{ minHeight: "22px" }}>
+            {isListening &&
+              barMultipliers.map((mult, idx) => {
+                const dynamicScale = Math.max(
+                  0.28,
+                  Math.min(1.15, (0.35 + voice.audioLevel * 0.85) * mult)
+                );
+                return (
                   <span
                     key={idx}
-                    className="gbc-wave-bar"
-                    style={{ animationDelay: `${delay}ms` }}
+                    className="gbc-wave-bar is-reactive"
+                    style={{ transform: `scaleY(${dynamicScale.toFixed(2)})` }}
                   />
-                ))}
-            </div>
+                );
+              })}
+            {!isListening &&
+              isVoiceBusy &&
+              [0, 120, 240, 120, 0].map((delay, idx) => (
+                <span
+                  key={idx}
+                  className="gbc-wave-bar"
+                  style={{ animationDelay: `${delay}ms` }}
+                />
+              ))}
+          </div>
 
-            <div className="studio-status-slot" aria-live="polite">
-              {hasEditError && editErrorMessage ? (
-                <div className="studio-status-error" role="alert">
-                  <AlertCircle size={14} color="var(--gbc-danger)" style={{ flexShrink: 0 }} />
-                  <span>
-                    {editErrorMessage}
-                    {reviseError?.violations && reviseError.violations.length > 0
-                      ? ` — ${reviseError.violations[0]}`
-                      : ""}
-                  </span>
-                  {reviseError?.retryable && !revising && retryInstruction.length >= 2 && (
-                    <button
-                      type="button"
-                      className="studio-retry-btn"
-                      onClick={() => void applyRevision(retryInstruction)}
-                    >
-                      <RefreshCw size={12} />
-                      <span>Повторить</span>
-                    </button>
-                  )}
-                </div>
-              ) : isVoiceBusy ? (
-                <span className="studio-status-hint">Слушаю правку...</span>
-              ) : voiceReady ? (
-                <span className="studio-status-hint" style={{ color: "var(--gbc-accent)" }}>
-                  Нажми оранжевую стрелку справа!
-                </span>
-              ) : null}
-            </div>
+          <div className="studio-status-slot" aria-live="polite">
+            {isVoiceBusy ? (
+              <span className="studio-status-hint">Слушаю правку...</span>
+            ) : voiceReady ? (
+              <span className="studio-status-hint" style={{ color: "var(--gbc-accent)" }}>
+                Нажми стрелку справа!
+              </span>
+            ) : (
+              <span className="studio-status-hint">Надиктуй правку голосом или выбери фишку</span>
+            )}
+          </div>
+        </div>
+
+        {/* Unified Bottom Composer Tray (Variant 3А) */}
+        <div className="studio-composer-tray">
+          <div className="studio-tray-strip" role="region" aria-label="Быстрые улучшения">
+            {QUICK_EDIT_IDEAS.map((chip) => (
+              <button
+                key={chip.id}
+                type="button"
+                className="studio-tray-chip"
+                disabled={revising}
+                onClick={() => {
+                  voice.clearError();
+                  void applyRevision(chip.prompt);
+                }}
+              >
+                <QuickEditChipIcon id={chip.id} color={chip.color} />
+                <span>{chip.label}</span>
+              </button>
+            ))}
           </div>
 
           <form onSubmit={handleReviseSubmit} className="studio-input-row">
@@ -558,14 +651,14 @@ export function PlayPage({ initialTab }: PlayPageProps = {}) {
                 if (voice.error) voice.clearError();
               }}
               aria-label="Что поменять в игре"
-              style={{ flex: 1, minHeight: "48px" }}
+              style={{ flex: 1, minHeight: "46px" }}
             />
             <button
               type="submit"
               disabled={revising}
               aria-label="Применить правку"
               className={`clay-btn clay-btn--butter gbc-send-btn ${voiceReady && !revising ? "is-ready" : ""}`}
-              style={{ width: "48px", height: "48px", padding: 0, flexShrink: 0 }}
+              style={{ width: "46px", height: "46px", padding: 0, flexShrink: 0 }}
             >
               {revising ? (
                 <RefreshCw size={18} className="gbc-spin" />
@@ -574,23 +667,6 @@ export function PlayPage({ initialTab }: PlayPageProps = {}) {
               )}
             </button>
           </form>
-
-          <div className="roblox-quick-chips">
-            {QUICK_EDIT_IDEAS.map((chip) => (
-              <button
-                key={chip.label}
-                type="button"
-                className="roblox-chip-btn"
-                disabled={revising}
-                onClick={() => {
-                  voice.clearError();
-                  void applyRevision(chip.prompt);
-                }}
-              >
-                {chip.label}
-              </button>
-            ))}
-          </div>
         </div>
 
         {revising && <GameLoadingScreen mode="edit" heroId={heroId} />}

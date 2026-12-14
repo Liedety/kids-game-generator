@@ -420,6 +420,40 @@ export function CreatorScreen() {
 
   return (
     <div className="gbc-creator">
+      {/* Variant 1Б: Floating top mini-toast for voice & generation errors */}
+      {hasError && errorMessage && (
+        <div className="studio-top-toast is-error" role="alert">
+          <span className="studio-top-toast-icon" aria-hidden="true">
+            {voice.error && !error ? <Mic size={13} /> : <AlertCircle size={13} />}
+          </span>
+          <span className="studio-top-toast-text">
+            {errorMessage}
+            {error?.violations && error.violations.length > 0 ? ` — ${error.violations[0]}` : ""}
+          </span>
+          {error?.retryable && !generating && (idea.trim().length >= 3 || Boolean(selectedTheme)) && (
+            <button
+              type="button"
+              className="studio-top-toast-retry"
+              onClick={() => void launchGeneration(idea)}
+            >
+              <RefreshCw size={11} />
+              <span>Повтор</span>
+            </button>
+          )}
+          <button
+            type="button"
+            className="studio-top-toast-close"
+            aria-label="Закрыть подсказку"
+            onClick={() => {
+              setError(null);
+              voice.clearError();
+            }}
+          >
+            <X size={13} />
+          </button>
+        </div>
+      )}
+
       {/* Player's profile hero above the microphone */}
       <HeroStage heroId={heroId} state={heroState} />
 
@@ -480,25 +514,7 @@ export function CreatorScreen() {
 
       {/* Fixed-height subtle status slot to avoid layout shift */}
       <div className="studio-status-slot" aria-live="polite">
-        {hasError && errorMessage ? (
-          <div className="studio-status-error" role="alert">
-            <AlertCircle size={14} color="var(--gbc-danger)" style={{ flexShrink: 0 }} />
-            <span>
-              {errorMessage}
-              {error?.violations && error.violations.length > 0 ? ` — ${error.violations[0]}` : ""}
-            </span>
-            {error?.retryable && !generating && (idea.trim().length >= 3 || Boolean(selectedTheme)) && (
-              <button
-                type="button"
-                className="studio-retry-btn"
-                onClick={() => void launchGeneration(idea)}
-              >
-                <RefreshCw size={12} />
-                <span>Повторить</span>
-              </button>
-            )}
-          </div>
-        ) : generating ? (
+        {generating ? (
           <span className="studio-status-hint">Собираю 3 уровня и героев...</span>
         ) : isVoiceBusy ? (
           <span className="studio-status-hint">Слушаю идею...</span>
