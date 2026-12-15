@@ -183,21 +183,21 @@ textarea {
 
 /* Directional screen slide transitions */
 @keyframes slideFromRight {
-  0% { opacity: 0.3; transform: translateX(24px); }
+  0% { opacity: 0; transform: translateX(22px); }
   100% { opacity: 1; transform: translateX(0); }
 }
 
 @keyframes slideFromLeft {
-  0% { opacity: 0.3; transform: translateX(-24px); }
+  0% { opacity: 0; transform: translateX(-22px); }
   100% { opacity: 1; transform: translateX(0); }
 }
 
 .anim-slide-right {
-  animation: slideFromRight 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  animation: slideFromRight 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .anim-slide-left {
-  animation: slideFromLeft 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  animation: slideFromLeft 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 /* Bottom 3-tab icon-only Studio Dock in Palette C */
@@ -1187,13 +1187,13 @@ textarea {
 }
 
 .studio-wipe.is-in {
-  animation: studioCurtainIn 460ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: studioCurtainIn 420ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 .studio-wipe.is-out {
   opacity: 1;
   transform: translateY(0);
-  animation: studioCurtainOut 500ms cubic-bezier(0.22, 1, 0.36, 1) 260ms both;
+  animation: studioCurtainOut 440ms cubic-bezier(0.22, 1, 0.36, 1) 140ms both;
   pointer-events: none;
 }
 
@@ -1246,11 +1246,11 @@ textarea {
 }
 
 .anim-push {
-  animation: pagePushIn 280ms cubic-bezier(0.22, 1, 0.36, 1);
+  animation: pagePushIn 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .anim-pop {
-  animation: pagePopIn 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  animation: pagePopIn 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 /* Dice roll + spinner */
@@ -3484,6 +3484,7 @@ body.is-landscape-play .gbc-main {
     overflow: hidden;
     position: relative;
     box-shadow: 0 24px 60px rgba(31, 35, 41, 0.24);
+    transition: width 260ms cubic-bezier(0.22, 1, 0.36, 1), height 260ms cubic-bezier(0.22, 1, 0.36, 1), border-radius 260ms ease;
   }
 
   .gbc-shell {
@@ -3526,7 +3527,9 @@ body.is-landscape-play .gbc-main {
   .clay-modal-backdrop,
   .gbc-sheet-backdrop,
   .studio-wipe,
-  .studio-loading-screen {
+  .studio-loading-screen,
+  .app-splash,
+  .studio-stage-curtain {
     position: absolute;
     inset: 0;
   }
@@ -4742,5 +4745,338 @@ body.is-landscape-play .gbc-main {
 
   .gbc-shell .poster-top-overlay {
     top: 20px;
+  }
+}
+
+/* =========================================================
+   App Launch Splash, Game Enter/Exit Curtains & UI Polish
+   ========================================================= */
+.app-splash {
+  position: fixed;
+  inset: 0;
+  z-index: 9998;
+  background: var(--gbc-shell);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: all;
+  opacity: 1;
+  transform: scale(1);
+}
+
+.app-splash.is-leaving {
+  pointer-events: none;
+  animation: splashOut 420ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.app-splash-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+}
+
+.app-splash-badge {
+  width: 96px;
+  height: 96px;
+  border-radius: 26px;
+  padding: 4px;
+  background: var(--gbc-card);
+  border: 2px solid var(--gbc-card-border);
+  box-shadow: 0 12px 28px rgba(31, 35, 41, 0.14);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  animation: splashBadgePop 520ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+.app-splash-badge img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 20px;
+}
+
+.app-splash-title {
+  font-size: 24px;
+  font-weight: 900;
+  letter-spacing: -0.02em;
+  color: var(--gbc-text);
+  animation: splashTitleIn 420ms cubic-bezier(0.22, 1, 0.36, 1) 140ms both;
+}
+
+.app-splash-dots {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  animation: splashTitleIn 360ms ease-out 220ms both;
+}
+
+.app-splash-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 999px;
+  animation: splashDotBounce 760ms ease-in-out infinite;
+}
+
+.app-splash-dot.is-a { background: var(--gbc-accent); }
+.app-splash-dot.is-b { background: var(--gbc-mint); animation-delay: 120ms; }
+.app-splash-dot.is-c { background: #FACC15; animation-delay: 240ms; }
+
+@keyframes splashBadgePop {
+  0% { opacity: 0; transform: scale(0.68) translateY(14px); }
+  70% { opacity: 1; transform: scale(1.05) translateY(-2px); }
+  100% { opacity: 1; transform: scale(1) translateY(0); }
+}
+
+@keyframes splashTitleIn {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes splashDotBounce {
+  0%, 100% { transform: translateY(0) scale(0.9); opacity: 0.55; }
+  50% { transform: translateY(-5px) scale(1.15); opacity: 1; }
+}
+
+@keyframes splashOut {
+  from { opacity: 1; transform: scale(1); }
+  to { opacity: 0; transform: scale(1.04); }
+}
+
+/* Smooth Game Enter / Exit Loading Curtain */
+.studio-stage-curtain {
+  position: fixed;
+  inset: 0;
+  z-index: 9800;
+  background: var(--gbc-shell);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  overflow: hidden;
+  pointer-events: all;
+}
+
+.studio-stage-curtain.is-in {
+  animation: stageCurtainIn 260ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.studio-stage-curtain.is-out {
+  pointer-events: none;
+  animation: stageCurtainOut 340ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.studio-stage-curtain-band {
+  position: absolute;
+  left: -12%;
+  right: -12%;
+  height: 124px;
+  background: var(--gbc-accent);
+  opacity: 0.1;
+  transform: rotate(-5deg);
+}
+
+.studio-stage-curtain.is-exit .studio-stage-curtain-band {
+  background: var(--gbc-mint);
+}
+
+.studio-stage-curtain-card {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  max-width: 280px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  text-align: center;
+  animation: modalCardPop 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.studio-stage-curtain-hero {
+  animation: loaderHeroHop 720ms cubic-bezier(0.35, 0.05, 0.45, 0.95) infinite alternate;
+}
+
+.studio-stage-curtain-title {
+  font-size: 17px;
+  font-weight: 900;
+  color: var(--gbc-text);
+  line-height: 1.25;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.studio-stage-curtain-sub {
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--gbc-muted);
+}
+
+.studio-stage-curtain-bar {
+  width: 176px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--gbc-well);
+  border: 1.5px solid var(--gbc-card-border);
+  overflow: hidden;
+}
+
+.studio-stage-curtain-fill {
+  height: 100%;
+  width: 100%;
+  border-radius: 999px;
+  background: var(--gbc-accent);
+  transform-origin: left center;
+  animation: stageCurtainFill 620ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.studio-stage-curtain.is-exit .studio-stage-curtain-fill {
+  background: var(--gbc-mint);
+  animation-duration: 460ms;
+}
+
+@keyframes stageCurtainIn {
+  from { opacity: 0; transform: scale(0.95); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+@keyframes stageCurtainOut {
+  from { opacity: 1; transform: scale(1); }
+  to { opacity: 0; transform: scale(1.03); }
+}
+
+@keyframes stageCurtainFill {
+  from { transform: scaleX(0.08); }
+  to { transform: scaleX(1); }
+}
+
+/* Interface-Wide Micro-Transitions */
+@keyframes dockTabPop {
+  0% { transform: scale(0.84); }
+  65% { transform: scale(1.12); }
+  100% { transform: scale(1); }
+}
+
+@keyframes catalogTabIn {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes cardRiseIn {
+  from { opacity: 0; transform: translateY(12px) scale(0.985); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes myActionsIn {
+  from { opacity: 0; transform: translateX(14px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+@keyframes avatarSwapPop {
+  0% { opacity: 0; transform: scale(0.82) translateY(6px); }
+  70% { opacity: 1; transform: scale(1.06) translateY(-2px); }
+  100% { opacity: 1; transform: scale(1) translateY(0); }
+}
+
+@keyframes pinDigitPop {
+  0% { transform: scale(0.86); }
+  65% { transform: scale(1.08); }
+  100% { transform: scale(1); }
+}
+
+.gbc-dock-tab.is-active svg {
+  animation: dockTabPop 260ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.catalog-tab-panel {
+  animation: catalogTabIn 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.poster-feed-card,
+.gbc-my-row {
+  animation: cardRiseIn 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  transition: transform 140ms cubic-bezier(0.22, 1, 0.36, 1), border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.poster-feed-card:nth-child(2),
+.gbc-my-row:nth-child(2) { animation-delay: 35ms; }
+.poster-feed-card:nth-child(3),
+.gbc-my-row:nth-child(3) { animation-delay: 70ms; }
+.poster-feed-card:nth-child(4),
+.gbc-my-row:nth-child(4) { animation-delay: 105ms; }
+.poster-feed-card:nth-child(5),
+.gbc-my-row:nth-child(5) { animation-delay: 140ms; }
+.poster-feed-card:nth-child(n+6),
+.gbc-my-row:nth-child(n+6) { animation-delay: 175ms; }
+
+.gbc-my-actions {
+  animation: myActionsIn 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.profile-avatar-pop {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  animation: avatarSwapPop 240ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+.auth-step-enter {
+  animation: pagePushIn 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.studio-tray-strip.is-anim-strip {
+  animation: stripIn 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.gbc-pin-box.is-filled,
+.profile-pin-box.is-filled {
+  animation: pinDigitPop 180ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.profile-mini-game,
+.poster-ghost-btn,
+.roblox-play-btn,
+.gbc-seg-btn,
+.studio-tray-chip,
+.gbc-key-btn {
+  transition: transform 110ms ease, background-color 150ms ease, border-color 150ms ease, color 150ms ease, box-shadow 110ms ease;
+}
+
+.profile-mini-game:active {
+  transform: scale(0.97);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #root {
+    transition: none !important;
+  }
+
+  .app-splash,
+  .app-splash.is-leaving,
+  .app-splash-badge,
+  .app-splash-title,
+  .app-splash-dots,
+  .app-splash-dot,
+  .studio-stage-curtain,
+  .studio-stage-curtain.is-in,
+  .studio-stage-curtain.is-out,
+  .studio-stage-curtain-card,
+  .studio-stage-curtain-hero,
+  .studio-stage-curtain-fill,
+  .gbc-dock-tab.is-active svg,
+  .catalog-tab-panel,
+  .poster-feed-card,
+  .gbc-my-row,
+  .gbc-my-actions,
+  .profile-avatar-pop,
+  .auth-step-enter,
+  .studio-tray-strip.is-anim-strip,
+  .gbc-pin-box.is-filled,
+  .profile-pin-box.is-filled {
+    animation: none !important;
   }
 }

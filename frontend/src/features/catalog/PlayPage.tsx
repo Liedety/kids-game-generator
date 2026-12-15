@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import type { GameRecord, VoiceParseIdeaResponse } from "@kids-game/shared";
 import {
   AlertCircle,
@@ -27,7 +27,9 @@ import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { ApiClientError, apiClient } from "../../api/client.ts";
 import { ConfirmDeleteModal } from "../../components/ConfirmDeleteModal.tsx";
 import { GameLoadingScreen } from "../../components/GameLoadingScreen.tsx";
+import { GameTransitionCurtain } from "../../components/GameTransitionCurtain.tsx";
 import { LiveCover, definitionToCatalogCover } from "../../components/LiveCover.tsx";
+import { prefersReducedMotion } from "../../components/PixelWipe.tsx";
 import { TactileButton } from "../../components/TactileButton.tsx";
 import { readSelectedHero } from "../../constants/avatars.ts";
 import { playRetroSfx } from "../../engine/retroAudio.ts";
@@ -140,8 +142,26 @@ export function PlayPage({ initialTab }: PlayPageProps = {}) {
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
+  type StageTransitionState =
+    | { kind: "enter"; phase: "in" | "out" }
+    | { kind: "exit"; phase: "in" | "out"; toEdit?: boolean }
+    | null;
+  const [stageTransition, setStageTransition] = useState<StageTransitionState>(null);
+  const transitionTimersRef = useRef<number[]>([]);
+
   const heroId = readSelectedHero();
   const playRecordedRef = useRef<string | null>(null);
+
+  const clearTransitionTimers = useCallback(() => {
+    for (const id of transitionTimersRef.current) {
+      window.clearTimeout(id);
+    }
+    transitionTimersRef.current = [];
+  }, []);
+
+  useEffect(() => {
+    return () => clearTransitionTimers();
+  }, [clearTransitionTimers]);
 
   // Sync landscape orientation strictly when actively playing
   useEffect(() => {
@@ -186,9 +206,7 @@ export function PlayPage({ initialTab }: PlayPageProps = {}) {
   }, [game, id, loadGame]);
 
   const handleStartPlay = () => {
-    if (!game) return;
-    setIsEditing(false);
-    setIsPlaying(true);
+    if (!game || stageTransition) return;
     if (game.status === "published" && playRecordedRef.current !== game.id) {
       playRecordedRef.current = game.id;
       void apiClient
@@ -202,6 +220,65 @@ export function PlayPage({ initialTab }: PlayPageProps = {}) {
           // Non-blocking counter update
         });
     }
+
+    if (prefersReducedMotion() || !game.definition.stickerPlatformer) {
+      setIsEditing(false);
+      setIsPlaying(true);
+      return;
+    }
+
+    clearTransitionTimers();
+    playRetroSfx("switch", false);
+    setStageTransition({ kind: "enter", phase: "in" });
+
+    const tMount = window.setTimeout(() => {
+      setIsEditing(false);
+      setIsPlaying(true);
+    }, 260);
+
+    const tReveal = window.setTimeout(() => {
+      setStageTransition({ kind: "enter", phase: "out" });
+    }, 720);
+
+    const tDone = window.setTimeout(() => {
+      setStageTransition(null);
+    }, 1060);
+
+    transitionTimersRef.current = [tMount, tReveal, tDone];
+  };
+
+  const handleExitPlay = (toEdit = false) => {
+    if (stageTransition) return;
+    if (prefersReducedMotion()) {
+      setIsPlaying(false);
+      if (toEdit) {
+        clearEditSessionState();
+        setIsEditing(true);
+      }
+      return;
+    }
+
+    clearTransitionTimers();
+    playRetroSfx("switch", false);
+    setStageTransition({ kind: "exit", phase: "in", toEdit });
+
+    const tUnmount = window.setTimeout(() => {
+      setIsPlaying(false);
+      if (toEdit) {
+        clearEditSessionState();
+        setIsEditing(true);
+      }
+    }, 230);
+
+    const tReveal = window.setTimeout(() => {
+      setStageTransition({ kind: "exit", phase: "out", toEdit });
+    }, 540);
+
+    const tDone = window.setTimeout(() => {
+      setStageTransition(null);
+    }, 860);
+
+    transitionTimersRef.current = [tUnmount, tReveal, tDone];
   };
 
   const handleToggleLike = async () => {
@@ -396,12 +473,13 @@ export function PlayPage({ initialTab }: PlayPageProps = {}) {
     }
   };
 
-  if (loading) {
-    return <GameLoadingScreen mode="load" heroId={heroId} />;
-  }
+  const isAuthor = game ? user?.id === game.authorId : false;
+  let content: ReactNode;
 
-  if (error || !game) {
-    return (
+  if (loading) {
+    content = <GameLoadingScreen mode="load" heroId={heroId} />;
+  } else if (error || !game) {
+    content = (
       <div className="roblox-game-page">
         <div
           className="clay-alert clay-alert--error"
@@ -427,36 +505,26 @@ export function PlayPage({ initialTab }: PlayPageProps = {}) {
         </div>
       </div>
     );
-  }
-
-  const isAuthor = user?.id === game.authorId;
-
-  // Fullscreen Landscape Gameplay
-  if (isPlaying && game.definition.stickerPlatformer) {
-    return (
+  } else if (isPlaying && game.definition.stickerPlatformer) {
+    // Fullscreen Landscape Gameplay
+    content = (
       <div className="studio-fullscreen-play">
         <StickerPlatformerStage
           game={game.definition}
           title={game.title}
           bootKey={`${game.id}-v${game.version}`}
           fullscreen
-          onBack={() => setIsPlaying(false)}
+          onBack={() => handleExitPlay(false)}
           onEdit={
             isAuthor
-              ? () => {
-                  setIsPlaying(false);
-                  clearEditSessionState();
-                  setIsEditing(true);
-                }
+              ? () => handleExitPlay(true)
               : undefined
           }
         />
       </div>
     );
-  }
-
-  // Portrait Edit View (Variant 3А "Единый стиль Студии" + Variant 1Б Top Toast)
-  if (isEditing && isAuthor) {
+  } else if (isEditing && isAuthor) {
+    // Portrait Edit View (Variant 3А "Единый стиль Студии" + Variant 1Б Top Toast)
     const isListening = voice.status === "recording";
     const isVoiceBusy = voice.status === "processing" || voice.refining;
     const barMultipliers = [0.55, 0.85, 1, 0.72, 1, 0.85, 0.55];
@@ -467,8 +535,8 @@ export function PlayPage({ initialTab }: PlayPageProps = {}) {
     const editCover = definitionToCatalogCover(game.definition);
     const actsCount = game.definition.stickerPlatformer?.acts.length ?? 3;
 
-    return (
-      <div className="studio-edit-screen">
+    content = (
+      <div className="studio-edit-screen anim-push">
         {/* Variant 1Б: Floating top mini-toast for voice & revision errors */}
         {hasEditError && editErrorMessage && (
           <div className="studio-top-toast is-error" role="alert">
@@ -672,13 +740,12 @@ export function PlayPage({ initialTab }: PlayPageProps = {}) {
         {revising && <GameLoadingScreen mode="edit" heroId={heroId} />}
       </div>
     );
-  }
+  } else {
+    // Portrait Full-Bleed Poster Game Page (Variant 1)
+    const cover = definitionToCatalogCover(game.definition);
 
-  // Portrait Full-Bleed Poster Game Page (Variant 1)
-  const cover = definitionToCatalogCover(game.definition);
-
-  return (
-    <div className="roblox-game-page roblox-game-page--poster">
+    content = (
+      <div className="roblox-game-page roblox-game-page--poster">
       {/* Compact auto-dismissing floating mini-toast */}
       {changeBanner && (
         <button
@@ -855,5 +922,21 @@ export function PlayPage({ initialTab }: PlayPageProps = {}) {
         onConfirm={() => void handleConfirmDelete()}
       />
     </div>
+    );
+  }
+
+  return (
+    <>
+      {content}
+      {stageTransition && game && (
+        <GameTransitionCurtain
+          kind={stageTransition.kind}
+          phase={stageTransition.phase}
+          title={game.title}
+          heroId={game.definition.hero.sprite ?? heroId}
+          toEdit={stageTransition.kind === "exit" ? stageTransition.toEdit : false}
+        />
+      )}
+    </>
   );
 }

@@ -237,7 +237,7 @@ export function CatalogScreen() {
             aria-label="Обновить"
             onClick={() => void loadData()}
           >
-            <RefreshCw size={14} />
+            <RefreshCw size={14} className={loading ? "gbc-spin" : undefined} />
           </button>
         </div>
       </div>
@@ -287,35 +287,38 @@ export function CatalogScreen() {
 
       {/* Community Feed (Лента): Featured showcase + swipeable strip */}
       {!loading && tab === "feed" && (
-        items.length === 0 ? (
-          <div className="clay-card" style={{ textAlign: "center", padding: "24px" }}>
-            <Link to="/create" className="clay-btn clay-btn--butter clay-btn--sm">
-              Создать игру
-            </Link>
-          </div>
-        ) : (
-          <FeedShowcase items={items} />
-        )
+        <div key="feed" className="catalog-tab-panel">
+          {items.length === 0 ? (
+            <div className="clay-card" style={{ textAlign: "center", padding: "24px" }}>
+              <Link to="/create" className="clay-btn clay-btn--butter clay-btn--sm">
+                Создать игру
+              </Link>
+            </div>
+          ) : (
+            <FeedShowcase items={items} />
+          )}
+        </div>
       )}
 
       {/* My Games (Мои): Variant 5 Slide-menu rows with LiveCover + inline tools */}
       {!loading && tab === "mine" && (
-        !user ? (
-          <div className="clay-card" style={{ textAlign: "center", padding: "22px", display: "flex", flexDirection: "column", gap: "10px", alignItems: "center" }}>
-            <div style={{ fontWeight: 800, fontSize: "14px" }}>Войди, чтобы видеть свои игры</div>
-            <Link to="/auth" className="clay-btn clay-btn--butter clay-btn--sm">
-              Войти по нику
-            </Link>
-          </div>
-        ) : myGames.length === 0 ? (
-          <div className="clay-card" style={{ textAlign: "center", padding: "22px", display: "flex", flexDirection: "column", gap: "10px", alignItems: "center" }}>
-            <div style={{ fontWeight: 800, fontSize: "14px" }}>У тебя пока нет игр</div>
-            <Link to="/create" className="clay-btn clay-btn--butter clay-btn--sm">
-              Создать игру
-            </Link>
-          </div>
-        ) : (
-          <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+        <div key="mine" className="catalog-tab-panel">
+          {!user ? (
+            <div className="clay-card" style={{ textAlign: "center", padding: "22px", display: "flex", flexDirection: "column", gap: "10px", alignItems: "center" }}>
+              <div style={{ fontWeight: 800, fontSize: "14px" }}>Войди, чтобы видеть свои игры</div>
+              <Link to="/auth" className="clay-btn clay-btn--butter clay-btn--sm">
+                Войти по нику
+              </Link>
+            </div>
+          ) : myGames.length === 0 ? (
+            <div className="clay-card" style={{ textAlign: "center", padding: "22px", display: "flex", flexDirection: "column", gap: "10px", alignItems: "center" }}>
+              <div style={{ fontWeight: 800, fontSize: "14px" }}>У тебя пока нет игр</div>
+              <Link to="/create" className="clay-btn clay-btn--butter clay-btn--sm">
+                Создать игру
+              </Link>
+            </div>
+          ) : (
+            <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
             {myGames.map((g) => {
               const toolsOpen = slideOpenId === g.id;
               return (
@@ -430,7 +433,8 @@ export function CatalogScreen() {
               );
             })}
           </div>
-        )
+          )}
+        </div>
       )}
 
       <ConfirmDeleteModal

@@ -272,7 +272,7 @@ export function CreatorScreen() {
 
         const goToGamePage = () =>
           navigate(`/play/${res.game.id}`, {
-            state: { game: res.game, justCreated: true },
+            state: { game: res.game, justCreated: true, fromGeneration: true },
           });
 
         if (prefersReducedMotion()) {
@@ -532,7 +532,12 @@ export function CreatorScreen() {
       {/* Unified Bottom Composer Tray (Variant E1): Locked Theme Pill + Gameplay Modifiers */}
       <div className="studio-composer-tray">
         {themes.length > 0 && (
-          <div className="studio-tray-strip" role="region" aria-label="Темы и фишки для игры">
+          <div
+            key={selectedThemeId ?? "themes"}
+            className="studio-tray-strip is-anim-strip"
+            role="region"
+            aria-label="Темы и фишки для игры"
+          >
             {!selectedTheme ? (
               themes.map((theme) => (
                 <button
@@ -662,7 +667,7 @@ export function CreatorScreen() {
         </form>
       </div>
 
-      {generating && !wipingOut && <GameLoadingScreen mode="create" heroId={heroId} />}
+      {generating && <GameLoadingScreen mode="create" heroId={heroId} />}
       {wipingOut && <PixelWipe phase="in" heroId={heroId} />}
     </div>
   );

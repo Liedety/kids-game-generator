@@ -220,7 +220,7 @@ export function AuthScreen() {
 
   if (step === "tiles") {
     return (
-      <div className="gbc-auth-page">
+      <div key="step-tiles" className="gbc-auth-page auth-step-enter">
         <div className="gbc-auth-tiles-wrap">
           <div className="gbc-acc-grid">
             {savedAccounts.map((acc) => {
@@ -260,7 +260,7 @@ export function AuthScreen() {
 
   if (step === "nick") {
     return (
-      <form className="gbc-auth-page" onSubmit={(e) => void handleNickNext(e)}>
+      <form key="step-nick" className="gbc-auth-page auth-step-enter" onSubmit={(e) => void handleNickNext(e)}>
         <div className="gbc-auth-top">
           {savedAccounts.length > 0 ? (
             <button
@@ -295,7 +295,9 @@ export function AuthScreen() {
             aria-label="Сменить персонажа"
             onClick={() => setHeroIdx((i) => (i + 1) % AVATAR_OPTIONS.length)}
           >
-            <PixelHero heroId={selectedHero.id} size={68} />
+            <div key={selectedHero.id} className="profile-avatar-pop">
+              <PixelHero heroId={selectedHero.id} size={68} />
+            </div>
             <div className="gbc-profile-platform" />
           </button>
 
@@ -346,7 +348,7 @@ export function AuthScreen() {
   const pinReady = pinInput.length === 4;
 
   return (
-    <div className="gbc-auth-page">
+    <div key="step-pin" className="gbc-auth-page auth-step-enter">
       <div className="gbc-auth-top">
         <button
           type="button"

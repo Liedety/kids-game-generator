@@ -248,7 +248,9 @@ export function ProfileScreen() {
               </button>
 
               <div className="gbc-hero-pedestal">
-                <PixelHero heroId={activeAvatar} size={84} />
+                <div key={activeAvatar} className="profile-avatar-pop">
+                  <PixelHero heroId={activeAvatar} size={84} />
+                </div>
                 <div className="studio-hero-podium" />
               </div>
 

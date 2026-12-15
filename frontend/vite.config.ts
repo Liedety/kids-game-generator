@@ -30,11 +30,6 @@ export default defineConfig({
         "icons/icon-192.png",
         "icons/icon-512.png",
         "icons/icon-maskable-512.png",
-        "art/mascot.webp",
-        "art/catPizza.webp",
-        "art/dino.webp",
-        "art/tower.webp",
-        "art/castle.webp",
       ],
       manifest: {
         name: "ИгроДел",

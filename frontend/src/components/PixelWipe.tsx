@@ -22,8 +22,8 @@ export function PixelWipe({ phase, heroId }: { phase: PixelWipePhase; heroId?: H
   );
 }
 
-export const PIXEL_WIPE_IN_MS = 460;
-export const PIXEL_WIPE_OUT_MS = 760;
+export const PIXEL_WIPE_IN_MS = 420;
+export const PIXEL_WIPE_OUT_MS = 600;
 
 export function prefersReducedMotion(): boolean {
   try {
