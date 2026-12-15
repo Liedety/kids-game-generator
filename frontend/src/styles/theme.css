@@ -5338,3 +5338,535 @@ body.is-landscape-play .gbc-main {
   font-weight: 900;
   animation: modalIconPop 360ms cubic-bezier(0.34, 1.56, 0.64, 1) 120ms both;
 }
+
+/* Clickable author badges & Public player profile */
+.author-link-pill {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  padding: 3px 7px 3px 6px;
+  border-radius: 999px;
+  border: 1.5px solid var(--gbc-card-border);
+  background: var(--gbc-well);
+  color: var(--gbc-text);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 800;
+  line-height: 1.2;
+  cursor: pointer;
+  transition: transform 0.14s ease, border-color 0.14s ease, background 0.14s ease, box-shadow 0.14s ease;
+}
+
+.author-link-pill > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 150px;
+}
+
+.author-link-pill .author-link-chevron {
+  color: var(--gbc-accent);
+  flex-shrink: 0;
+  transition: transform 0.14s ease;
+}
+
+.author-link-pill:hover {
+  border-color: var(--gbc-accent);
+  background: var(--gbc-card);
+  transform: translateY(-1px);
+  box-shadow: 0 2px 0 rgba(255, 87, 34, 0.16);
+}
+
+.author-link-pill:hover .author-link-chevron {
+  transform: translateX(1px);
+}
+
+.author-link-pill:active {
+  transform: scale(0.96);
+}
+
+.author-link-pill--poster {
+  padding: 4px 10px 4px 8px;
+  font-size: 12.5px;
+}
+
+.author-own-pill {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  border-radius: 999px;
+  border: 1.5px solid var(--gbc-card-border);
+  background: var(--gbc-card);
+  color: var(--gbc-text);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 800;
+  cursor: pointer;
+  box-shadow: 0 2px 0 var(--studio-shadow);
+  transition: transform 0.14s ease, border-color 0.14s ease;
+}
+
+.author-own-pill:hover {
+  border-color: var(--gbc-accent);
+}
+
+.author-own-pill:active {
+  transform: scale(0.96);
+}
+
+.public-profile-page {
+  padding-bottom: 36px;
+  gap: 16px;
+}
+
+.public-profile-state {
+  flex: 1;
+  min-height: 280px;
+}
+
+.public-profile-empty {
+  width: 100%;
+  max-width: 340px;
+  text-align: center;
+}
+
+.public-profile-hero-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding: 18px 16px 16px;
+  border-radius: 22px;
+  background: var(--gbc-card);
+  border: 2px solid var(--gbc-card-border);
+  box-shadow: 0 2px 0 var(--studio-shadow);
+}
+
+.public-profile-hero-tag {
+  margin-top: 8px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--gbc-well);
+  border: 1.5px solid var(--gbc-card-border);
+  font-size: 11.5px;
+  font-weight: 800;
+  color: var(--gbc-muted);
+}
+
+.public-profile-nick {
+  margin: 8px 0 10px;
+  font-size: 21px;
+  font-weight: 900;
+  line-height: 1.15;
+  color: var(--gbc-text);
+}
+
+.public-profile-stats {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  padding: 7px 14px;
+  border-radius: 999px;
+  background: var(--gbc-well);
+  border: 1.5px solid var(--gbc-card-border);
+}
+
+.public-profile-stat {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--gbc-muted);
+}
+
+.public-profile-stat strong {
+  color: var(--gbc-text);
+  font-weight: 900;
+}
+
+.public-profile-stat-dot {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--gbc-card-border);
+}
+
+.public-profile-games {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.public-profile-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 4px;
+}
+
+.public-profile-section-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 900;
+  color: var(--gbc-text);
+}
+
+.public-profile-count-pill {
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: var(--gbc-well);
+  border: 1.5px solid var(--gbc-card-border);
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--gbc-muted);
+}
+
+/* Passive coin multiplier badges */
+.profile-coins-mult {
+  margin-left: 2px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #F59E0B;
+  color: #FFFFFF;
+  font-size: 11px;
+  font-weight: 900;
+  line-height: 1.3;
+}
+
+[data-theme="dark"] .profile-coins-mult {
+  background: #D97706;
+  color: #FFFBEB;
+}
+
+.profile-bonus-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 4px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 900;
+  line-height: 1.25;
+}
+
+.profile-bonus-pill.is-active {
+  background: #FEF3C7;
+  border: 1.5px solid #F59E0B;
+  color: #B45309;
+}
+
+.profile-bonus-pill.is-preview {
+  background: #FFFBEB;
+  border: 1.5px dashed #F59E0B;
+  color: #B45309;
+}
+
+[data-theme="dark"] .profile-bonus-pill.is-active {
+  background: #2A2416;
+  border-color: #D97706;
+  color: #FDE047;
+}
+
+[data-theme="dark"] .profile-bonus-pill.is-preview {
+  background: #231E14;
+  border-color: #B45309;
+  color: #FCD34D;
+}
+
+.public-profile-hero-tags {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.public-profile-hero-tags .public-profile-hero-tag,
+.public-profile-hero-tags .profile-bonus-pill {
+  margin-top: 0;
+}
+
+.sticker-victory-mult {
+  margin-left: 2px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #F59E0B;
+  color: #FFFFFF;
+  font-size: 11px;
+  font-weight: 900;
+  line-height: 1.3;
+}
+
+/* Variant 1: Two-tab Profile Drawer (Игроки | Доступ) & Code Transfer */
+.gbc-sheet-seg,
+.gbc-auth-mode-seg {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  width: 100%;
+  padding: 4px;
+  border-radius: 15px;
+  background: var(--gbc-well);
+  border: 1.5px solid var(--gbc-card-border);
+}
+
+.gbc-sheet-seg {
+  margin-bottom: 14px;
+}
+
+.gbc-auth-mode-seg {
+  max-width: 280px;
+  margin-bottom: 6px;
+}
+
+.gbc-sheet-seg-btn {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--gbc-muted);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 800;
+  min-height: 36px;
+  padding: 7px 10px;
+  border-radius: 11px;
+  cursor: pointer;
+  transition: background 140ms ease, color 140ms ease, box-shadow 140ms ease;
+}
+
+.gbc-sheet-seg-btn.is-active {
+  background: var(--gbc-card);
+  color: var(--gbc-text);
+  box-shadow: 0 2px 0 var(--studio-shadow);
+}
+
+.gbc-access-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.gbc-toggle-row {
+  appearance: none;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 13px;
+  border-radius: 15px;
+  border: 1.5px solid var(--gbc-card-border);
+  background: var(--gbc-card);
+  box-shadow: 0 2px 0 var(--studio-shadow);
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+  transition: border-color 140ms ease, opacity 140ms ease;
+}
+
+.gbc-toggle-row:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+.gbc-toggle-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.gbc-toggle-label {
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--gbc-text);
+}
+
+.gbc-toggle-sub {
+  margin-top: 2px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--gbc-muted);
+}
+
+.gbc-toggle-switch {
+  display: inline-flex;
+  align-items: center;
+  box-sizing: border-box;
+  position: relative;
+  width: 44px;
+  height: 26px;
+  border-radius: 999px;
+  background: #D6CEC3;
+  padding: 3px;
+  flex-shrink: 0;
+  transition: background 150ms ease;
+}
+
+[data-theme="dark"] .gbc-toggle-switch {
+  background: #3F4756;
+}
+
+.gbc-toggle-switch::after {
+  content: "";
+  display: block;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #FFFFFF;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+  transition: transform 150ms ease;
+}
+
+.gbc-toggle-switch.is-on {
+  background: var(--gbc-accent);
+}
+
+.gbc-toggle-switch.is-on::after {
+  transform: translateX(18px);
+}
+
+.gbc-danger-soft-btn {
+  appearance: none;
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 14px;
+  border-radius: 15px;
+  border: 1.5px solid #FECACA;
+  background: #FEF2F2;
+  color: #DC2626;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  cursor: pointer;
+  transition: transform 100ms ease, opacity 120ms ease;
+}
+
+[data-theme="dark"] .gbc-danger-soft-btn {
+  background: #2C1618;
+  border-color: #7F1D1D;
+  color: #FCA5A5;
+}
+
+.gbc-danger-soft-btn:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+.gbc-danger-soft-btn:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+.gbc-access-status {
+  padding: 8px 11px;
+  border-radius: 12px;
+  background: #ECFDF5;
+  border: 1.5px solid #A7F3D0;
+  color: #065F46;
+  font-size: 12px;
+  font-weight: 800;
+  text-align: center;
+}
+
+[data-theme="dark"] .gbc-access-status {
+  background: #122921;
+  border-color: #065F46;
+  color: #6EE7B7;
+}
+
+.gbc-transfer-box {
+  padding: 16px 12px;
+  margin-bottom: 12px;
+  border-radius: 18px;
+  border: 2px dashed var(--gbc-accent);
+  background: var(--gbc-card);
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.gbc-transfer-sub {
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--gbc-muted);
+}
+
+.gbc-transfer-code {
+  font-size: 25px;
+  font-weight: 900;
+  letter-spacing: 0.1em;
+  color: var(--gbc-text);
+}
+
+.gbc-transfer-timer {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: #FEF3C7;
+  border: 1.5px solid #F59E0B;
+  color: #B45309;
+  font-size: 12px;
+  font-weight: 900;
+}
+
+[data-theme="dark"] .gbc-transfer-timer {
+  background: #2A2416;
+  border-color: #D97706;
+  color: #FDE047;
+}
+
+.gbc-transfer-hint {
+  margin: 10px 0 0;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--gbc-muted);
+  text-align: center;
+}
+
+.gbc-code-hero-icon {
+  width: 58px;
+  height: 58px;
+  border-radius: 18px;
+  background: var(--gbc-well);
+  border: 2px solid var(--gbc-card-border);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.gbc-code-heading {
+  font-size: 17px;
+  font-weight: 900;
+  color: var(--gbc-text);
+}
+
+.gbc-code-sub {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--gbc-muted);
+  text-align: center;
+  max-width: 250px;
+}
+
+.gbc-code-input {
+  text-align: center;
+  font-size: 18px;
+  font-weight: 900;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}

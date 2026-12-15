@@ -14,11 +14,15 @@ import type {
   ModerationViolation,
   MyGamesResponse,
   PlayCounterResponse,
+  PublicProfileResponse,
   PurchaseAvatarResponse,
   ReviseGameRequest,
+  RevokeOtherSessionsResponse,
   SuggestNicknameResponse,
   ThemesResponse,
   TransferCodeResponse,
+  UpdateAvatarResponse,
+  UpdateSecuritySettingsResponse,
   UserPinResponse,
   UserProfile,
   VoiceParseIdeaResponse,
@@ -421,6 +425,39 @@ export const apiClient = {
       method: "POST",
       auth: true,
       body: JSON.stringify({ avatarId }),
+    });
+  },
+
+  updateMyAvatar(avatarId: HeroSpriteId): Promise<UpdateAvatarResponse> {
+    return requestJson("/api/auth/avatar", {
+      method: "PUT",
+      auth: true,
+      body: JSON.stringify({ avatarId }),
+    });
+  },
+
+  getPlayerProfile(nickname: string): Promise<PublicProfileResponse> {
+    return requestJson(`/api/players/${encodeURIComponent(nickname)}`, {
+      method: "GET",
+      auth: true,
+    });
+  },
+
+  updateSecuritySettings(
+    allowPinLogin: boolean
+  ): Promise<UpdateSecuritySettingsResponse> {
+    return requestJson("/api/auth/security", {
+      method: "PUT",
+      auth: true,
+      body: JSON.stringify({ allowPinLogin }),
+    });
+  },
+
+  revokeOtherSessions(): Promise<RevokeOtherSessionsResponse> {
+    return requestJson("/api/auth/logout-others", {
+      method: "POST",
+      auth: true,
+      body: JSON.stringify({}),
     });
   },
 };

@@ -2,11 +2,16 @@ import type { FastifyPluginAsync } from "fastify";
 import {
   CatalogQuerySchema,
   CompleteGameRequestSchema,
+  DEFAULT_UNLOCKED_AVATARS,
+  getAvatarCoinMultiplier,
+  HeroSpriteSchema,
   type CatalogResponse,
   type CatalogSort,
   type CompleteGameResponse,
+  type HeroSpriteId,
   type LikeToggleResponse,
   type PlayCounterResponse,
+  type PublicProfileResponse,
 } from "@kids-game/shared";
 import { AppError } from "../errors.js";
 import { safeMapGameRowToCatalogItem, type GameJoinRow } from "../db/gameMapper.js";
@@ -309,8 +314,138 @@ export const catalogRoutes: FastifyPluginAsync = async (app) => {
         maxAwardable = 60;
       }
 
-      const award = Math.min(parsed.data.coinsCollected, maxAwardable);
-      return app.ctx.authService.awardCoins(request.user.id, award);
+      const baseAward = Math.min(parsed.data.coinsCollected, maxAwardable);
+      const multiplier = getAvatarCoinMultiplier(request.user.avatarId);
+      const finalAward =
+        baseAward > 0 ? Math.max(baseAward, Math.round(baseAward * multiplier)) : 0;
+      const awarded = app.ctx.authService.awardCoins(request.user.id, finalAward);
+      return {
+        ...awarded,
+        baseCoins: baseAward,
+        multiplier,
+      };
+    }
+  );
+
+  const findPublicPlayerStmt = app.ctx.db.prepare<
+    [string],
+    {
+      id: string;
+      nickname: string;
+      created_at: string;
+      unlocked_avatars_json: string | null;
+      avatar_id: string | null;
+    }
+  >(
+    `SELECT id, nickname, created_at, unlocked_avatars_json, avatar_id
+     FROM users
+     WHERE u_lower(nickname) = ?`
+  );
+
+  const findPlayerPublishedGamesStmt = app.ctx.db.prepare<
+    [string, string],
+    GameJoinRow
+  >(
+    `SELECT
+       g.id,
+       g.author_id,
+       u.nickname AS author_nickname,
+       g.status,
+       g.version,
+       g.theme_id,
+       g.mode,
+       g.title,
+       g.summary,
+       g.definition_json,
+       g.last_change_summary,
+       g.plays_count,
+       g.likes_count,
+       EXISTS (
+         SELECT 1 FROM game_likes gl
+         WHERE gl.game_id = g.id AND gl.user_id = ?
+       ) AS liked_by_me,
+       g.created_at,
+       g.updated_at,
+       g.published_at
+     FROM games g
+     JOIN users u ON u.id = g.author_id
+     WHERE g.author_id = ?
+       AND g.status = 'published'
+       AND json_valid(g.definition_json) = 1
+       AND json_extract(g.definition_json, '$.stickerPlatformer') IS NOT NULL
+     ORDER BY g.published_at DESC, g.created_at DESC
+     LIMIT 60`
+  );
+
+  app.get<{ Params: { nickname: string } }>(
+    "/api/players/:nickname",
+    { preHandler: [app.ctx.optionalAuth] },
+    async (request): Promise<PublicProfileResponse> => {
+      const normalized = String(request.params.nickname ?? "")
+        .trim()
+        .toLowerCase();
+      if (!normalized) {
+        throw new AppError({
+          statusCode: 404,
+          code: "PLAYER_NOT_FOUND",
+          message: "Профиль игрока не найден.",
+        });
+      }
+
+      const playerRow = findPublicPlayerStmt.get(normalized);
+      if (!playerRow) {
+        throw new AppError({
+          statusCode: 404,
+          code: "PLAYER_NOT_FOUND",
+          message: "Профиль игрока не найден.",
+        });
+      }
+
+      const unlockedSet = new Set<HeroSpriteId>(DEFAULT_UNLOCKED_AVATARS);
+      if (playerRow.unlocked_avatars_json) {
+        try {
+          const parsed = JSON.parse(playerRow.unlocked_avatars_json);
+          if (Array.isArray(parsed)) {
+            for (const entry of parsed) {
+              const check = HeroSpriteSchema.safeParse(entry);
+              if (check.success) {
+                unlockedSet.add(check.data);
+              }
+            }
+          }
+        } catch {
+          // Ignore malformed unlocked avatars list
+        }
+      }
+
+      const parsedAvatar = HeroSpriteSchema.safeParse(playerRow.avatar_id);
+      const avatarId: HeroSpriteId =
+        parsedAvatar.success && unlockedSet.has(parsedAvatar.data)
+          ? parsedAvatar.data
+          : "unicorn";
+
+      const viewerId = request.user?.id ?? "";
+      const rows = findPlayerPublishedGamesStmt.all(viewerId, playerRow.id);
+      const games = rows
+        .map((row) => safeMapGameRowToCatalogItem(row))
+        .filter((item): item is NonNullable<typeof item> => item !== null);
+
+      const totalLikes = games.reduce((sum, game) => sum + game.likesCount, 0);
+      const totalPlays = games.reduce((sum, game) => sum + game.playsCount, 0);
+
+      return {
+        player: {
+          id: playerRow.id,
+          nickname: playerRow.nickname,
+          avatarId,
+          createdAt: playerRow.created_at,
+          gamesCount: games.length,
+          totalLikes,
+          totalPlays,
+          unlockedCount: unlockedSet.size,
+        },
+        games,
+      };
     }
   );
 };

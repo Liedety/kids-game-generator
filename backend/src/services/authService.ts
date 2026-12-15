@@ -14,7 +14,10 @@ import {
   type DeleteAccountResponse,
   type HeroSpriteId,
   type PurchaseAvatarResponse,
+  type RevokeOtherSessionsResponse,
   type TransferCodeResponse,
+  type UpdateAvatarResponse,
+  type UpdateSecuritySettingsResponse,
   type UserPinResponse,
   type UserProfile,
 } from "@kids-game/shared";
@@ -64,6 +67,8 @@ interface UserRow {
   pin_code: string | null;
   coins?: number;
   unlocked_avatars_json?: string | null;
+  avatar_id?: string | null;
+  allow_pin_login?: number;
 }
 
 interface TransferCodeRow {
@@ -94,14 +99,35 @@ export interface AuthService {
   redeemTransferCode(rawCode: string): AuthSessionResponse;
   awardCoins(userId: string, amount: number): CompleteGameResponse;
   purchaseAvatar(userId: string, avatarId: HeroSpriteId): PurchaseAvatarResponse;
+  updateUserAvatar(userId: string, avatarId: HeroSpriteId): UpdateAvatarResponse;
+  updateSecuritySettings(
+    userId: string,
+    allowPinLogin: boolean
+  ): UpdateSecuritySettingsResponse;
+  revokeOtherSessions(
+    userId: string,
+    currentRawToken: string
+  ): RevokeOtherSessionsResponse;
 }
 
 export function sha256Hex(value: string): string {
   return crypto.createHash("sha256").update(value, "utf8").digest("hex");
 }
 
+const WEAK_PIN_SET = new Set(["1234", "4321", "0123", "3210"]);
+
+function isWeakPin(pin: string): boolean {
+  return /^(\d)\1{3}$/.test(pin) || WEAK_PIN_SET.has(pin);
+}
+
 function generatePinCode(): string {
-  return String(crypto.randomInt(1000, 10000));
+  for (let i = 0; i < 50; i += 1) {
+    const candidate = String(crypto.randomInt(1000, 10000));
+    if (!isWeakPin(candidate)) {
+      return candidate;
+    }
+  }
+  return "4827";
 }
 
 function safeComparePin(a: string, b: string): boolean {
@@ -150,12 +176,21 @@ function parseUnlockedAvatars(raw?: string | null): HeroSpriteId[] {
 }
 
 function toUserProfile(row: UserRow): UserProfile {
+  const unlockedAvatars = parseUnlockedAvatars(row.unlocked_avatars_json);
+  const avatarParsed = HeroSpriteSchema.safeParse(row.avatar_id);
+  const avatarId: HeroSpriteId =
+    avatarParsed.success && unlockedAvatars.includes(avatarParsed.data)
+      ? avatarParsed.data
+      : "unicorn";
+
   return {
     id: row.id,
     nickname: row.nickname,
     createdAt: row.created_at,
     coins: Math.max(0, Number(row.coins ?? 0)),
-    unlockedAvatars: parseUnlockedAvatars(row.unlocked_avatars_json),
+    unlockedAvatars,
+    avatarId,
+    allowPinLogin: Boolean(row.allow_pin_login),
   };
 }
 
@@ -187,16 +222,25 @@ export function createAuthService(
   );
 
   const findUserByNicknameStmt = db.prepare<[string], UserRow>(
-    "SELECT id, nickname, created_at, pin_code, coins, unlocked_avatars_json FROM users WHERE u_lower(nickname) = ?"
+    "SELECT id, nickname, created_at, pin_code, coins, unlocked_avatars_json, avatar_id, allow_pin_login FROM users WHERE u_lower(nickname) = ?"
   );
   const findUserByIdStmt = db.prepare<[string], UserRow>(
-    "SELECT id, nickname, created_at, pin_code, coins, unlocked_avatars_json FROM users WHERE id = ?"
+    "SELECT id, nickname, created_at, pin_code, coins, unlocked_avatars_json, avatar_id, allow_pin_login FROM users WHERE id = ?"
   );
-  const insertUserStmt = db.prepare<[string, string, string, string, number, string]>(
-    "INSERT INTO users (id, nickname, created_at, pin_code, coins, unlocked_avatars_json) VALUES (?, ?, ?, ?, ?, ?)"
+  const insertUserStmt = db.prepare<[string, string, string, string, number, string, string, number]>(
+    "INSERT INTO users (id, nickname, created_at, pin_code, coins, unlocked_avatars_json, avatar_id, allow_pin_login) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
   );
   const updateUserPinStmt = db.prepare<[string, string]>(
     "UPDATE users SET pin_code = ? WHERE id = ?"
+  );
+  const updateUserAvatarStmt = db.prepare<[string, string]>(
+    "UPDATE users SET avatar_id = ? WHERE id = ?"
+  );
+  const updateAllowPinLoginStmt = db.prepare<[number, string]>(
+    "UPDATE users SET allow_pin_login = ? WHERE id = ?"
+  );
+  const deleteOtherSessionsStmt = db.prepare<[string, string]>(
+    "DELETE FROM sessions WHERE user_id = ? AND token_hash != ?"
   );
   const addUserCoinsStmt = db.prepare<[number, string]>(
     "UPDATE users SET coins = coins + ? WHERE id = ?"
@@ -222,7 +266,7 @@ export function createAuthService(
     "INSERT INTO sessions (id, user_id, token_hash, created_at, last_used_at) VALUES (?, ?, ?, ?, ?)"
   );
   const findSessionUserStmt = db.prepare<[string], UserRow & { session_id: string }>(
-    `SELECT s.id AS session_id, u.id, u.nickname, u.created_at, u.pin_code, u.coins, u.unlocked_avatars_json
+    `SELECT s.id AS session_id, u.id, u.nickname, u.created_at, u.pin_code, u.coins, u.unlocked_avatars_json, u.avatar_id, u.allow_pin_login
      FROM sessions s
      JOIN users u ON u.id = s.user_id
      WHERE s.token_hash = ?`
@@ -320,6 +364,13 @@ export function createAuthService(
           message: "PIN должен состоять из 4 цифр.",
         });
       }
+      if (isWeakPin(parsedPin.data)) {
+        throw new AppError({
+          statusCode: 400,
+          code: "WEAK_PIN",
+          message: "Выбери более надёжный PIN (не 0000, 1111 или 1234).",
+        });
+      }
       resolvedPin = parsedPin.data;
     } else {
       resolvedPin = generatePinCode();
@@ -375,6 +426,8 @@ export function createAuthService(
       pin_code: resolvedPin,
       coins: 0,
       unlocked_avatars_json: defaultAvatarsJson,
+      avatar_id: "unicorn",
+      allow_pin_login: 0,
     };
 
     try {
@@ -395,7 +448,9 @@ export function createAuthService(
           user.created_at,
           resolvedPin,
           0,
-          defaultAvatarsJson
+          defaultAvatarsJson,
+          "unicorn",
+          0
         );
         return createSessionForUser(user, timestampIso);
       });
@@ -464,6 +519,7 @@ export function createAuthService(
       valid: true,
       exists: Boolean(existing),
       hasPin: Boolean(existing?.pin_code),
+      allowPinLogin: Boolean(existing?.allow_pin_login),
       nickname: existing ? existing.nickname : trimmed,
     };
   }
@@ -496,6 +552,14 @@ export function createAuthService(
         statusCode: 400,
         code: "PIN_NOT_SET",
         message: "Для этого профиля ещё не задан PIN.",
+      });
+    }
+    if (!existing.allow_pin_login) {
+      throw new AppError({
+        statusCode: 403,
+        code: "PIN_LOGIN_DISABLED",
+        message:
+          "Вход по PIN с других устройств отключён. Войди по одноразовому коду переноса или включи вход по PIN в Профиле.",
       });
     }
     if (!safeComparePin(existing.pin_code, parsed.data.pin)) {
@@ -541,6 +605,13 @@ export function createAuthService(
         statusCode: 400,
         code: "INVALID_PIN",
         message: "PIN должен состоять из 4 цифр.",
+      });
+    }
+    if (isWeakPin(parsed.data)) {
+      throw new AppError({
+        statusCode: 400,
+        code: "WEAK_PIN",
+        message: "Выбери более надёжный PIN (не 0000, 1111 или 1234).",
       });
     }
     updateUserPinStmt.run(parsed.data, user.id);
@@ -744,7 +815,7 @@ export function createAuthService(
   }
 
   function awardCoins(userId: string, amount: number): CompleteGameResponse {
-    const awarded = Math.max(0, Math.min(250, Math.floor(amount)));
+    const awarded = Math.max(0, Math.min(500, Math.floor(amount)));
     const tx = db.transaction(() => {
       const existing = findUserByIdStmt.get(userId);
       if (!existing) {
@@ -826,6 +897,74 @@ export function createAuthService(
     return tx.immediate();
   }
 
+  function updateUserAvatar(
+    userId: string,
+    avatarId: HeroSpriteId
+  ): UpdateAvatarResponse {
+    const user = findUserByIdStmt.get(userId);
+    if (!user) {
+      throw new AppError({
+        statusCode: 404,
+        code: "USER_NOT_FOUND",
+        message: "Профиль игрока не найден.",
+      });
+    }
+
+    const shopItem = getAvatarShopItem(avatarId);
+    if (!shopItem) {
+      throw new AppError({
+        statusCode: 404,
+        code: "AVATAR_NOT_FOUND",
+        message: "Такой персонаж не найден.",
+      });
+    }
+
+    const unlocked = parseUnlockedAvatars(user.unlocked_avatars_json);
+    if (shopItem.price > 0 && !unlocked.includes(avatarId)) {
+      throw new AppError({
+        statusCode: 403,
+        code: "AVATAR_LOCKED",
+        message: "Сначала открой этого персонажа в профиле за монеты.",
+      });
+    }
+
+    updateUserAvatarStmt.run(avatarId, userId);
+    return { avatarId };
+  }
+
+  function updateSecuritySettings(
+    userId: string,
+    allowPinLogin: boolean
+  ): UpdateSecuritySettingsResponse {
+    const user = findUserByIdStmt.get(userId);
+    if (!user) {
+      throw new AppError({
+        statusCode: 404,
+        code: "USER_NOT_FOUND",
+        message: "Профиль игрока не найден.",
+      });
+    }
+    updateAllowPinLoginStmt.run(allowPinLogin ? 1 : 0, userId);
+    return { allowPinLogin };
+  }
+
+  function revokeOtherSessions(
+    userId: string,
+    currentRawToken: string
+  ): RevokeOtherSessionsResponse {
+    const trimmed = currentRawToken.trim();
+    if (!trimmed) {
+      throw new AppError({
+        statusCode: 401,
+        code: "UNAUTHORIZED",
+        message: "Сессия не найдена.",
+      });
+    }
+    const currentHash = sha256Hex(trimmed);
+    const res = deleteOtherSessionsStmt.run(userId, currentHash);
+    return { revokedCount: res.changes };
+  }
+
   return {
     registerNickname,
     checkNickname,
@@ -840,5 +979,8 @@ export function createAuthService(
     redeemTransferCode,
     awardCoins,
     purchaseAvatar,
+    updateUserAvatar,
+    updateSecuritySettings,
+    revokeOtherSessions,
   };
 }

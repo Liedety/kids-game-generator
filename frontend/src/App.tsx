@@ -7,6 +7,7 @@ import { PlayPage } from "./features/catalog/PlayPage.tsx";
 import { CreatorScreen } from "./features/creator/CreatorScreen.tsx";
 import { EditorScreen } from "./features/editor/EditorScreen.tsx";
 import { ProfileScreen } from "./features/profile/ProfileScreen.tsx";
+import { PublicProfileScreen } from "./features/profile/PublicProfileScreen.tsx";
 import { ThemeProvider } from "./features/theme/ThemeContext.tsx";
 
 export function App() {
@@ -22,6 +23,7 @@ export function App() {
               <Route path="/create" element={<CreatorScreen />} />
               <Route path="/editor/:id" element={<EditorScreen />} />
               <Route path="/play/:id" element={<PlayPage />} />
+              <Route path="/player/:nickname" element={<PublicProfileScreen />} />
               <Route path="/profile" element={<ProfileScreen />} />
               <Route path="*" element={<Navigate to="/create" replace />} />
             </Routes>

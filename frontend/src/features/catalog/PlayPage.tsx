@@ -5,6 +5,7 @@ import {
   ArrowLeft,
   ArrowRight,
   Check,
+  ChevronRight,
   Copy,
   Crosshair,
   Flame,
@@ -20,6 +21,7 @@ import {
   Sparkles,
   Square,
   Trash2,
+  User,
   X,
   Zap,
 } from "lucide-react";
@@ -152,6 +154,7 @@ export function PlayPage({ initialTab }: PlayPageProps = {}) {
   const [closingEdit, setClosingEdit] = useState(false);
   const [posterAnim, setPosterAnim] = useState<"none" | "pop">("none");
   const [victoryAwardedCoins, setVictoryAwardedCoins] = useState<number | null>(null);
+  const [victoryAwardedMultiplier, setVictoryAwardedMultiplier] = useState<number | null>(null);
   const transitionTimersRef = useRef<number[]>([]);
 
   const heroId = readSelectedHero();
@@ -555,6 +558,7 @@ export function PlayPage({ initialTab }: PlayPageProps = {}) {
         .then((res) => {
           applyCoinsUpdate(res.totalCoins);
           setVictoryAwardedCoins(res.awardedCoins);
+          setVictoryAwardedMultiplier(res.multiplier ?? null);
         })
         .catch(() => {
           // Non-blocking coin reward update
@@ -605,7 +609,11 @@ export function PlayPage({ initialTab }: PlayPageProps = {}) {
           bootKey={`${game.id}-v${game.version}`}
           fullscreen
           awardedCoins={victoryAwardedCoins}
-          onRestartRun={() => setVictoryAwardedCoins(null)}
+          awardedMultiplier={victoryAwardedMultiplier}
+          onRestartRun={() => {
+            setVictoryAwardedCoins(null);
+            setVictoryAwardedMultiplier(null);
+          }}
           onVictory={handleVictory}
           onBack={() => handleExitPlay(false)}
           onEdit={
@@ -885,7 +893,28 @@ export function PlayPage({ initialTab }: PlayPageProps = {}) {
       {/* Clean Content Body & Bottom Actions */}
       <div className="poster-body">
         <div className="roblox-meta-row">
-          <span>@{game.authorNickname}</span>
+          <button
+            type="button"
+            className="author-link-pill author-link-pill--poster"
+            aria-label={`Открыть профиль ${game.authorNickname}`}
+            onClick={() => {
+              const target =
+                user &&
+                user.nickname.toLowerCase() === game.authorNickname.toLowerCase()
+                  ? "/profile"
+                  : `/player/${encodeURIComponent(game.authorNickname)}`;
+              navigate(target);
+            }}
+          >
+            <User size={12} strokeWidth={2.5} aria-hidden="true" />
+            <span>@{game.authorNickname}</span>
+            <ChevronRight
+              size={12}
+              strokeWidth={2.6}
+              className="author-link-chevron"
+              aria-hidden="true"
+            />
+          </button>
           <span className="gbc-mono" style={{ display: "inline-flex", alignItems: "center", gap: "3px" }}>
             <Play size={11} />
             <span>{game.playsCount}</span>

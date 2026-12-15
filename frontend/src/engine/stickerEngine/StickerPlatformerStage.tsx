@@ -6,7 +6,11 @@ import {
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from "react";
-import type { GameDefinition, StickerAbility } from "@kids-game/shared";
+import {
+  formatCoinMultiplier,
+  type GameDefinition,
+  type StickerAbility,
+} from "@kids-game/shared";
 import { Capacitor } from "@capacitor/core";
 import {
   ArrowLeft,
@@ -60,6 +64,7 @@ export interface StickerPlatformerStageProps {
   onEdit?: () => void;
   onVictory?: (summary: { collected: number; stars: 1 | 2 | 3 }) => void;
   awardedCoins?: number | null;
+  awardedMultiplier?: number | null;
   onRestartRun?: () => void;
 }
 
@@ -88,6 +93,7 @@ export function StickerPlatformerStage({
   onEdit,
   onVictory,
   awardedCoins,
+  awardedMultiplier,
   onRestartRun,
 }: StickerPlatformerStageProps) {
   const stickerDef = game.stickerPlatformer;
@@ -797,6 +803,11 @@ export function StickerPlatformerStage({
                     <div className="sticker-victory-reward">
                       <Coins size={15} strokeWidth={2.5} />
                       <span>+{awardedCoins} монет в профиль</span>
+                      {awardedMultiplier != null && awardedMultiplier > 1 && (
+                        <span className="sticker-victory-mult gbc-mono">
+                          {formatCoinMultiplier(awardedMultiplier)}
+                        </span>
+                      )}
                     </div>
                   )}
                 </>

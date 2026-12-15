@@ -60,6 +60,8 @@ export const UserProfileSchema = z.object({
   createdAt: z.string(),
   coins: z.number().int().min(0).optional(),
   unlockedAvatars: z.array(HeroSpriteSchema).optional(),
+  avatarId: HeroSpriteSchema.optional(),
+  allowPinLogin: z.boolean().optional(),
 });
 export type UserProfile = z.infer<typeof UserProfileSchema>;
 
@@ -79,6 +81,7 @@ export const CheckNicknameResponseSchema = z.object({
   valid: z.boolean(),
   exists: z.boolean(),
   hasPin: z.boolean(),
+  allowPinLogin: z.boolean().optional(),
   nickname: z.string(),
   message: z.string().optional(),
   violations: z.array(ModerationViolationSchema).optional(),
@@ -128,6 +131,21 @@ export const RedeemTransferRequestSchema = z.object({
   code: z.string().trim().min(4).max(24),
 });
 export type RedeemTransferRequest = z.infer<typeof RedeemTransferRequestSchema>;
+
+export const UpdateSecuritySettingsRequestSchema = z.object({
+  allowPinLogin: z.boolean(),
+});
+export type UpdateSecuritySettingsRequest = z.infer<typeof UpdateSecuritySettingsRequestSchema>;
+
+export const UpdateSecuritySettingsResponseSchema = z.object({
+  allowPinLogin: z.boolean(),
+});
+export type UpdateSecuritySettingsResponse = z.infer<typeof UpdateSecuritySettingsResponseSchema>;
+
+export const RevokeOtherSessionsResponseSchema = z.object({
+  revokedCount: z.number().int().min(0),
+});
+export type RevokeOtherSessionsResponse = z.infer<typeof RevokeOtherSessionsResponseSchema>;
 
 // --- Themes (ФТ-7) ---
 export const ThemesResponseSchema = z.object({
@@ -317,6 +335,8 @@ export type CompleteGameRequest = z.infer<typeof CompleteGameRequestSchema>;
 export const CompleteGameResponseSchema = z.object({
   awardedCoins: z.number().int().min(0),
   totalCoins: z.number().int().min(0),
+  baseCoins: z.number().int().min(0).optional(),
+  multiplier: z.number().min(1).max(3).optional(),
 });
 export type CompleteGameResponse = z.infer<typeof CompleteGameResponseSchema>;
 
@@ -331,3 +351,31 @@ export const PurchaseAvatarResponseSchema = z.object({
   unlockedAvatars: z.array(HeroSpriteSchema),
 });
 export type PurchaseAvatarResponse = z.infer<typeof PurchaseAvatarResponseSchema>;
+
+export const UpdateAvatarRequestSchema = z.object({
+  avatarId: HeroSpriteSchema,
+});
+export type UpdateAvatarRequest = z.infer<typeof UpdateAvatarRequestSchema>;
+
+export const UpdateAvatarResponseSchema = z.object({
+  avatarId: HeroSpriteSchema,
+});
+export type UpdateAvatarResponse = z.infer<typeof UpdateAvatarResponseSchema>;
+
+export const PublicPlayerSummarySchema = z.object({
+  id: z.string(),
+  nickname: z.string(),
+  avatarId: HeroSpriteSchema,
+  createdAt: z.string(),
+  gamesCount: z.number().int().min(0),
+  totalLikes: z.number().int().min(0),
+  totalPlays: z.number().int().min(0),
+  unlockedCount: z.number().int().min(0),
+});
+export type PublicPlayerSummary = z.infer<typeof PublicPlayerSummarySchema>;
+
+export const PublicProfileResponseSchema = z.object({
+  player: PublicPlayerSummarySchema,
+  games: z.array(CatalogItemSchema),
+});
+export type PublicProfileResponse = z.infer<typeof PublicProfileResponseSchema>;

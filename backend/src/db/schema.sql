@@ -4,7 +4,9 @@ CREATE TABLE IF NOT EXISTS users (
   created_at TEXT NOT NULL,
   pin_code TEXT,
   coins INTEGER NOT NULL DEFAULT 0,
-  unlocked_avatars_json TEXT NOT NULL DEFAULT '["unicorn","pirate","panda"]'
+  unlocked_avatars_json TEXT NOT NULL DEFAULT '["unicorn","pirate","panda"]',
+  avatar_id TEXT NOT NULL DEFAULT 'unicorn',
+  allow_pin_login INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS sessions (

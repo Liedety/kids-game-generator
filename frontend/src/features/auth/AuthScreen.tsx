@@ -8,6 +8,7 @@ import {
   KeyRound,
   Lock,
   Plus,
+  Smartphone,
 } from "lucide-react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { ApiClientError, apiClient } from "../../api/client.ts";
@@ -24,8 +25,14 @@ const LOCAL_FALLBACK_NICKNAMES = [
   "ЛунныйТигр74",
 ];
 
-type AuthStep = "tiles" | "nick" | "pin";
+type AuthStep = "tiles" | "nick" | "pin" | "code";
 type PinIntent = "login" | "register";
+
+function formatTransferInput(raw: string): string {
+  const cleaned = raw.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8);
+  if (cleaned.length <= 4) return cleaned;
+  return `${cleaned.slice(0, 4)}-${cleaned.slice(4)}`;
+}
 
 const KEYPAD_KEYS = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "del", "0", "ok"] as const;
 
@@ -41,12 +48,14 @@ export function AuthScreen() {
 
   const [step, setStep] = useState<AuthStep>(() => {
     if (nickParam.length >= 3) return "pin";
+    if (modeParam === "code") return "code";
     if (modeParam === "new") return "nick";
     return savedAccounts.length > 0 ? "tiles" : "nick";
   });
 
   const [nickname, setNickname] = useState(() => nickParam);
   const [checkedNickname, setCheckedNickname] = useState(() => nickParam);
+  const [transferCode, setTransferCode] = useState("");
   const [pinIntent, setPinIntent] = useState<PinIntent>(() =>
     nickParam ? "login" : "register"
   );
@@ -85,6 +94,10 @@ export function AuthScreen() {
       setPinInput("");
       setHintError(null);
       setStep("pin");
+    } else if (nextMode === "code") {
+      setHintError(null);
+      setTransferCode("");
+      setStep("code");
     } else if (nextMode === "new") {
       setHintError(null);
       setPinInput("");
@@ -150,6 +163,10 @@ export function AuthScreen() {
         triggerError(res.message ?? "Выбери другой ник");
         return;
       }
+      if (res.exists && !res.allowPinLogin) {
+        triggerError("Ник занят. Если это твой профиль — перейди во вкладку «Есть код».");
+        return;
+      }
       if (res.exists && !res.hasPin) {
         triggerError("Ник занят. Выбери другой");
         return;
@@ -188,7 +205,10 @@ export function AuthScreen() {
     } catch (err) {
       setPinInput("");
       if (err instanceof ApiClientError) {
-        if (err.code === "NICKNAME_TAKEN") {
+        if (err.code === "PIN_LOGIN_DISABLED") {
+          setStep("code");
+          triggerError("Вход по PIN отключён — введи одноразовый код со старого устройства.");
+        } else if (err.code === "NICKNAME_TAKEN") {
           setPinIntent("login");
           triggerError("Ник уже занят — введи его PIN");
         } else {
@@ -197,6 +217,29 @@ export function AuthScreen() {
       } else {
         triggerError("Не удалось войти");
       }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleTransferSubmit = async (e?: FormEvent) => {
+    if (e) e.preventDefault();
+    const cleaned = transferCode.replace(/[\s-]+/g, "");
+    if (cleaned.length < 4 || busy) {
+      triggerError("Введи 8-значный код переноса");
+      return;
+    }
+
+    setBusy(true);
+    setHintError(null);
+    try {
+      const session = await apiClient.redeemTransferCode(transferCode);
+      loginWithSession(session);
+      navigate(targetAfterLogin, { replace: true });
+    } catch (err) {
+      triggerError(
+        err instanceof ApiClientError ? err.message : "Не удалось войти по коду"
+      );
     } finally {
       setBusy(false);
     }
@@ -272,6 +315,109 @@ export function AuthScreen() {
     );
   }
 
+  if (step === "code") {
+    return (
+      <form
+        key="step-code"
+        className={`gbc-auth-page ${leavingToProfile ? "is-leaving-pop" : "auth-step-enter"}`}
+        onSubmit={(e) => void handleTransferSubmit(e)}
+      >
+        <div className="gbc-auth-top">
+          {savedAccounts.length > 0 ? (
+            <button
+              type="button"
+              className="clay-icon-btn"
+              aria-label="Назад к игрокам"
+              onClick={() => {
+                setHintError(null);
+                setStep("tiles");
+              }}
+            >
+              <ChevronLeft size={18} />
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="clay-icon-btn"
+              aria-label="Назад"
+              onClick={handleBackToProfile}
+            >
+              <ChevronLeft size={18} />
+            </button>
+          )}
+          <span className="gbc-auth-step-tag">Вход</span>
+          <span style={{ width: "38px" }} />
+        </div>
+
+        <div className="gbc-auth-center">
+          <div className="gbc-auth-mode-seg" role="tablist" aria-label="Способ входа">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={false}
+              className="gbc-sheet-seg-btn"
+              onClick={() => {
+                setHintError(null);
+                setStep("nick");
+              }}
+            >
+              Новый профиль
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={true}
+              className="gbc-sheet-seg-btn is-active"
+            >
+              Есть код
+            </button>
+          </div>
+
+          <div className="gbc-code-hero-icon" aria-hidden="true">
+            <Smartphone size={26} color="var(--gbc-accent)" strokeWidth={2.2} />
+          </div>
+
+          <div className="gbc-code-heading">Перенос профиля</div>
+          <div className="gbc-code-sub">
+            Открой «Игроки → Доступ» на первом устройстве
+          </div>
+
+          <div
+            key={shakeKey}
+            className={`gbc-auth-nick-row ${hintError ? "is-shake" : ""}`}
+          >
+            <input
+              type="text"
+              className={`clay-input gbc-code-input gbc-mono ${hintError ? "is-err" : ""}`}
+              placeholder="XXXX-XXXX"
+              value={transferCode}
+              maxLength={12}
+              autoCapitalize="characters"
+              autoComplete="off"
+              autoCorrect="off"
+              onChange={(e) => {
+                setTransferCode(formatTransferInput(e.target.value));
+                if (hintError) setHintError(null);
+              }}
+              aria-label="Одноразовый код переноса"
+            />
+          </div>
+
+          <div className="gbc-pin-hint">{hintError ?? ""}</div>
+        </div>
+
+        <button
+          type="submit"
+          className="gbc-auth-primary-btn"
+          disabled={busy}
+          aria-label="Войти по коду"
+        >
+          <ArrowRight size={22} />
+        </button>
+      </form>
+    );
+  }
+
   if (step === "nick") {
     return (
       <form
@@ -307,6 +453,29 @@ export function AuthScreen() {
         </div>
 
         <div className="gbc-auth-center">
+          <div className="gbc-auth-mode-seg" role="tablist" aria-label="Способ входа">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={true}
+              className="gbc-sheet-seg-btn is-active"
+            >
+              Новый профиль
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={false}
+              className="gbc-sheet-seg-btn"
+              onClick={() => {
+                setHintError(null);
+                setStep("code");
+              }}
+            >
+              Есть код
+            </button>
+          </div>
+
           <button
             type="button"
             className="gbc-hero-pedestal is-clickable"

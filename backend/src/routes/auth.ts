@@ -5,13 +5,18 @@ import {
   PurchaseAvatarRequestSchema,
   RedeemTransferRequestSchema,
   RegisterNicknameRequestSchema,
+  UpdateAvatarRequestSchema,
   UpdatePinRequestSchema,
+  UpdateSecuritySettingsRequestSchema,
   type AuthSessionResponse,
   type CheckNicknameResponse,
   type DeleteAccountResponse,
   type PurchaseAvatarResponse,
+  type RevokeOtherSessionsResponse,
   type SuggestNicknameResponse,
   type TransferCodeResponse,
+  type UpdateAvatarResponse,
+  type UpdateSecuritySettingsResponse,
   type UserPinResponse,
   type UserProfile,
 } from "@kids-game/shared";
@@ -325,6 +330,104 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
         request.user.id,
         parsed.data.avatarId
       );
+    }
+  );
+
+  app.put(
+    "/api/auth/avatar",
+    {
+      preHandler: [app.ctx.requireAuth],
+      config: {
+        rateLimit: {
+          max: 60,
+          timeWindow: "1 minute",
+        },
+      },
+    },
+    async (request): Promise<UpdateAvatarResponse> => {
+      if (!request.user) {
+        throw new AppError({
+          statusCode: 401,
+          code: "UNAUTHORIZED",
+          message: "Войди по никнейму, чтобы выбрать персонажа.",
+        });
+      }
+      const parsed = UpdateAvatarRequestSchema.safeParse(request.body ?? {});
+      if (!parsed.success) {
+        throw new AppError({
+          statusCode: 400,
+          code: "INVALID_AVATAR",
+          message: "Некорректный персонаж.",
+        });
+      }
+      return app.ctx.authService.updateUserAvatar(
+        request.user.id,
+        parsed.data.avatarId
+      );
+    }
+  );
+
+  app.put(
+    "/api/auth/security",
+    {
+      preHandler: [app.ctx.requireAuth],
+      config: {
+        rateLimit: {
+          max: 30,
+          timeWindow: "1 minute",
+        },
+      },
+    },
+    async (request): Promise<UpdateSecuritySettingsResponse> => {
+      if (!request.user) {
+        throw new AppError({
+          statusCode: 401,
+          code: "UNAUTHORIZED",
+          message: "Войди по никнейму, чтобы изменить настройки доступа.",
+        });
+      }
+      const parsed = UpdateSecuritySettingsRequestSchema.safeParse(
+        request.body ?? {}
+      );
+      if (!parsed.success) {
+        throw new AppError({
+          statusCode: 400,
+          code: "INVALID_PAYLOAD",
+          message: "Некорректные настройки безопасности.",
+        });
+      }
+      return app.ctx.authService.updateSecuritySettings(
+        request.user.id,
+        parsed.data.allowPinLogin
+      );
+    }
+  );
+
+  app.post(
+    "/api/auth/logout-others",
+    {
+      preHandler: [app.ctx.requireAuth],
+      config: {
+        rateLimit: {
+          max: 10,
+          timeWindow: "5 minutes",
+        },
+      },
+    },
+    async (request): Promise<RevokeOtherSessionsResponse> => {
+      if (!request.user) {
+        throw new AppError({
+          statusCode: 401,
+          code: "UNAUTHORIZED",
+          message: "Войди по никнейму, чтобы управлять устройствами.",
+        });
+      }
+      const authHeader = request.headers.authorization;
+      const rawToken =
+        typeof authHeader === "string"
+          ? authHeader.replace(/^Bearer\s+/i, "").trim()
+          : "";
+      return app.ctx.authService.revokeOtherSessions(request.user.id, rawToken);
     }
   );
 };

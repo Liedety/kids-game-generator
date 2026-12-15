@@ -126,6 +126,16 @@ export function createDbClient(databasePath: string): SqliteDatabase {
       `ALTER TABLE users ADD COLUMN unlocked_avatars_json TEXT NOT NULL DEFAULT '["unicorn","pirate","panda"]'`
     );
   }
+  if (!userCols.includes("avatar_id")) {
+    db.exec(
+      "ALTER TABLE users ADD COLUMN avatar_id TEXT NOT NULL DEFAULT 'unicorn'"
+    );
+  }
+  if (!userCols.includes("allow_pin_login")) {
+    db.exec(
+      "ALTER TABLE users ADD COLUMN allow_pin_login INTEGER NOT NULL DEFAULT 0"
+    );
+  }
 
   return db;
 }

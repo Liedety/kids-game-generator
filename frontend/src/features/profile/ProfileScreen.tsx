@@ -1,19 +1,30 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import type { GameRecord, HeroSpriteId } from "@kids-game/shared";
+import {
+  formatCoinMultiplier,
+  getAvatarCoinMultiplier,
+  type GameRecord,
+  type HeroSpriteId,
+  type TransferCodeResponse,
+} from "@kids-game/shared";
 import {
   ArrowLeftRight,
   Check,
   ChevronLeft,
   ChevronRight,
+  Clock,
   Coins,
+  Copy,
   Gamepad2,
   Heart,
   KeyRound,
   Lock,
   LogIn,
+  LogOut,
   Moon,
   Plus,
+  RefreshCw,
   Settings,
+  Smartphone,
   Sun,
   Trash2,
   X,
@@ -37,8 +48,10 @@ export function ProfileScreen() {
     unlockedAvatars,
     savedAccounts,
     activeAvatar,
+    allowPinLogin,
     updateAvatar,
     purchaseAvatar,
+    updateAllowPinLogin,
     switchAccount,
     deleteCurrentAccount,
   } = useAuth();
@@ -59,6 +72,16 @@ export function ProfileScreen() {
   const [myPin, setMyPin] = useState<string | null>(null);
   const [pinVisible, setPinVisible] = useState(false);
   const [switchingId, setSwitchingId] = useState<string | null>(null);
+  const [drawerTab, setDrawerTab] = useState<"players" | "access">("players");
+  const [drawerView, setDrawerView] = useState<"main" | "transfer">("main");
+  const [transferData, setTransferData] = useState<TransferCodeResponse | null>(null);
+  const [transferSecondsLeft, setTransferSecondsLeft] = useState(0);
+  const [transferBusy, setTransferBusy] = useState(false);
+  const [transferCopied, setTransferCopied] = useState(false);
+  const [securityBusy, setSecurityBusy] = useState(false);
+  const [logoutOthersBusy, setLogoutOthersBusy] = useState(false);
+  const [accessStatus, setAccessStatus] = useState<string | null>(null);
+  const [accessError, setAccessError] = useState<string | null>(null);
 
   const pinInputRef = useRef<HTMLInputElement | null>(null);
   const drawerPresence = useAnimatedPresence(drawerOpen && Boolean(user), 220);
@@ -165,6 +188,115 @@ export function ProfileScreen() {
   }, [drawerOpen, user]);
 
   useEffect(() => {
+    if (!drawerOpen || drawerView !== "transfer" || !transferData) return;
+    const syncRemaining = () => {
+      const diff = Math.max(
+        0,
+        Math.ceil((Date.parse(transferData.expiresAt) - Date.now()) / 1000)
+      );
+      setTransferSecondsLeft(diff);
+    };
+    syncRemaining();
+    const timer = window.setInterval(syncRemaining, 1000);
+    return () => window.clearInterval(timer);
+  }, [drawerOpen, drawerView, transferData]);
+
+  const openDrawer = () => {
+    setDrawerView("main");
+    setAccessStatus(null);
+    setAccessError(null);
+    setTransferCopied(false);
+    setDrawerOpen(true);
+  };
+
+  const closeDrawer = () => {
+    setDrawerOpen(false);
+    setDrawerView("main");
+    setAccessStatus(null);
+    setAccessError(null);
+    setTransferCopied(false);
+  };
+
+  const handleGenerateTransferCode = async () => {
+    if (transferBusy) return;
+    setTransferBusy(true);
+    setAccessError(null);
+    setAccessStatus(null);
+    setTransferCopied(false);
+    try {
+      const res = await apiClient.createTransferCode();
+      setTransferData(res);
+      setTransferSecondsLeft(Math.max(1, res.ttlSeconds));
+      setDrawerView("transfer");
+    } catch (err) {
+      setAccessError(
+        err instanceof ApiClientError
+          ? err.message
+          : "Не удалось создать код переноса."
+      );
+    } finally {
+      setTransferBusy(false);
+    }
+  };
+
+  const handleCopyTransferCode = async () => {
+    if (!transferData) return;
+    try {
+      await navigator.clipboard?.writeText(transferData.code);
+      setTransferCopied(true);
+      window.setTimeout(() => setTransferCopied(false), 1500);
+    } catch {
+      setTransferCopied(false);
+    }
+  };
+
+  const handleToggleAllowPin = async () => {
+    if (securityBusy) return;
+    setSecurityBusy(true);
+    setAccessError(null);
+    setAccessStatus(null);
+    try {
+      const nextValue = await updateAllowPinLogin(!allowPinLogin);
+      setAccessStatus(
+        nextValue
+          ? "Вход по PIN с других устройств включён."
+          : "Защита включена: вход на новое устройство только по коду."
+      );
+    } catch (err) {
+      setAccessError(
+        err instanceof ApiClientError
+          ? err.message
+          : "Не удалось обновить защиту."
+      );
+    } finally {
+      setSecurityBusy(false);
+    }
+  };
+
+  const handleRevokeOthers = async () => {
+    if (logoutOthersBusy) return;
+    setLogoutOthersBusy(true);
+    setAccessError(null);
+    setAccessStatus(null);
+    try {
+      const res = await apiClient.revokeOtherSessions();
+      setAccessStatus(
+        res.revokedCount > 0
+          ? `Вышли со всех других устройств (${res.revokedCount}).`
+          : "Других активных устройств не найдено."
+      );
+    } catch (err) {
+      setAccessError(
+        err instanceof ApiClientError
+          ? err.message
+          : "Не удалось завершить другие сессии."
+      );
+    } finally {
+      setLogoutOthersBusy(false);
+    }
+  };
+
+  useEffect(() => {
     if (!deleteOpen) return;
     const timer = window.setTimeout(() => {
       pinInputRef.current?.focus();
@@ -252,7 +384,7 @@ export function ProfileScreen() {
             type="button"
             className="clay-icon-btn"
             aria-label="Сменить игрока"
-            onClick={() => setDrawerOpen(true)}
+            onClick={openDrawer}
           >
             <ArrowLeftRight size={17} />
           </button>
@@ -261,18 +393,26 @@ export function ProfileScreen() {
         )}
 
         <div className="gbc-profile-top-right">
-          {user && (
-            <div
-              className="profile-coins-pill"
-              aria-label={`Монеты: ${coins}`}
-              title="Монеты за прохождение игр из ленты"
-            >
-              <Coins size={15} strokeWidth={2.5} />
-              <span key={coins} className="gbc-mono profile-coins-val">
-                {coins}
-              </span>
-            </div>
-          )}
+          {user && (() => {
+            const equippedMultiplier = getAvatarCoinMultiplier(activeAvatar);
+            return (
+              <div
+                className="profile-coins-pill"
+                aria-label={`Монеты: ${coins}`}
+                title="Монеты за прохождение игр из ленты"
+              >
+                <Coins size={15} strokeWidth={2.5} />
+                <span key={coins} className="gbc-mono profile-coins-val">
+                  {coins}
+                </span>
+                {equippedMultiplier > 1 && (
+                  <span className="profile-coins-mult gbc-mono">
+                    {formatCoinMultiplier(equippedMultiplier)}
+                  </span>
+                )}
+              </div>
+            );
+          })()}
 
           <button
             type="button"
@@ -352,6 +492,13 @@ export function ProfileScreen() {
             </div>
 
             <div className="profile-avatar-name">{browseOption.name}</div>
+
+            {browseOption.coinMultiplier > 1 && (
+              <div className={`profile-bonus-pill ${isBrowseUnlocked ? "is-active" : "is-preview"}`}>
+                <Coins size={12} strokeWidth={2.5} />
+                <span>{formatCoinMultiplier(browseOption.coinMultiplier)} к монетам</span>
+              </div>
+            )}
 
             {!isBrowseUnlocked && (
               <>
@@ -443,85 +590,234 @@ export function ProfileScreen() {
         );
       })()}
 
-      {/* Account Switcher Drawer (1-tap switch + active user's 4-digit PIN) */}
+      {/* Account Switcher & Multi-Device Access Drawer (Variant 1: Игроки | Доступ) */}
       {drawerPresence.mounted && user && (
         <div
           className={`gbc-sheet-backdrop ${drawerPresence.closing ? "is-closing" : ""}`}
           role="dialog"
           aria-modal="true"
-          aria-label="Игроки на устройстве"
-          onClick={() => setDrawerOpen(false)}
+          aria-label="Профиль и доступ"
+          onClick={closeDrawer}
         >
           <div
             className={`gbc-sheet-card ${drawerPresence.closing ? "is-closing" : ""}`}
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="gbc-sheet-head">
-              <span className="gbc-sheet-title">Игроки</span>
-              <button
-                type="button"
-                className="clay-icon-btn"
-                aria-label="Закрыть"
-                onClick={() => setDrawerOpen(false)}
-              >
-                <X size={16} />
-              </button>
-            </div>
+            {drawerView === "transfer" && transferData ? (
+              <>
+                <div className="gbc-sheet-head">
+                  <button
+                    type="button"
+                    className="clay-icon-btn"
+                    aria-label="Назад к доступу"
+                    onClick={() => setDrawerView("main")}
+                  >
+                    <ChevronLeft size={16} />
+                  </button>
+                  <span className="gbc-sheet-title">Код для входа</span>
+                  <button
+                    type="button"
+                    className="clay-icon-btn"
+                    aria-label="Закрыть"
+                    onClick={closeDrawer}
+                  >
+                    <X size={16} />
+                  </button>
+                </div>
 
-            <div className="gbc-sheet-list">
-              {drawerAccounts.map((acc) => {
-                const isActive = acc.userId === user.id;
-                return (
-                  <div key={acc.userId} className="gbc-sheet-acc-row">
+                <div className="gbc-transfer-box">
+                  <div className="gbc-transfer-sub">Введи на новом устройстве</div>
+                  <div className="gbc-transfer-code gbc-mono">{transferData.code}</div>
+                  <div className="gbc-transfer-timer gbc-mono">
+                    <Clock size={12} strokeWidth={2.5} />
+                    <span>
+                      {transferSecondsLeft > 0
+                        ? `${String(Math.floor(transferSecondsLeft / 60)).padStart(2, "0")}:${String(
+                            transferSecondsLeft % 60
+                          ).padStart(2, "0")}`
+                        : "Код истёк"}
+                    </span>
+                  </div>
+                </div>
+
+                {transferSecondsLeft > 0 ? (
+                  <TactileButton
+                    variant="butter"
+                    fullWidth
+                    onClick={() => void handleCopyTransferCode()}
+                  >
+                    {transferCopied ? <Check size={16} /> : <Copy size={16} />}
+                    <span>{transferCopied ? "Скопировано" : "Скопировать код"}</span>
+                  </TactileButton>
+                ) : (
+                  <TactileButton
+                    variant="butter"
+                    fullWidth
+                    disabled={transferBusy}
+                    onClick={() => void handleGenerateTransferCode()}
+                  >
+                    <RefreshCw size={16} />
+                    <span>{transferBusy ? "Создаю..." : "Создать новый код"}</span>
+                  </TactileButton>
+                )}
+
+                <p className="gbc-transfer-hint">
+                  Код одноразовый — сгорит сразу после входа.
+                </p>
+              </>
+            ) : (
+              <>
+                <div className="gbc-sheet-head">
+                  <span className="gbc-sheet-title">Профиль и доступ</span>
+                  <button
+                    type="button"
+                    className="clay-icon-btn"
+                    aria-label="Закрыть"
+                    onClick={closeDrawer}
+                  >
+                    <X size={16} />
+                  </button>
+                </div>
+
+                <div className="gbc-sheet-seg" role="tablist" aria-label="Раздел профиля">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={drawerTab === "players"}
+                    className={`gbc-sheet-seg-btn ${drawerTab === "players" ? "is-active" : ""}`}
+                    onClick={() => {
+                      setDrawerTab("players");
+                      setAccessError(null);
+                    }}
+                  >
+                    Игроки
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={drawerTab === "access"}
+                    className={`gbc-sheet-seg-btn ${drawerTab === "access" ? "is-active" : ""}`}
+                    onClick={() => {
+                      setDrawerTab("access");
+                      setAccessError(null);
+                    }}
+                  >
+                    Доступ
+                  </button>
+                </div>
+
+                {drawerTab === "players" ? (
+                  <div className="gbc-sheet-list">
+                    {drawerAccounts.map((acc) => {
+                      const isActive = acc.userId === user.id;
+                      return (
+                        <div key={acc.userId} className="gbc-sheet-acc-row">
+                          <button
+                            type="button"
+                            className={`gbc-sheet-acc-btn ${isActive ? "is-active" : ""}`}
+                            disabled={switchingId === acc.userId}
+                            onClick={() => void handleSelectSavedAccount(acc.userId)}
+                          >
+                            <span className="gbc-sheet-avatar">
+                              <PixelHero heroId={acc.avatarId} size={30} />
+                            </span>
+                            <span className="gbc-sheet-nick">{acc.nickname}</span>
+                            <span className="gbc-sheet-mark">
+                              {isActive ? (
+                                <Check size={16} color="var(--gbc-accent)" />
+                              ) : (
+                                <ChevronRight size={16} />
+                              )}
+                            </span>
+                          </button>
+
+                          {isActive && (
+                            <button
+                              type="button"
+                              className={`gbc-pin-tile ${pinVisible ? "is-shown" : ""}`}
+                              aria-label={pinVisible ? "Скрыть PIN" : "Показать мой PIN"}
+                              onClick={() => setPinVisible((prev) => !prev)}
+                            >
+                              <KeyRound size={13} />
+                              <span className="gbc-mono">
+                                {pinVisible ? (myPin ?? "····") : "••••"}
+                              </span>
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })}
+
                     <button
                       type="button"
-                      className={`gbc-sheet-acc-btn ${isActive ? "is-active" : ""}`}
-                      disabled={switchingId === acc.userId}
-                      onClick={() => void handleSelectSavedAccount(acc.userId)}
+                      className="gbc-sheet-add-btn"
+                      aria-label="Войти или новый игрок"
+                      onClick={() => {
+                        closeDrawer();
+                        navigate("/auth?mode=new");
+                      }}
                     >
-                      <span className="gbc-sheet-avatar">
-                        <PixelHero heroId={acc.avatarId} size={30} />
-                      </span>
-                      <span className="gbc-sheet-nick">{acc.nickname}</span>
-                      <span className="gbc-sheet-mark">
-                        {isActive ? (
-                          <Check size={16} color="var(--gbc-accent)" />
-                        ) : (
-                          <ChevronRight size={16} />
-                        )}
+                      <Plus size={18} />
+                      <KeyRound size={17} />
+                    </button>
+                  </div>
+                ) : (
+                  <div className="gbc-access-panel">
+                    <TactileButton
+                      variant="butter"
+                      fullWidth
+                      disabled={transferBusy}
+                      onClick={() => void handleGenerateTransferCode()}
+                    >
+                      <Smartphone size={16} />
+                      <span>{transferBusy ? "Создаю код..." : "Создать код переноса"}</span>
+                    </TactileButton>
+
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={allowPinLogin}
+                      disabled={securityBusy}
+                      className="gbc-toggle-row"
+                      onClick={() => void handleToggleAllowPin()}
+                    >
+                      <div className="gbc-toggle-text">
+                        <div className="gbc-toggle-label">Вход по PIN с других устройств</div>
+                        <div className="gbc-toggle-sub">
+                          {allowPinLogin
+                            ? "Вкл: разрешён вход по нику и PIN"
+                            : "Выкл: защита от подбора в Ленте"}
+                        </div>
+                      </div>
+                      <span className={`gbc-toggle-switch ${allowPinLogin ? "is-on" : ""}`} />
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={logoutOthersBusy}
+                      className="gbc-danger-soft-btn"
+                      onClick={() => void handleRevokeOthers()}
+                    >
+                      <LogOut size={15} />
+                      <span>
+                        {logoutOthersBusy
+                          ? "Выходим..."
+                          : "Выйти со всех других устройств"}
                       </span>
                     </button>
 
-                    {isActive && (
-                      <button
-                        type="button"
-                        className={`gbc-pin-tile ${pinVisible ? "is-shown" : ""}`}
-                        aria-label={pinVisible ? "Скрыть PIN" : "Показать мой PIN"}
-                        onClick={() => setPinVisible((prev) => !prev)}
-                      >
-                        <KeyRound size={13} />
-                        <span className="gbc-mono">
-                          {pinVisible ? (myPin ?? "····") : "••••"}
-                        </span>
-                      </button>
+                    {accessStatus && (
+                      <div className="gbc-access-status" role="status">
+                        {accessStatus}
+                      </div>
+                    )}
+                    {accessError && (
+                      <div className="clay-alert clay-alert--error">{accessError}</div>
                     )}
                   </div>
-                );
-              })}
-
-              <button
-                type="button"
-                className="gbc-sheet-add-btn"
-                aria-label="Войти или новый игрок"
-                onClick={() => {
-                  setDrawerOpen(false);
-                  navigate("/auth?mode=new");
-                }}
-              >
-                <Plus size={18} />
-                <KeyRound size={17} />
-              </button>
-            </div>
+                )}
+              </>
+            )}
           </div>
         </div>
       )}

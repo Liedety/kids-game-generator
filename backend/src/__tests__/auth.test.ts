@@ -338,7 +338,25 @@ describe("health, SQLite, CORS, and auth (ФТ-1)", () => {
       });
       expect(CheckNicknameResponseSchema.parse(checkShort.json()).valid).toBe(false);
 
-      // 3) Login with PIN (wrong rejected, correct creates new session for same user)
+      // 3) Remote PIN login is blocked by default until user enables allowPinLogin
+      const blockedByDefault = await app.inject({
+        method: "POST",
+        url: "/api/auth/login-pin",
+        payload: { nickname: "ЛунныйТигр74", pin: "4827" },
+      });
+      expect(blockedByDefault.statusCode).toBe(403);
+      expect(blockedByDefault.json().error.code).toBe("PIN_LOGIN_DISABLED");
+
+      const enablePinRes = await app.inject({
+        method: "PUT",
+        url: "/api/auth/security",
+        headers: { authorization: `Bearer ${created.token}` },
+        payload: { allowPinLogin: true },
+      });
+      expect(enablePinRes.statusCode).toBe(200);
+      expect(enablePinRes.json()).toEqual({ allowPinLogin: true });
+
+      // Wrong PIN rejected, correct PIN creates new session for same user
       const badPinRes = await app.inject({
         method: "POST",
         url: "/api/auth/login-pin",
@@ -416,6 +434,12 @@ describe("health, SQLite, CORS, and auth (ФТ-1)", () => {
         payload: { nickname: "ПинЗащита7", pin: "2468" },
       });
       expect(reg.statusCode).toBe(201);
+      await app.inject({
+        method: "PUT",
+        url: "/api/auth/security",
+        headers: { authorization: `Bearer ${reg.json().token}` },
+        payload: { allowPinLogin: true },
+      });
 
       for (let i = 0; i < 5; i += 1) {
         const wrong = await app.inject({
@@ -458,10 +482,16 @@ describe("health, SQLite, CORS, and auth (ФТ-1)", () => {
 
     try {
       const app1 = await buildApp({ config: { databasePath: dbPath } });
-      await app1.inject({
+      const reg1 = await app1.inject({
         method: "POST",
         url: "/api/auth/register-nickname",
         payload: { nickname: "СтойкийНик", pin: "1357" },
+      });
+      await app1.inject({
+        method: "PUT",
+        url: "/api/auth/security",
+        headers: { authorization: `Bearer ${reg1.json().token}` },
+        payload: { allowPinLogin: true },
       });
       for (let i = 0; i < 5; i += 1) {
         const wrong = await app1.inject({
@@ -633,6 +663,259 @@ describe("health, SQLite, CORS, and auth (ФТ-1)", () => {
       expect(buyVerity.statusCode).toBe(200);
       expect(buyVerity.json().coins).toBe(0);
       expect(buyVerity.json().unlockedAvatars).toContain("verity");
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("persists active avatarId and serves public player profiles via GET /api/players/:nickname", async () => {
+    const app = await buildApp({
+      config: { databasePath: ":memory:" },
+    });
+
+    try {
+      const register = await app.inject({
+        method: "POST",
+        url: "/api/auth/register-nickname",
+        payload: { nickname: "ПубличныйГерой5" },
+      });
+      expect(register.statusCode).toBe(201);
+      const { token, user } = register.json();
+      expect(user.avatarId).toBe("unicorn");
+
+      // Cannot equip a locked shop avatar
+      const lockedAttempt = await app.inject({
+        method: "PUT",
+        url: "/api/auth/avatar",
+        headers: { authorization: `Bearer ${token}` },
+        payload: { avatarId: "verity" },
+      });
+      expect(lockedAttempt.statusCode).toBe(403);
+      expect(lockedAttempt.json().error.code).toBe("AVATAR_LOCKED");
+
+      // Unlock shark and equip it
+      app.ctx.authService.awardCoins(user.id, 50);
+      await app.inject({
+        method: "POST",
+        url: "/api/auth/avatars/purchase",
+        headers: { authorization: `Bearer ${token}` },
+        payload: { avatarId: "shark" },
+      });
+
+      const equipShark = await app.inject({
+        method: "PUT",
+        url: "/api/auth/avatar",
+        headers: { authorization: `Bearer ${token}` },
+        payload: { avatarId: "shark" },
+      });
+      expect(equipShark.statusCode).toBe(200);
+      expect(equipShark.json().avatarId).toBe("shark");
+
+      // Case-insensitive Cyrillic lookup returns equipped avatarId & unlocked count
+      const playerProfile = await app.inject({
+        method: "GET",
+        url: `/api/players/${encodeURIComponent("публичныйгерой5")}`,
+      });
+      expect(playerProfile.statusCode).toBe(200);
+      expect(playerProfile.json().player.nickname).toBe("ПубличныйГерой5");
+      expect(playerProfile.json().player.avatarId).toBe("shark");
+      expect(playerProfile.json().player.unlockedCount).toBe(4);
+      expect(playerProfile.json().games).toEqual([]);
+
+      // Starter studio author profile returns seeded published games
+      const studioProfile = await app.inject({
+        method: "GET",
+        url: `/api/players/${encodeURIComponent("СтудияИгр")}`,
+      });
+      expect(studioProfile.statusCode).toBe(200);
+      expect(studioProfile.json().player.nickname).toBe("СтудияИгр");
+      expect(studioProfile.json().games.length).toBeGreaterThan(0);
+      expect(studioProfile.json().player.gamesCount).toBe(
+        studioProfile.json().games.length
+      );
+
+      // Unknown player -> 404
+      const missingProfile = await app.inject({
+        method: "GET",
+        url: "/api/players/NoSuchPlayerXYZ999",
+      });
+      expect(missingProfile.statusCode).toBe(404);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("applies equipped avatar coin multiplier on public game completion", async () => {
+    const app = await buildApp({
+      config: { databasePath: ":memory:" },
+    });
+
+    try {
+      const register = await app.inject({
+        method: "POST",
+        url: "/api/auth/register-nickname",
+        payload: { nickname: "МножительГерой7" },
+      });
+      expect(register.statusCode).toBe(201);
+      const { token, user } = register.json();
+
+      const studioProfile = await app.inject({
+        method: "GET",
+        url: `/api/players/${encodeURIComponent("СтудияИгр")}`,
+      });
+      const publishedId = studioProfile.json().games[0].id as string;
+
+      // Starter unicorn -> x1
+      const baseRun = await app.inject({
+        method: "POST",
+        url: `/api/catalog/${publishedId}/complete`,
+        headers: { authorization: `Bearer ${token}` },
+        payload: { coinsCollected: 20 },
+      });
+      expect(baseRun.statusCode).toBe(200);
+      expect(baseRun.json().awardedCoins).toBe(20);
+      expect(baseRun.json().baseCoins).toBe(20);
+      expect(baseRun.json().multiplier).toBe(1);
+
+      // Unlock and equip Verity -> x2
+      app.ctx.authService.awardCoins(user.id, 250);
+      app.ctx.authService.awardCoins(user.id, 250);
+      const buyVerity = await app.inject({
+        method: "POST",
+        url: "/api/auth/avatars/purchase",
+        headers: { authorization: `Bearer ${token}` },
+        payload: { avatarId: "verity" },
+      });
+      expect(buyVerity.statusCode).toBe(200);
+
+      const equipVerity = await app.inject({
+        method: "PUT",
+        url: "/api/auth/avatar",
+        headers: { authorization: `Bearer ${token}` },
+        payload: { avatarId: "verity" },
+      });
+      expect(equipVerity.statusCode).toBe(200);
+
+      const coinsBeforeBoost = buyVerity.json().coins as number;
+      const boostedRun = await app.inject({
+        method: "POST",
+        url: `/api/catalog/${publishedId}/complete`,
+        headers: { authorization: `Bearer ${token}` },
+        payload: { coinsCollected: 20 },
+      });
+      expect(boostedRun.statusCode).toBe(200);
+      expect(boostedRun.json().awardedCoins).toBe(40);
+      expect(boostedRun.json().baseCoins).toBe(20);
+      expect(boostedRun.json().multiplier).toBe(2);
+      expect(boostedRun.json().totalCoins).toBe(coinsBeforeBoost + 40);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("rejects weak PINs, defaults remote PIN login off, and revokes other sessions on logout-others", async () => {
+    const app = await buildApp({
+      config: { databasePath: ":memory:" },
+    });
+
+    try {
+      const weakReg1 = await app.inject({
+        method: "POST",
+        url: "/api/auth/register-nickname",
+        payload: { nickname: "ТестПинОдин", pin: "1234" },
+      });
+      expect(weakReg1.statusCode).toBe(400);
+      expect(ApiErrorResponseSchema.parse(weakReg1.json()).error.code).toBe("WEAK_PIN");
+
+      const weakReg2 = await app.inject({
+        method: "POST",
+        url: "/api/auth/register-nickname",
+        payload: { nickname: "ТестПинДва", pin: "0000" },
+      });
+      expect(weakReg2.statusCode).toBe(400);
+      expect(ApiErrorResponseSchema.parse(weakReg2.json()).error.code).toBe("WEAK_PIN");
+
+      const okReg = await app.inject({
+        method: "POST",
+        url: "/api/auth/register-nickname",
+        payload: { nickname: "НадёжныйКот9", pin: "4729" },
+      });
+      expect(okReg.statusCode).toBe(201);
+      const dev1 = AuthSessionResponseSchema.parse(okReg.json());
+      expect(dev1.user.allowPinLogin).toBe(false);
+
+      const weakUpdate = await app.inject({
+        method: "PUT",
+        url: "/api/auth/pin",
+        headers: { authorization: `Bearer ${dev1.token}` },
+        payload: { pin: "7777" },
+      });
+      expect(weakUpdate.statusCode).toBe(400);
+      expect(ApiErrorResponseSchema.parse(weakUpdate.json()).error.code).toBe("WEAK_PIN");
+
+      const chk = await app.inject({
+        method: "GET",
+        url: `/api/auth/check-nickname?nickname=${encodeURIComponent("НадёжныйКот9")}`,
+      });
+      expect(chk.statusCode).toBe(200);
+      expect(chk.json().allowPinLogin).toBe(false);
+
+      // Device 2 joins using one-time transfer code
+      const codeRes = await app.inject({
+        method: "POST",
+        url: "/api/auth/transfer-code",
+        headers: { authorization: `Bearer ${dev1.token}` },
+      });
+      expect(codeRes.statusCode).toBe(201);
+      const redeemRes = await app.inject({
+        method: "POST",
+        url: "/api/auth/redeem-transfer",
+        payload: { code: codeRes.json().code },
+      });
+      expect(redeemRes.statusCode).toBe(200);
+      const dev2 = AuthSessionResponseSchema.parse(redeemRes.json());
+      expect(dev2.token).not.toBe(dev1.token);
+
+      // Both devices can access /api/auth/me before revocation
+      expect(
+        (
+          await app.inject({
+            method: "GET",
+            url: "/api/auth/me",
+            headers: { authorization: `Bearer ${dev2.token}` },
+          })
+        ).statusCode
+      ).toBe(200);
+
+      // Device 1 revokes all other sessions
+      const revokeRes = await app.inject({
+        method: "POST",
+        url: "/api/auth/logout-others",
+        headers: { authorization: `Bearer ${dev1.token}` },
+        payload: {},
+      });
+      expect(revokeRes.statusCode).toBe(200);
+      expect(revokeRes.json()).toEqual({ revokedCount: 1 });
+
+      // Device 2 is now unauthorized while Device 1 remains active
+      expect(
+        (
+          await app.inject({
+            method: "GET",
+            url: "/api/auth/me",
+            headers: { authorization: `Bearer ${dev2.token}` },
+          })
+        ).statusCode
+      ).toBe(401);
+      expect(
+        (
+          await app.inject({
+            method: "GET",
+            url: "/api/auth/me",
+            headers: { authorization: `Bearer ${dev1.token}` },
+          })
+        ).statusCode
+      ).toBe(200);
     } finally {
       await app.close();
     }

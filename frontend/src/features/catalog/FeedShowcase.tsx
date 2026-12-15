@@ -1,7 +1,8 @@
 import type { CatalogItem } from "@kids-game/shared";
-import { Heart, Play } from "lucide-react";
-import { Link } from "react-router-dom";
+import { ChevronRight, Heart, Play, User } from "lucide-react";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { LiveCover } from "../../components/LiveCover.tsx";
+import { useAuth } from "../auth/AuthContext.tsx";
 
 function PosterCoverArt({ item }: { item: CatalogItem }) {
   if (!item.cover) return null;
@@ -34,7 +35,25 @@ function Stats({ plays, likes, liked }: { plays: number; likes: number; liked?: 
 
 /** Variant 2Б ("Постерная лента"): full-width vertical poster cards with title overlay and Play pill. */
 export function FeedShowcase({ items }: { items: CatalogItem[] }) {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const { user } = useAuth();
+
   if (items.length === 0) return null;
+
+  const openAuthorProfile = (authorNickname: string) => {
+    const isSelf =
+      Boolean(user) &&
+      user!.nickname.toLowerCase() === authorNickname.toLowerCase();
+    const targetPath = isSelf
+      ? "/profile"
+      : `/player/${encodeURIComponent(authorNickname)}`;
+    if (location.pathname === targetPath) {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      return;
+    }
+    navigate(targetPath);
+  };
 
   return (
     <div className="poster-feed-list" role="list">
@@ -55,7 +74,25 @@ export function FeedShowcase({ items }: { items: CatalogItem[] }) {
 
           <div className="poster-feed-foot">
             <div className="poster-feed-meta">
-              <span className="poster-feed-author">@{item.authorNickname}</span>
+              <button
+                type="button"
+                className="author-link-pill"
+                aria-label={`Профиль игрока ${item.authorNickname}`}
+                onClick={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  openAuthorProfile(item.authorNickname);
+                }}
+              >
+                <User size={11} strokeWidth={2.5} aria-hidden="true" />
+                <span>@{item.authorNickname}</span>
+                <ChevronRight
+                  size={11}
+                  strokeWidth={2.6}
+                  className="author-link-chevron"
+                  aria-hidden="true"
+                />
+              </button>
               <Stats plays={item.playsCount} likes={item.likesCount} liked={item.likedByMe} />
             </div>
             <span className="poster-feed-play" aria-hidden="true">

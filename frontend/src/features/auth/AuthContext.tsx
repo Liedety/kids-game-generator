@@ -32,6 +32,7 @@ interface AuthContextValue {
   user: UserProfile | null;
   coins: number;
   unlockedAvatars: readonly HeroSpriteId[];
+  allowPinLogin: boolean;
   loading: boolean;
   savedAccounts: SavedDeviceAccount[];
   activeAvatar: HeroSpriteId;
@@ -40,6 +41,7 @@ interface AuthContextValue {
   updateAvatar: (heroId: HeroSpriteId) => void;
   applyCoinsUpdate: (totalCoins: number) => void;
   purchaseAvatar: (avatarId: HeroSpriteId) => Promise<PurchaseAvatarResponse>;
+  updateAllowPinLogin: (allow: boolean) => Promise<boolean>;
   removeSavedAccount: (userId: string) => Promise<void>;
   deleteCurrentAccount: (pin: string) => Promise<void>;
   logout: () => void;
@@ -68,6 +70,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const coins = user?.coins ?? 0;
   const unlockedAvatars = user?.unlockedAvatars ?? DEFAULT_UNLOCKED_AVATARS;
+  const allowPinLogin = Boolean(user?.allowPinLogin);
 
   const refreshMe = useCallback(async () => {
     const token = getAuthToken();
@@ -83,7 +86,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setUser(res.user);
       const currentSaved = loadSavedAccounts();
       const matched = currentSaved.find((a) => a.userId === res.user.id);
-      const rawAvatar = matched?.avatarId ?? readSelectedHero();
+      const rawAvatar =
+        res.user.avatarId ?? matched?.avatarId ?? readSelectedHero();
       const avatarId = resolveUnlockedAvatar(rawAvatar, res.user.unlockedAvatars);
       persistSelectedHero(avatarId);
       setActiveAvatar(avatarId);
@@ -114,7 +118,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setAuthToken(session.token);
       const currentSaved = loadSavedAccounts();
       const existing = currentSaved.find((a) => a.userId === session.user.id);
-      const rawAvatar = preferredAvatar ?? existing?.avatarId ?? readSelectedHero();
+      const rawAvatar =
+        preferredAvatar ??
+        session.user.avatarId ??
+        existing?.avatarId ??
+        readSelectedHero();
       const avatarId = resolveUnlockedAvatar(rawAvatar, session.user.unlockedAvatars);
       persistSelectedHero(avatarId);
       setActiveAvatar(avatarId);
@@ -126,8 +134,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           avatarId,
         })
       );
-      setUser(session.user);
+      setUser({ ...session.user, avatarId });
       setLoading(false);
+      if (avatarId !== (session.user.avatarId ?? "unicorn")) {
+        void apiClient.updateMyAvatar(avatarId).catch(() => {});
+      }
     },
     []
   );
@@ -155,7 +166,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const res = await apiClient.getMe();
         setUser(res.user);
         const resolvedAvatar = resolveUnlockedAvatar(
-          target.avatarId,
+          res.user.avatarId ?? target.avatarId,
           res.user.unlockedAvatars
         );
         persistSelectedHero(resolvedAvatar);
@@ -187,7 +198,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       persistSelectedHero(heroId);
       setActiveAvatar(heroId);
       if (user) {
+        setUser((prev) => (prev ? { ...prev, avatarId: heroId } : prev));
         setSavedAccounts(updateSavedAccountAvatar(user.id, heroId));
+        void apiClient.updateMyAvatar(heroId).catch(() => {});
       }
     },
     [user]
@@ -214,6 +227,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return res;
     },
     [updateAvatar]
+  );
+
+  const updateAllowPinLogin = useCallback(
+    async (allow: boolean): Promise<boolean> => {
+      const res = await apiClient.updateSecuritySettings(allow);
+      setUser((prev) =>
+        prev ? { ...prev, allowPinLogin: res.allowPinLogin } : prev
+      );
+      return res.allowPinLogin;
+    },
+    []
   );
 
   const removeSavedAccount = useCallback(
@@ -253,6 +277,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         user,
         coins,
         unlockedAvatars,
+        allowPinLogin,
         loading,
         savedAccounts,
         activeAvatar,
@@ -261,6 +286,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         updateAvatar,
         applyCoinsUpdate,
         purchaseAvatar,
+        updateAllowPinLogin,
         removeSavedAccount,
         deleteCurrentAccount,
         logout,

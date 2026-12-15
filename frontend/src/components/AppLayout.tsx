@@ -24,6 +24,7 @@ function isDetailRoute(pathname: string): boolean {
   return (
     pathname.startsWith("/play/") ||
     pathname.startsWith("/editor/") ||
+    pathname.startsWith("/player/") ||
     pathname.startsWith("/auth")
   );
 }
@@ -71,7 +72,9 @@ export function AppLayout({ children }: { children: ReactNode }) {
   const [showWipeOut, setShowWipeOut] = useState(false);
 
   const isGamePageRoute =
-    location.pathname.startsWith("/play/") || location.pathname.startsWith("/editor/");
+    location.pathname.startsWith("/play/") ||
+    location.pathname.startsWith("/editor/") ||
+    location.pathname.startsWith("/player/");
 
   // Guarantee strict portrait orientation on all non-game routes (menus, create, profile, auth)
   // while PlayPage owns landscape lock exclusively during active gameplay.
