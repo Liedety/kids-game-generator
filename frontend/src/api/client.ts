@@ -4,14 +4,17 @@ import type {
   CatalogQuery,
   CatalogResponse,
   CheckNicknameResponse,
+  CompleteGameResponse,
   DeleteAccountResponse,
   DeleteGameResponse,
   GameResponse,
   GenerateGameRequest,
+  HeroSpriteId,
   LikeToggleResponse,
   ModerationViolation,
   MyGamesResponse,
   PlayCounterResponse,
+  PurchaseAvatarResponse,
   ReviseGameRequest,
   SuggestNicknameResponse,
   ThemesResponse,
@@ -399,6 +402,25 @@ export const apiClient = {
       method: "POST",
       auth: true,
       body: JSON.stringify({}),
+    });
+  },
+
+  completePublicGame(
+    gameId: string,
+    coinsCollected: number
+  ): Promise<CompleteGameResponse> {
+    return requestJson(`/api/catalog/${encodeURIComponent(gameId)}/complete`, {
+      method: "POST",
+      auth: true,
+      body: JSON.stringify({ coinsCollected }),
+    });
+  },
+
+  purchaseAvatar(avatarId: HeroSpriteId): Promise<PurchaseAvatarResponse> {
+    return requestJson("/api/auth/avatars/purchase", {
+      method: "POST",
+      auth: true,
+      body: JSON.stringify({ avatarId }),
     });
   },
 };

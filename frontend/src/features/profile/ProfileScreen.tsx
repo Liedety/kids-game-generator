@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import type { GameRecord } from "@kids-game/shared";
+import type { GameRecord, HeroSpriteId } from "@kids-game/shared";
 import {
   ArrowLeftRight,
   Check,
   ChevronLeft,
   ChevronRight,
+  Coins,
   Gamepad2,
   Heart,
   KeyRound,
+  Lock,
   LogIn,
   Moon,
   Plus,
@@ -22,13 +24,24 @@ import { LiveCover, definitionToCatalogCover } from "../../components/LiveCover.
 import { PixelHero } from "../../components/PixelHero.tsx";
 import { TactileButton } from "../../components/TactileButton.tsx";
 import { AVATAR_OPTIONS } from "../../constants/avatars.ts";
+import { playRetroSfx } from "../../engine/retroAudio.ts";
+import { useAnimatedPresence } from "../../hooks/useAnimatedPresence.ts";
 import { useAuth } from "../auth/AuthContext.tsx";
 import { useColorTheme } from "../theme/ThemeContext.tsx";
 
-/** Profile screen (Variant 4Г): Hero + mini-shelf of user's games + top-right Settings (Theme) + PIN deletion. */
+/** Profile screen (Variant 4Г): Hero + coin counter + avatar shop + mini-shelf + top-right Settings + PIN deletion. */
 export function ProfileScreen() {
-  const { user, savedAccounts, activeAvatar, updateAvatar, switchAccount, deleteCurrentAccount } =
-    useAuth();
+  const {
+    user,
+    coins,
+    unlockedAvatars,
+    savedAccounts,
+    activeAvatar,
+    updateAvatar,
+    purchaseAvatar,
+    switchAccount,
+    deleteCurrentAccount,
+  } = useAuth();
   const { theme, setTheme } = useColorTheme();
   const navigate = useNavigate();
 
@@ -48,14 +61,58 @@ export function ProfileScreen() {
   const [switchingId, setSwitchingId] = useState<string | null>(null);
 
   const pinInputRef = useRef<HTMLInputElement | null>(null);
+  const drawerPresence = useAnimatedPresence(drawerOpen && Boolean(user), 220);
+  const settingsPresence = useAnimatedPresence(settingsOpen, 220);
+  const deletePresence = useAnimatedPresence(deleteOpen && Boolean(user), 220);
+
+  const [browseAvatarId, setBrowseAvatarId] = useState<HeroSpriteId>(activeAvatar);
+  const [buyingAvatar, setBuyingAvatar] = useState(false);
+  const [shopHint, setShopHint] = useState<string | null>(null);
+  const [justUnlockedId, setJustUnlockedId] = useState<HeroSpriteId | null>(null);
+
+  useEffect(() => {
+    setBrowseAvatarId(activeAvatar);
+    setShopHint(null);
+  }, [activeAvatar, user?.id]);
 
   const cycleAvatar = (delta: number) => {
     const idx = Math.max(
       0,
-      AVATAR_OPTIONS.findIndex((a) => a.id === activeAvatar)
+      AVATAR_OPTIONS.findIndex((a) => a.id === browseAvatarId)
     );
-    const nextIdx = (idx + delta + AVATAR_OPTIONS.length) % AVATAR_OPTIONS.length;
-    updateAvatar(AVATAR_OPTIONS[nextIdx].id);
+    const nextOption =
+      AVATAR_OPTIONS[(idx + delta + AVATAR_OPTIONS.length) % AVATAR_OPTIONS.length]!;
+    setBrowseAvatarId(nextOption.id);
+    setShopHint(null);
+    if (nextOption.price === 0 || unlockedAvatars.includes(nextOption.id)) {
+      updateAvatar(nextOption.id);
+    }
+  };
+
+  const handleBuyBrowseAvatar = async (option: (typeof AVATAR_OPTIONS)[number]) => {
+    if (buyingAvatar || !user) return;
+    if (coins < option.price) {
+      playRetroSfx("hurt", false);
+      setShopHint("Проходи игры из ленты, чтобы заработать монеты");
+      return;
+    }
+    setBuyingAvatar(true);
+    setShopHint(null);
+    try {
+      await purchaseAvatar(option.id);
+      playRetroSfx("levelClear", false);
+      setJustUnlockedId(option.id);
+      window.setTimeout(() => setJustUnlockedId(null), 650);
+    } catch (err) {
+      playRetroSfx("hurt", false);
+      setShopHint(
+        err instanceof ApiClientError
+          ? err.message
+          : "Не удалось открыть персонажа. Попробуй ещё раз."
+      );
+    } finally {
+      setBuyingAvatar(false);
+    }
   };
 
   const loadMyGames = useCallback(async () => {
@@ -188,7 +245,7 @@ export function ProfileScreen() {
 
   return (
     <div className="gbc-profile-page">
-      {/* Top corner bar: player switch on left (when signed in) + Settings icon on right */}
+      {/* Top corner bar: player switch on left + Coins & Settings on right */}
       <div className="gbc-profile-top">
         {user ? (
           <button
@@ -203,14 +260,29 @@ export function ProfileScreen() {
           <span />
         )}
 
-        <button
-          type="button"
-          className="clay-icon-btn"
-          aria-label="Настройки"
-          onClick={() => setSettingsOpen(true)}
-        >
-          <Settings size={17} />
-        </button>
+        <div className="gbc-profile-top-right">
+          {user && (
+            <div
+              className="profile-coins-pill"
+              aria-label={`Монеты: ${coins}`}
+              title="Монеты за прохождение игр из ленты"
+            >
+              <Coins size={15} strokeWidth={2.5} />
+              <span key={coins} className="gbc-mono profile-coins-val">
+                {coins}
+              </span>
+            </div>
+          )}
+
+          <button
+            type="button"
+            className="clay-icon-btn"
+            aria-label="Настройки"
+            onClick={() => setSettingsOpen(true)}
+          >
+            <Settings size={17} />
+          </button>
+        </div>
       </div>
 
       {!user ? (
@@ -233,9 +305,16 @@ export function ProfileScreen() {
             </TactileButton>
           </div>
         </div>
-      ) : (
+      ) : (() => {
+        const browseOption =
+          AVATAR_OPTIONS.find((a) => a.id === browseAvatarId) ?? AVATAR_OPTIONS[0]!;
+        const isBrowseUnlocked =
+          browseOption.price === 0 || unlockedAvatars.includes(browseOption.id);
+        const canAfford = coins >= browseOption.price;
+
+        return (
         <>
-          {/* Center: Hero standing on podium with < > + nickname + icon stats */}
+          {/* Center: Hero standing on podium with < > + unlock shop + nickname + icon stats */}
           <div className="gbc-profile-center">
             <div className="gbc-hero-picker-row">
               <button
@@ -248,8 +327,16 @@ export function ProfileScreen() {
               </button>
 
               <div className="gbc-hero-pedestal">
-                <div key={activeAvatar} className="profile-avatar-pop">
-                  <PixelHero heroId={activeAvatar} size={84} />
+                <div
+                  key={browseOption.id}
+                  className={`profile-avatar-pop ${!isBrowseUnlocked ? "is-locked" : ""} ${justUnlockedId === browseOption.id ? "is-unlocked-burst" : ""}`}
+                >
+                  <PixelHero heroId={browseOption.id} size={84} />
+                  {!isBrowseUnlocked && (
+                    <span className="profile-avatar-lock-badge" aria-hidden="true">
+                      <Lock size={13} strokeWidth={2.6} />
+                    </span>
+                  )}
                 </div>
                 <div className="studio-hero-podium" />
               </div>
@@ -263,6 +350,27 @@ export function ProfileScreen() {
                 <ChevronRight size={18} />
               </button>
             </div>
+
+            <div className="profile-avatar-name">{browseOption.name}</div>
+
+            {!isBrowseUnlocked && (
+              <>
+                <button
+                  type="button"
+                  className={`profile-unlock-btn ${canAfford ? "is-affordable" : "is-insufficient"}`}
+                  disabled={buyingAvatar}
+                  onClick={() => void handleBuyBrowseAvatar(browseOption)}
+                >
+                  <Lock size={14} strokeWidth={2.5} />
+                  <span>{buyingAvatar ? "Покупаю..." : "Открыть"}</span>
+                  <span className="profile-unlock-price gbc-mono">
+                    <Coins size={13} strokeWidth={2.5} />
+                    <span>{browseOption.price}</span>
+                  </span>
+                </button>
+                {shopHint && <div className="profile-unlock-hint">{shopHint}</div>}
+              </>
+            )}
 
             <h1 className="gbc-profile-nick">{user.nickname}</h1>
 
@@ -332,19 +440,20 @@ export function ProfileScreen() {
             )}
           </div>
         </>
-      )}
+        );
+      })()}
 
       {/* Account Switcher Drawer (1-tap switch + active user's 4-digit PIN) */}
-      {drawerOpen && user && (
+      {drawerPresence.mounted && user && (
         <div
-          className="gbc-sheet-backdrop"
+          className={`gbc-sheet-backdrop ${drawerPresence.closing ? "is-closing" : ""}`}
           role="dialog"
           aria-modal="true"
           aria-label="Игроки на устройстве"
           onClick={() => setDrawerOpen(false)}
         >
           <div
-            className="gbc-sheet-card"
+            className={`gbc-sheet-card ${drawerPresence.closing ? "is-closing" : ""}`}
             onClick={(e) => e.stopPropagation()}
           >
             <div className="gbc-sheet-head">
@@ -418,16 +527,16 @@ export function ProfileScreen() {
       )}
 
       {/* Top-right Settings Modal: Theme + PIN Account Deletion */}
-      {settingsOpen && (
+      {settingsPresence.mounted && (
         <div
-          className="gbc-sheet-backdrop"
+          className={`gbc-sheet-backdrop ${settingsPresence.closing ? "is-closing" : ""}`}
           role="dialog"
           aria-modal="true"
           aria-label="Настройки приложения"
           onClick={() => setSettingsOpen(false)}
         >
           <div
-            className="gbc-sheet-card settings-modal-card"
+            className={`gbc-sheet-card settings-modal-card ${settingsPresence.closing ? "is-closing" : ""}`}
             onClick={(e) => e.stopPropagation()}
           >
             <div className="gbc-sheet-head">
@@ -481,9 +590,9 @@ export function ProfileScreen() {
       )}
 
       {/* PIN-Verified Account Deletion Modal */}
-      {deleteOpen && user && (
+      {deletePresence.mounted && user && (
         <div
-          className="gbc-sheet-backdrop"
+          className={`gbc-sheet-backdrop ${deletePresence.closing ? "is-closing" : ""}`}
           role="dialog"
           aria-modal="true"
           aria-label="Удаление профиля по коду"
@@ -492,7 +601,7 @@ export function ProfileScreen() {
           }}
         >
           <form
-            className="gbc-sheet-card settings-modal-card"
+            className={`gbc-sheet-card settings-modal-card ${deletePresence.closing ? "is-closing" : ""}`}
             onClick={(e) => e.stopPropagation()}
             onSubmit={(e) => void handleDeleteSubmit(e)}
           >

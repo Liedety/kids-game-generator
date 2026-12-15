@@ -1241,7 +1241,7 @@ textarea {
 }
 
 @keyframes pagePopIn {
-  0% { opacity: 0; transform: scale(1.015); }
+  0% { opacity: 0; transform: translateY(-8px) scale(0.985); }
   100% { opacity: 1; transform: none; }
 }
 
@@ -1931,19 +1931,23 @@ textarea {
 .gbc-my-more,
 .gbc-my-tool,
 .gbc-my-close {
-  width: 38px;
-  height: 38px;
-  border-radius: 11px;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  margin: 0;
+  border-radius: 12px;
+  box-sizing: border-box;
   border: 1.5px solid var(--gbc-card-border);
   background: var(--gbc-well);
   color: var(--gbc-text);
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  line-height: 1;
   cursor: pointer;
   flex-shrink: 0;
   box-shadow: 0 2px 0 var(--studio-shadow);
-  transition: transform 80ms ease, box-shadow 80ms ease;
+  transition: transform 80ms ease, box-shadow 80ms ease, background-color 140ms ease, border-color 140ms ease;
 }
 
 .gbc-my-more:active,
@@ -1972,33 +1976,33 @@ textarea {
 .gbc-my-actions {
   flex: 1;
   min-width: 0;
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   align-items: center;
-  gap: 6px;
-  animation: gbcSlideIn 150ms cubic-bezier(0.22, 1, 0.36, 1);
+  gap: 7px;
+  animation: myActionsIn 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
-.gbc-my-tool {
-  flex: 1;
-  min-width: 0;
+.gbc-my-actions .gbc-my-tool,
+.gbc-my-actions .gbc-my-close {
+  width: 100%;
   height: 40px;
-  width: auto;
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+  border-radius: 12px;
+  box-sizing: border-box;
 }
 
 .gbc-my-tool.is-accent {
   background: var(--gbc-accent);
-  border-color: var(--studio-coral-shadow);
+  border: 1.5px solid var(--studio-coral-shadow);
   box-shadow: 0 2px 0 var(--studio-coral-shadow);
   color: var(--gbc-accent-fg);
 }
 
 .gbc-my-tool.is-trash {
   color: var(--gbc-danger);
-}
-
-.gbc-my-close {
-  width: 34px;
-  height: 40px;
 }
 
 /* --- Profile (Variant 5 "Стопка игр") --- */
@@ -4139,8 +4143,12 @@ body.is-landscape-play .gbc-main {
 
 .poster-ghost-actions {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 6px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border-radius: 16px;
+  border: 1.5px solid var(--gbc-card-border);
+  background: var(--gbc-card);
+  box-shadow: 0 3px 0 var(--studio-shadow);
+  overflow: hidden;
 }
 
 .poster-ghost-btn {
@@ -4149,21 +4157,38 @@ body.is-landscape-play .gbc-main {
   align-items: center;
   justify-content: center;
   gap: 5px;
+  min-height: 58px;
   padding: 10px 6px;
-  border-radius: 14px;
+  border-radius: 0;
   border: none;
+  border-left: 1px solid var(--gbc-card-border);
   background: transparent;
   color: var(--gbc-text);
   font-family: inherit;
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 800;
+  line-height: 1.15;
+  white-space: nowrap;
   cursor: pointer;
-  transition: background-color 120ms ease, transform 90ms ease;
+  transition: background-color 130ms ease, color 130ms ease, transform 90ms ease;
+}
+
+.poster-ghost-btn:first-child {
+  border-left: none;
+}
+
+.poster-ghost-btn:hover:not(:disabled) {
+  background: var(--gbc-well);
 }
 
 .poster-ghost-btn:active:not(:disabled) {
-  transform: scale(0.96);
+  transform: scale(0.95);
   background: var(--gbc-well);
+}
+
+.poster-ghost-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 
 .poster-ghost-btn.is-accent {
@@ -5076,7 +5101,240 @@ body.is-landscape-play .gbc-main {
   .auth-step-enter,
   .studio-tray-strip.is-anim-strip,
   .gbc-pin-box.is-filled,
-  .profile-pin-box.is-filled {
+  .profile-pin-box.is-filled,
+  .gbc-sheet-backdrop.is-closing,
+  .gbc-sheet-card.is-closing,
+  .clay-modal-backdrop.is-closing,
+  .studio-v3-del-card.is-closing,
+  .gbc-filter-drawer.is-closing,
+  .gbc-my-actions.is-closing,
+  .is-leaving-pop,
+  .is-leaving-edit,
+  .profile-coins-val,
+  .profile-avatar-pop.is-unlocked-burst,
+  .sticker-victory-reward {
     animation: none !important;
   }
+}
+
+/* Smooth Exit & Revision Animations */
+@keyframes gbcSheetDown {
+  from { opacity: 1; transform: translateY(0); }
+  to { opacity: 0; transform: translateY(28px); }
+}
+
+@keyframes drawerDropOut {
+  from { opacity: 1; transform: translateY(0) scaleY(1); }
+  to { opacity: 0; transform: translateY(-10px) scaleY(0.95); }
+}
+
+@keyframes myActionsOut {
+  from { opacity: 1; transform: translateX(0); }
+  to { opacity: 0; transform: translateX(14px); }
+}
+
+@keyframes pageLeaveDown {
+  from { opacity: 1; transform: translateY(0) scale(1); }
+  to { opacity: 0; transform: translateY(16px) scale(0.975); }
+}
+
+.gbc-sheet-backdrop.is-closing {
+  animation: overlayBackdropOut 210ms ease-in forwards;
+  pointer-events: none;
+}
+
+.gbc-sheet-card.is-closing {
+  animation: gbcSheetDown 210ms cubic-bezier(0.4, 0, 1, 1) forwards;
+}
+
+.clay-modal-backdrop.is-closing {
+  animation: overlayBackdropOut 190ms ease-in forwards;
+  pointer-events: none;
+}
+
+.studio-v3-del-card.is-closing {
+  animation: modalCardOut 190ms cubic-bezier(0.4, 0, 1, 1) forwards;
+}
+
+.gbc-filter-drawer.is-closing {
+  animation: drawerDropOut 170ms cubic-bezier(0.4, 0, 1, 1) forwards;
+  pointer-events: none;
+}
+
+.gbc-my-actions.is-closing {
+  animation: myActionsOut 150ms ease-in forwards;
+  pointer-events: none;
+}
+
+.is-leaving-pop,
+.is-leaving-edit {
+  animation: pageLeaveDown 185ms cubic-bezier(0.4, 0, 1, 1) forwards;
+  pointer-events: none;
+}
+
+.studio-stage-curtain.is-revise .studio-stage-curtain-band {
+  background: #FACC15;
+  opacity: 0.16;
+}
+
+.studio-stage-curtain.is-revise .studio-stage-curtain-fill {
+  background: var(--gbc-accent);
+  animation-duration: 560ms;
+}
+
+/* =========================================================
+   Coins Economy, Profile Avatar Shop & Victory Reward
+   ========================================================= */
+.gbc-profile-top-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.profile-coins-pill {
+  height: 38px;
+  padding: 0 12px;
+  border-radius: 13px;
+  border: 1.5px solid #F59E0B;
+  background: #FEF3C7;
+  color: #B45309;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 900;
+  box-shadow: 0 2px 0 rgba(217, 119, 6, 0.25);
+}
+
+[data-theme="dark"] .profile-coins-pill {
+  background: #2A2416;
+  border-color: #D97706;
+  color: #FDE047;
+  box-shadow: 0 2px 0 rgba(0, 0, 0, 0.35);
+}
+
+@keyframes coinPop {
+  0% { transform: scale(0.75); }
+  65% { transform: scale(1.18); }
+  100% { transform: scale(1); }
+}
+
+.profile-coins-val {
+  display: inline-block;
+  font-variant-numeric: tabular-nums;
+  animation: coinPop 260ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+.profile-avatar-pop {
+  position: relative;
+}
+
+.profile-avatar-pop.is-locked img {
+  filter: grayscale(0.45) brightness(0.82);
+  opacity: 0.85;
+}
+
+@keyframes avatarUnlockPop {
+  0% { transform: scale(0.86); }
+  55% { transform: scale(1.14) rotate(-3deg); }
+  100% { transform: scale(1) rotate(0deg); }
+}
+
+.profile-avatar-pop.is-unlocked-burst {
+  animation: avatarUnlockPop 460ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+.profile-avatar-lock-badge {
+  position: absolute;
+  right: -2px;
+  bottom: 4px;
+  width: 26px;
+  height: 26px;
+  border-radius: 999px;
+  background: #1F2329;
+  border: 2px solid var(--gbc-shell);
+  color: #FFFFFF;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 2px 6px rgba(31, 35, 41, 0.28);
+}
+
+.profile-avatar-name {
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--gbc-muted);
+  margin-top: -2px;
+}
+
+.profile-unlock-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 38px;
+  padding: 6px 12px;
+  border-radius: 13px;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 900;
+  cursor: pointer;
+  transition: transform 90ms ease, box-shadow 90ms ease, opacity 120ms ease;
+}
+
+.profile-unlock-btn.is-affordable {
+  background: var(--gbc-accent);
+  color: var(--gbc-accent-fg);
+  border: 1.5px solid var(--studio-coral-shadow);
+  box-shadow: 0 3px 0 var(--studio-coral-shadow);
+}
+
+.profile-unlock-btn.is-affordable:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 var(--studio-coral-shadow);
+}
+
+.profile-unlock-btn.is-insufficient {
+  background: var(--gbc-well);
+  color: var(--gbc-muted);
+  border: 1.5px solid var(--gbc-card-border);
+  box-shadow: 0 2px 0 var(--studio-shadow);
+}
+
+.profile-unlock-btn:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+
+.profile-unlock-price {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 9px;
+  background: #FEF3C7;
+  color: #B45309;
+  font-size: 12px;
+  font-weight: 900;
+}
+
+.profile-unlock-hint {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--gbc-muted);
+  text-align: center;
+  max-width: 240px;
+}
+
+.sticker-victory-reward {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: #FEF3C7;
+  border: 1.5px solid #F59E0B;
+  color: #B45309;
+  font-size: 12.5px;
+  font-weight: 900;
+  animation: modalIconPop 360ms cubic-bezier(0.34, 1.56, 0.64, 1) 120ms both;
 }

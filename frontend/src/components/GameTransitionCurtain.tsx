@@ -2,16 +2,17 @@ import type { HeroSpriteId } from "@kids-game/shared";
 import { PixelHero } from "./PixelHero.tsx";
 
 export interface GameTransitionCurtainProps {
-  kind: "enter" | "exit";
+  kind: "enter" | "exit" | "revise";
   phase: "in" | "out";
   title: string;
   heroId: HeroSpriteId;
   toEdit?: boolean;
+  subtitle?: string;
 }
 
 /**
- * Smooth opaque loading curtain shown when entering landscape gameplay
- * and when exiting back to portrait poster or editor.
+ * Smooth opaque loading curtain shown when entering landscape gameplay,
+ * exiting back to portrait poster/editor, or completing an AI revision.
  */
 export function GameTransitionCurtain({
   kind,
@@ -19,13 +20,17 @@ export function GameTransitionCurtain({
   title,
   heroId,
   toEdit = false,
+  subtitle,
 }: GameTransitionCurtainProps) {
-  const subtitle =
-    kind === "enter"
+  const resolvedSubtitle =
+    subtitle ??
+    (kind === "enter"
       ? "Запускаем игру..."
-      : toEdit
-        ? "Открываем редактор..."
-        : "Возвращаемся...";
+      : kind === "revise"
+        ? "Обновляем игру..."
+        : toEdit
+          ? "Открываем редактор..."
+          : "Возвращаемся...");
 
   return (
     <div
@@ -39,7 +44,7 @@ export function GameTransitionCurtain({
           <PixelHero heroId={heroId} size={76} />
         </div>
         <div className="studio-stage-curtain-title">{title}</div>
-        <div className="studio-stage-curtain-sub">{subtitle}</div>
+        <div className="studio-stage-curtain-sub">{resolvedSubtitle}</div>
         <div className="studio-stage-curtain-bar" aria-hidden="true">
           <div className="studio-stage-curtain-fill" />
         </div>

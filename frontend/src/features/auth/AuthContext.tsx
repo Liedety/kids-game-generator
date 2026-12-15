@@ -6,7 +6,13 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import type { AuthSessionResponse, HeroSpriteId, UserProfile } from "@kids-game/shared";
+import {
+  DEFAULT_UNLOCKED_AVATARS,
+  type AuthSessionResponse,
+  type HeroSpriteId,
+  type PurchaseAvatarResponse,
+  type UserProfile,
+} from "@kids-game/shared";
 import { ApiClientError, apiClient, getAuthToken, setAuthToken } from "../../api/client.ts";
 import { readSelectedHero } from "../../constants/avatars.ts";
 import {
@@ -24,12 +30,16 @@ export type SwitchAccountResult =
 
 interface AuthContextValue {
   user: UserProfile | null;
+  coins: number;
+  unlockedAvatars: readonly HeroSpriteId[];
   loading: boolean;
   savedAccounts: SavedDeviceAccount[];
   activeAvatar: HeroSpriteId;
   loginWithSession: (session: AuthSessionResponse, preferredAvatar?: HeroSpriteId) => void;
   switchAccount: (userId: string) => Promise<SwitchAccountResult>;
   updateAvatar: (heroId: HeroSpriteId) => void;
+  applyCoinsUpdate: (totalCoins: number) => void;
+  purchaseAvatar: (avatarId: HeroSpriteId) => Promise<PurchaseAvatarResponse>;
   removeSavedAccount: (userId: string) => Promise<void>;
   deleteCurrentAccount: (pin: string) => Promise<void>;
   logout: () => void;
@@ -38,6 +48,14 @@ interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
+function resolveUnlockedAvatar(
+  desired: HeroSpriteId,
+  unlocked?: readonly HeroSpriteId[]
+): HeroSpriteId {
+  const allowed = unlocked && unlocked.length > 0 ? unlocked : DEFAULT_UNLOCKED_AVATARS;
+  return allowed.includes(desired) ? desired : "unicorn";
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<UserProfile | null>(null);
   const [loading, setLoading] = useState<boolean>(() => Boolean(getAuthToken()));
@@ -45,8 +63,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     loadSavedAccounts()
   );
   const [activeAvatar, setActiveAvatar] = useState<HeroSpriteId>(() =>
-    readSelectedHero()
+    resolveUnlockedAvatar(readSelectedHero())
   );
+
+  const coins = user?.coins ?? 0;
+  const unlockedAvatars = user?.unlockedAvatars ?? DEFAULT_UNLOCKED_AVATARS;
 
   const refreshMe = useCallback(async () => {
     const token = getAuthToken();
@@ -62,7 +83,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setUser(res.user);
       const currentSaved = loadSavedAccounts();
       const matched = currentSaved.find((a) => a.userId === res.user.id);
-      const avatarId = matched?.avatarId ?? readSelectedHero();
+      const rawAvatar = matched?.avatarId ?? readSelectedHero();
+      const avatarId = resolveUnlockedAvatar(rawAvatar, res.user.unlockedAvatars);
       persistSelectedHero(avatarId);
       setActiveAvatar(avatarId);
       setSavedAccounts(
@@ -92,7 +114,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setAuthToken(session.token);
       const currentSaved = loadSavedAccounts();
       const existing = currentSaved.find((a) => a.userId === session.user.id);
-      const avatarId = preferredAvatar ?? existing?.avatarId ?? readSelectedHero();
+      const rawAvatar = preferredAvatar ?? existing?.avatarId ?? readSelectedHero();
+      const avatarId = resolveUnlockedAvatar(rawAvatar, session.user.unlockedAvatars);
       persistSelectedHero(avatarId);
       setActiveAvatar(avatarId);
       setSavedAccounts(
@@ -117,23 +140,32 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
 
       setAuthToken(target.token);
-      persistSelectedHero(target.avatarId);
-      setActiveAvatar(target.avatarId);
+      const fallbackAvatar = resolveUnlockedAvatar(target.avatarId);
+      persistSelectedHero(fallbackAvatar);
+      setActiveAvatar(fallbackAvatar);
       setUser({
         id: target.userId,
         nickname: target.nickname,
         createdAt: target.lastUsedAt,
+        coins: 0,
+        unlockedAvatars: [...DEFAULT_UNLOCKED_AVATARS],
       });
 
       try {
         const res = await apiClient.getMe();
         setUser(res.user);
+        const resolvedAvatar = resolveUnlockedAvatar(
+          target.avatarId,
+          res.user.unlockedAvatars
+        );
+        persistSelectedHero(resolvedAvatar);
+        setActiveAvatar(resolvedAvatar);
         setSavedAccounts(
           upsertSavedAccount({
             userId: res.user.id,
             nickname: res.user.nickname,
             token: target.token,
-            avatarId: target.avatarId,
+            avatarId: resolvedAvatar,
           })
         );
         return { ok: true };
@@ -159,6 +191,29 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
     },
     [user]
+  );
+
+  const applyCoinsUpdate = useCallback((totalCoins: number) => {
+    const safeCoins = Math.max(0, Math.floor(totalCoins));
+    setUser((prev) => (prev ? { ...prev, coins: safeCoins } : prev));
+  }, []);
+
+  const purchaseAvatar = useCallback(
+    async (avatarId: HeroSpriteId): Promise<PurchaseAvatarResponse> => {
+      const res = await apiClient.purchaseAvatar(avatarId);
+      setUser((prev) =>
+        prev
+          ? {
+              ...prev,
+              coins: res.coins,
+              unlockedAvatars: res.unlockedAvatars,
+            }
+          : prev
+      );
+      updateAvatar(avatarId);
+      return res;
+    },
+    [updateAvatar]
   );
 
   const removeSavedAccount = useCallback(
@@ -196,12 +251,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     <AuthContext.Provider
       value={{
         user,
+        coins,
+        unlockedAvatars,
         loading,
         savedAccounts,
         activeAvatar,
         loginWithSession,
         switchAccount,
         updateAvatar,
+        applyCoinsUpdate,
+        purchaseAvatar,
         removeSavedAccount,
         deleteCurrentAccount,
         logout,

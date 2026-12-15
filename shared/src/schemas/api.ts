@@ -58,6 +58,8 @@ export const UserProfileSchema = z.object({
   id: z.string(),
   nickname: z.string(),
   createdAt: z.string(),
+  coins: z.number().int().min(0).optional(),
+  unlockedAvatars: z.array(HeroSpriteSchema).optional(),
 });
 export type UserProfile = z.infer<typeof UserProfileSchema>;
 
@@ -305,3 +307,27 @@ export const DeleteGameResponseSchema = z.object({
   id: z.string(),
 });
 export type DeleteGameResponse = z.infer<typeof DeleteGameResponseSchema>;
+
+// --- Coins & Avatar Shop ---
+export const CompleteGameRequestSchema = z.object({
+  coinsCollected: z.number().int().min(0).max(500),
+});
+export type CompleteGameRequest = z.infer<typeof CompleteGameRequestSchema>;
+
+export const CompleteGameResponseSchema = z.object({
+  awardedCoins: z.number().int().min(0),
+  totalCoins: z.number().int().min(0),
+});
+export type CompleteGameResponse = z.infer<typeof CompleteGameResponseSchema>;
+
+export const PurchaseAvatarRequestSchema = z.object({
+  avatarId: HeroSpriteSchema,
+});
+export type PurchaseAvatarRequest = z.infer<typeof PurchaseAvatarRequestSchema>;
+
+export const PurchaseAvatarResponseSchema = z.object({
+  avatarId: HeroSpriteSchema,
+  coins: z.number().int().min(0),
+  unlockedAvatars: z.array(HeroSpriteSchema),
+});
+export type PurchaseAvatarResponse = z.infer<typeof PurchaseAvatarResponseSchema>;

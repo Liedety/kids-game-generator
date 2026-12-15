@@ -7,6 +7,7 @@ export * from "./schemas/stickerPlatformer.js";
 export * from "./schemas/game.js";
 export * from "./schemas/theme.js";
 export * from "./schemas/api.js";
+export * from "./constants/avatarShop.js";
 export * from "./fixtures/sampleGames.js";
 export * from "./utils/emoji.js";
 export * from "./utils/cyrillicMatch.js";

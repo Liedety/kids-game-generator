@@ -93,7 +93,7 @@ export interface PlayPageProps {
 
 export function PlayPage({ initialTab }: PlayPageProps = {}) {
   const { id } = useParams<{ id: string }>();
-  const { user } = useAuth();
+  const { user, applyCoinsUpdate } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -145,8 +145,13 @@ export function PlayPage({ initialTab }: PlayPageProps = {}) {
   type StageTransitionState =
     | { kind: "enter"; phase: "in" | "out" }
     | { kind: "exit"; phase: "in" | "out"; toEdit?: boolean }
+    | { kind: "revise"; phase: "in" | "out"; subtitle?: string }
     | null;
   const [stageTransition, setStageTransition] = useState<StageTransitionState>(null);
+  const [exitingPage, setExitingPage] = useState(false);
+  const [closingEdit, setClosingEdit] = useState(false);
+  const [posterAnim, setPosterAnim] = useState<"none" | "pop">("none");
+  const [victoryAwardedCoins, setVictoryAwardedCoins] = useState<number | null>(null);
   const transitionTimersRef = useRef<number[]>([]);
 
   const heroId = readSelectedHero();
@@ -207,6 +212,7 @@ export function PlayPage({ initialTab }: PlayPageProps = {}) {
 
   const handleStartPlay = () => {
     if (!game || stageTransition) return;
+    setVictoryAwardedCoins(null);
     if (game.status === "published" && playRecordedRef.current !== game.id) {
       playRecordedRef.current = game.id;
       void apiClient
@@ -253,6 +259,7 @@ export function PlayPage({ initialTab }: PlayPageProps = {}) {
       setIsPlaying(false);
       if (toEdit) {
         clearEditSessionState();
+        setClosingEdit(false);
         setIsEditing(true);
       }
       return;
@@ -266,7 +273,10 @@ export function PlayPage({ initialTab }: PlayPageProps = {}) {
       setIsPlaying(false);
       if (toEdit) {
         clearEditSessionState();
+        setClosingEdit(false);
         setIsEditing(true);
+      } else {
+        setPosterAnim("none");
       }
     }, 230);
 
@@ -279,6 +289,39 @@ export function PlayPage({ initialTab }: PlayPageProps = {}) {
     }, 860);
 
     transitionTimersRef.current = [tUnmount, tReveal, tDone];
+  };
+
+  const handleBackToGames = (targetIsAuthor: boolean) => {
+    if (exitingPage || stageTransition) return;
+    const target = targetIsAuthor ? "/games?tab=mine" : "/games";
+    if (prefersReducedMotion()) {
+      navigate(target);
+      return;
+    }
+    clearTransitionTimers();
+    setExitingPage(true);
+    const tNav = window.setTimeout(() => {
+      navigate(target);
+    }, 180);
+    transitionTimersRef.current = [tNav];
+  };
+
+  const handleCloseEdit = () => {
+    if (closingEdit || revising || stageTransition) return;
+    if (prefersReducedMotion()) {
+      clearEditSessionState();
+      setIsEditing(false);
+      return;
+    }
+    clearTransitionTimers();
+    setClosingEdit(true);
+    const tClose = window.setTimeout(() => {
+      clearEditSessionState();
+      setIsEditing(false);
+      setClosingEdit(false);
+      setPosterAnim("pop");
+    }, 185);
+    transitionTimersRef.current = [tClose];
   };
 
   const handleToggleLike = async () => {
@@ -398,12 +441,43 @@ export function PlayPage({ initialTab }: PlayPageProps = {}) {
           instruction: cleaned,
         });
         playRetroSfx("levelClear", false);
-        setGame(res.game);
-        setInstruction("");
-        setLastAttemptedInstruction("");
-        setChangeBanner(`Обновлено · v${res.game.version}`);
-        setIsEditing(false);
+
+        if (prefersReducedMotion()) {
+          setGame(res.game);
+          setInstruction("");
+          setLastAttemptedInstruction("");
+          setChangeBanner(`Обновлено · v${res.game.version}`);
+          setIsEditing(false);
+          setRevising(false);
+          return;
+        }
+
+        const versionLabel = `Готово · v${res.game.version}`;
+        clearTransitionTimers();
+        setStageTransition({ kind: "revise", phase: "in", subtitle: versionLabel });
+
+        const tApply = window.setTimeout(() => {
+          setGame(res.game);
+          setInstruction("");
+          setLastAttemptedInstruction("");
+          setChangeBanner(`Обновлено · v${res.game.version}`);
+          setIsEditing(false);
+          setClosingEdit(false);
+          setRevising(false);
+          setPosterAnim("none");
+        }, 260);
+
+        const tReveal = window.setTimeout(() => {
+          setStageTransition({ kind: "revise", phase: "out", subtitle: versionLabel });
+        }, 640);
+
+        const tDone = window.setTimeout(() => {
+          setStageTransition(null);
+        }, 980);
+
+        transitionTimersRef.current = [tApply, tReveal, tDone];
       } catch (err) {
+        setRevising(false);
         if (err instanceof ApiClientError) {
           setReviseError({
             message: err.message,
@@ -416,11 +490,9 @@ export function PlayPage({ initialTab }: PlayPageProps = {}) {
             retryable: true,
           });
         }
-      } finally {
-        setRevising(false);
       }
     },
-    [game]
+    [clearTransitionTimers, game]
   );
 
   const handleVoiceEdit = useCallback((parsed: VoiceParseIdeaResponse) => {
@@ -473,6 +545,24 @@ export function PlayPage({ initialTab }: PlayPageProps = {}) {
     }
   };
 
+  const handleVictory = useCallback(
+    (summary: { collected: number; stars: 1 | 2 | 3 }) => {
+      if (!game || game.status !== "published" || !user || summary.collected <= 0) {
+        return;
+      }
+      void apiClient
+        .completePublicGame(game.id, summary.collected)
+        .then((res) => {
+          applyCoinsUpdate(res.totalCoins);
+          setVictoryAwardedCoins(res.awardedCoins);
+        })
+        .catch(() => {
+          // Non-blocking coin reward update
+        });
+    },
+    [applyCoinsUpdate, game, user]
+  );
+
   const isAuthor = game ? user?.id === game.authorId : false;
   let content: ReactNode;
 
@@ -514,6 +604,9 @@ export function PlayPage({ initialTab }: PlayPageProps = {}) {
           title={game.title}
           bootKey={`${game.id}-v${game.version}`}
           fullscreen
+          awardedCoins={victoryAwardedCoins}
+          onRestartRun={() => setVictoryAwardedCoins(null)}
+          onVictory={handleVictory}
           onBack={() => handleExitPlay(false)}
           onEdit={
             isAuthor
@@ -536,7 +629,7 @@ export function PlayPage({ initialTab }: PlayPageProps = {}) {
     const actsCount = game.definition.stickerPlatformer?.acts.length ?? 3;
 
     content = (
-      <div className="studio-edit-screen anim-push">
+      <div className={`studio-edit-screen ${closingEdit ? "is-leaving-edit" : "anim-push"}`}>
         {/* Variant 1Б: Floating top mini-toast for voice & revision errors */}
         {hasEditError && editErrorMessage && (
           <div className="studio-top-toast is-error" role="alert">
@@ -578,10 +671,7 @@ export function PlayPage({ initialTab }: PlayPageProps = {}) {
             type="button"
             className="clay-icon-btn"
             aria-label="Назад к странице игры"
-            onClick={() => {
-              clearEditSessionState();
-              setIsEditing(false);
-            }}
+            onClick={handleCloseEdit}
           >
             <ArrowLeft size={18} />
           </button>
@@ -745,7 +835,7 @@ export function PlayPage({ initialTab }: PlayPageProps = {}) {
     const cover = definitionToCatalogCover(game.definition);
 
     content = (
-      <div className="roblox-game-page roblox-game-page--poster">
+      <div className={`roblox-game-page roblox-game-page--poster ${exitingPage ? "is-leaving-pop" : posterAnim === "pop" ? "anim-pop" : ""}`}>
       {/* Compact auto-dismissing floating mini-toast */}
       {changeBanner && (
         <button
@@ -780,7 +870,7 @@ export function PlayPage({ initialTab }: PlayPageProps = {}) {
             aria-label="Назад к играм"
             onClick={(e) => {
               e.stopPropagation();
-              navigate(isAuthor ? "/games?tab=mine" : "/games");
+              handleBackToGames(isAuthor);
             }}
           >
             <ArrowLeft size={18} />
@@ -832,6 +922,8 @@ export function PlayPage({ initialTab }: PlayPageProps = {}) {
                   className="poster-ghost-btn"
                   onClick={() => {
                     clearEditSessionState();
+                    setClosingEdit(false);
+                    setPosterAnim("none");
                     setIsEditing(true);
                   }}
                 >
@@ -935,6 +1027,7 @@ export function PlayPage({ initialTab }: PlayPageProps = {}) {
           title={game.title}
           heroId={game.definition.hero.sprite ?? heroId}
           toEdit={stageTransition.kind === "exit" ? stageTransition.toEdit : false}
+          subtitle={stageTransition.kind === "revise" ? stageTransition.subtitle : undefined}
         />
       )}
     </>

@@ -12,7 +12,8 @@ import {
 import { useLocation, useNavigate } from "react-router-dom";
 import { ApiClientError, apiClient } from "../../api/client.ts";
 import { PixelHero } from "../../components/PixelHero.tsx";
-import { AVATAR_OPTIONS } from "../../constants/avatars.ts";
+import { prefersReducedMotion } from "../../components/PixelWipe.tsx";
+import { FREE_AVATAR_OPTIONS } from "../../constants/avatars.ts";
 import { useAuth } from "./AuthContext.tsx";
 
 const LOCAL_FALLBACK_NICKNAMES = [
@@ -51,7 +52,7 @@ export function AuthScreen() {
   );
   const [pinInput, setPinInput] = useState("");
   const [heroIdx, setHeroIdx] = useState(() => {
-    const found = AVATAR_OPTIONS.findIndex((a) => a.id === activeAvatar);
+    const found = FREE_AVATAR_OPTIONS.findIndex((a) => a.id === activeAvatar);
     return found >= 0 ? found : 0;
   });
 
@@ -59,6 +60,19 @@ export function AuthScreen() {
   const [suggestLoading, setSuggestLoading] = useState(false);
   const [hintError, setHintError] = useState<string | null>(null);
   const [shakeKey, setShakeKey] = useState(0);
+  const [leavingToProfile, setLeavingToProfile] = useState(false);
+
+  const handleBackToProfile = () => {
+    if (leavingToProfile) return;
+    if (prefersReducedMotion()) {
+      navigate("/profile");
+      return;
+    }
+    setLeavingToProfile(true);
+    window.setTimeout(() => {
+      navigate("/profile");
+    }, 180);
+  };
 
   useEffect(() => {
     const params = new URLSearchParams(location.search);
@@ -80,7 +94,7 @@ export function AuthScreen() {
 
   const targetAfterLogin =
     (location.state as { from?: string } | null)?.from ?? "/create";
-  const selectedHero = AVATAR_OPTIONS[heroIdx % AVATAR_OPTIONS.length];
+  const selectedHero = FREE_AVATAR_OPTIONS[heroIdx % FREE_AVATAR_OPTIONS.length];
 
   const triggerError = (msg: string) => {
     setHintError(msg);
@@ -260,7 +274,11 @@ export function AuthScreen() {
 
   if (step === "nick") {
     return (
-      <form key="step-nick" className="gbc-auth-page auth-step-enter" onSubmit={(e) => void handleNickNext(e)}>
+      <form
+        key="step-nick"
+        className={`gbc-auth-page ${leavingToProfile ? "is-leaving-pop" : "auth-step-enter"}`}
+        onSubmit={(e) => void handleNickNext(e)}
+      >
         <div className="gbc-auth-top">
           {savedAccounts.length > 0 ? (
             <button
@@ -279,7 +297,7 @@ export function AuthScreen() {
               type="button"
               className="clay-icon-btn"
               aria-label="Назад"
-              onClick={() => navigate("/profile")}
+              onClick={handleBackToProfile}
             >
               <ChevronLeft size={18} />
             </button>
@@ -293,7 +311,7 @@ export function AuthScreen() {
             type="button"
             className="gbc-hero-pedestal is-clickable"
             aria-label="Сменить персонажа"
-            onClick={() => setHeroIdx((i) => (i + 1) % AVATAR_OPTIONS.length)}
+            onClick={() => setHeroIdx((i) => (i + 1) % FREE_AVATAR_OPTIONS.length)}
           >
             <div key={selectedHero.id} className="profile-avatar-pop">
               <PixelHero heroId={selectedHero.id} size={68} />

@@ -1,4 +1,5 @@
 import { Trash2, X } from "lucide-react";
+import { useAnimatedPresence } from "../hooks/useAnimatedPresence.ts";
 
 export interface ConfirmDeleteModalProps {
   open: boolean;
@@ -18,16 +19,17 @@ export function ConfirmDeleteModal({
   onCancel,
   onConfirm,
 }: ConfirmDeleteModalProps) {
-  if (!open) return null;
+  const { mounted, closing } = useAnimatedPresence(open, 200);
+  if (!mounted) return null;
 
   return (
     <div
-      className="clay-modal-backdrop"
+      className={`clay-modal-backdrop ${closing ? "is-closing" : ""}`}
       role="dialog"
       aria-modal="true"
       aria-label="Удалить игру"
     >
-      <div className="studio-v3-del-card">
+      <div className={`studio-v3-del-card ${closing ? "is-closing" : ""}`}>
         <div className="studio-v3-del-head">
           <span className="studio-v3-del-icon" aria-hidden="true">
             <Trash2 size={18} strokeWidth={2.4} />
@@ -41,7 +43,7 @@ export function ConfirmDeleteModal({
           <button
             type="button"
             className="studio-v3-btn is-neutral"
-            disabled={deleting}
+            disabled={deleting || closing}
             onClick={onCancel}
           >
             <X size={16} strokeWidth={2.5} />
@@ -51,7 +53,7 @@ export function ConfirmDeleteModal({
           <button
             type="button"
             className="studio-v3-btn is-danger"
-            disabled={deleting}
+            disabled={deleting || closing}
             onClick={onConfirm}
           >
             <Trash2 size={16} strokeWidth={2.4} />

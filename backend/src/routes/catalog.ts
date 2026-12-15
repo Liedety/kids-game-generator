@@ -1,8 +1,10 @@
 import type { FastifyPluginAsync } from "fastify";
 import {
   CatalogQuerySchema,
+  CompleteGameRequestSchema,
   type CatalogResponse,
   type CatalogSort,
+  type CompleteGameResponse,
   type LikeToggleResponse,
   type PlayCounterResponse,
 } from "@kids-game/shared";
@@ -39,6 +41,11 @@ export const catalogRoutes: FastifyPluginAsync = async (app) => {
   const findPublishedGameStmt = app.ctx.db.prepare<[string], { id: string }>(
     `SELECT id FROM games WHERE id = ? AND status = 'published'`
   );
+
+  const findPublishedGameDefStmt = app.ctx.db.prepare<
+    [string],
+    { id: string; definition_json: string }
+  >(`SELECT id, definition_json FROM games WHERE id = ? AND status = 'published'`);
 
   const findLikeStmt = app.ctx.db.prepare<[string, string], { game_id: string }>(
     `SELECT game_id FROM game_likes WHERE game_id = ? AND user_id = ?`
@@ -238,6 +245,72 @@ export const catalogRoutes: FastifyPluginAsync = async (app) => {
       });
 
       return toggleTx();
+    }
+  );
+
+  app.post<{ Params: { id: string } }>(
+    "/api/catalog/:id/complete",
+    {
+      preHandler: [app.ctx.requireAuth],
+      config: {
+        rateLimit: {
+          max: 20,
+          timeWindow: "1 minute",
+        },
+      },
+    },
+    async (request): Promise<CompleteGameResponse> => {
+      if (!request.user) {
+        throw new AppError({
+          statusCode: 401,
+          code: "UNAUTHORIZED",
+          message: "Войди по никнейму, чтобы забирать монеты за прохождение.",
+        });
+      }
+
+      const parsed = CompleteGameRequestSchema.safeParse(request.body ?? {});
+      if (!parsed.success) {
+        throw new AppError({
+          statusCode: 400,
+          code: "INVALID_PAYLOAD",
+          message: "Некорректное количество монет.",
+        });
+      }
+
+      const gameRow = findPublishedGameDefStmt.get(request.params.id);
+      if (!gameRow) {
+        throw new AppError({
+          statusCode: 404,
+          code: "GAME_NOT_FOUND",
+          message: "Опубликованная игра не найдена.",
+        });
+      }
+
+      let maxAwardable = 60;
+      try {
+        const def = JSON.parse(gameRow.definition_json) as {
+          stickerPlatformer?: {
+            acts?: Array<{
+              items?: unknown[];
+              chests?: unknown[];
+              qblocks?: unknown[];
+            }>;
+          };
+        };
+        const acts = def?.stickerPlatformer?.acts ?? [];
+        const totalCollectibles = acts.reduce((sum, act) => {
+          const items = Array.isArray(act.items) ? act.items.length : 0;
+          const chests = Array.isArray(act.chests) ? act.chests.length * 4 : 0;
+          const qblocks = Array.isArray(act.qblocks) ? act.qblocks.length * 3 : 0;
+          return sum + items + chests + qblocks;
+        }, 0);
+        maxAwardable = Math.max(30, Math.min(250, totalCollectibles + 20));
+      } catch {
+        maxAwardable = 60;
+      }
+
+      const award = Math.min(parsed.data.coinsCollected, maxAwardable);
+      return app.ctx.authService.awardCoins(request.user.id, award);
     }
   );
 };

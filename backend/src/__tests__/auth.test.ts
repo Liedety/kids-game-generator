@@ -544,4 +544,97 @@ describe("health, SQLite, CORS, and auth (ФТ-1)", () => {
       await app.close();
     }
   });
+
+  it("awards collected coins on public game completion and unlocks paid avatars including verity", async () => {
+    const app = await buildApp({
+      config: { databasePath: ":memory:" },
+    });
+
+    try {
+      const regRes = await app.inject({
+        method: "POST",
+        url: "/api/auth/register-nickname",
+        payload: { nickname: "ЛовецМонет99", pin: "1122" },
+      });
+      expect(regRes.statusCode).toBe(201);
+      const created = AuthSessionResponseSchema.parse(regRes.json());
+      expect(created.user.coins).toBe(0);
+      expect(created.user.unlockedAvatars).toEqual(["unicorn", "pirate", "panda"]);
+
+      // Find a seeded published game
+      const catalogRes = await app.inject({
+        method: "GET",
+        url: "/api/catalog",
+      });
+      expect(catalogRes.statusCode).toBe(200);
+      const publishedId = catalogRes.json().items[0].id as string;
+
+      // Attempting to buy locked avatar before earning coins fails with 400
+      const poorBuyRes = await app.inject({
+        method: "POST",
+        url: "/api/auth/avatars/purchase",
+        headers: { authorization: `Bearer ${created.token}` },
+        payload: { avatarId: "shark" },
+      });
+      expect(poorBuyRes.statusCode).toBe(400);
+      expect(ApiErrorResponseSchema.parse(poorBuyRes.json()).error.code).toBe(
+        "INSUFFICIENT_COINS"
+      );
+
+      // Complete public game 3 times (50 coins total within ceiling)
+      for (let i = 0; i < 2; i += 1) {
+        const compRes = await app.inject({
+          method: "POST",
+          url: `/api/catalog/${publishedId}/complete`,
+          headers: { authorization: `Bearer ${created.token}` },
+          payload: { coinsCollected: 25 },
+        });
+        expect(compRes.statusCode).toBe(200);
+      }
+
+      const meAfterCoins = await app.inject({
+        method: "GET",
+        url: "/api/auth/me",
+        headers: { authorization: `Bearer ${created.token}` },
+      });
+      expect(meAfterCoins.statusCode).toBe(200);
+      expect(meAfterCoins.json().user.coins).toBe(50);
+
+      // Non-existent or draft game completion fails with 404
+      const missingRes = await app.inject({
+        method: "POST",
+        url: "/api/catalog/non-existent-draft/complete",
+        headers: { authorization: `Bearer ${created.token}` },
+        payload: { coinsCollected: 10 },
+      });
+      expect(missingRes.statusCode).toBe(404);
+
+      // Buy shark (50 coins) -> 0 coins left, shark unlocked
+      const buyShark = await app.inject({
+        method: "POST",
+        url: "/api/auth/avatars/purchase",
+        headers: { authorization: `Bearer ${created.token}` },
+        payload: { avatarId: "shark" },
+      });
+      expect(buyShark.statusCode).toBe(200);
+      expect(buyShark.json().coins).toBe(0);
+      expect(buyShark.json().unlockedAvatars).toContain("shark");
+
+      // Credit 500 coins to unlock Verity (within route rate-limit)
+      app.ctx.authService.awardCoins(created.user.id, 250);
+      app.ctx.authService.awardCoins(created.user.id, 250);
+
+      const buyVerity = await app.inject({
+        method: "POST",
+        url: "/api/auth/avatars/purchase",
+        headers: { authorization: `Bearer ${created.token}` },
+        payload: { avatarId: "verity" },
+      });
+      expect(buyVerity.statusCode).toBe(200);
+      expect(buyVerity.json().coins).toBe(0);
+      expect(buyVerity.json().unlockedAvatars).toContain("verity");
+    } finally {
+      await app.close();
+    }
+  });
 });

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type {
   CatalogItem,
   CatalogSort,
@@ -23,6 +23,8 @@ import { Link, useSearchParams } from "react-router-dom";
 import { ApiClientError, apiClient } from "../../api/client.ts";
 import { ConfirmDeleteModal } from "../../components/ConfirmDeleteModal.tsx";
 import { LiveCover, definitionToCatalogCover } from "../../components/LiveCover.tsx";
+import { prefersReducedMotion } from "../../components/PixelWipe.tsx";
+import { useAnimatedPresence } from "../../hooks/useAnimatedPresence.ts";
 import { useAuth } from "../auth/AuthContext.tsx";
 import { FeedShowcase } from "./FeedShowcase.tsx";
 import { shareGameLink } from "./shareLink.ts";
@@ -55,10 +57,38 @@ export function CatalogScreen() {
   const [publishingId, setPublishingId] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [slideOpenId, setSlideOpenId] = useState<string | null>(null);
+  const [closingRowId, setClosingRowId] = useState<string | null>(null);
+  const rowCloseTimerRef = useRef<number | null>(null);
+  const searchPresence = useAnimatedPresence(tab === "feed" && searchOpen, 180);
 
   const [deleteTarget, setDeleteTarget] = useState<GameRecord | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (rowCloseTimerRef.current !== null) {
+        window.clearTimeout(rowCloseTimerRef.current);
+      }
+    };
+  }, []);
+
+  const closeRowTools = useCallback((rowId: string) => {
+    if (prefersReducedMotion()) {
+      setSlideOpenId(null);
+      setClosingRowId(null);
+      return;
+    }
+    if (rowCloseTimerRef.current !== null) {
+      window.clearTimeout(rowCloseTimerRef.current);
+    }
+    setClosingRowId(rowId);
+    rowCloseTimerRef.current = window.setTimeout(() => {
+      setSlideOpenId(null);
+      setClosingRowId(null);
+      rowCloseTimerRef.current = null;
+    }, 150);
+  }, []);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -242,8 +272,8 @@ export function CatalogScreen() {
         </div>
       </div>
 
-      {tab === "feed" && searchOpen && (
-        <div className="gbc-filter-drawer">
+      {searchPresence.mounted && (
+        <div className={`gbc-filter-drawer ${searchPresence.closing ? "is-closing" : ""}`}>
           <div style={{ position: "relative", display: "flex", alignItems: "center" }}>
             <input
               type="text"
@@ -348,7 +378,7 @@ export function CatalogScreen() {
                   </Link>
 
                   {toolsOpen ? (
-                    <div className="gbc-my-actions">
+                    <div className={`gbc-my-actions ${closingRowId === g.id ? "is-closing" : ""}`}>
                       <Link
                         to={`/editor/${g.id}`}
                         state={{ game: g, tab: "edit" }}
@@ -399,7 +429,8 @@ export function CatalogScreen() {
                         type="button"
                         className="gbc-my-close"
                         aria-label="Скрыть кнопки"
-                        onClick={() => setSlideOpenId(null)}
+                        disabled={closingRowId === g.id}
+                        onClick={() => closeRowTools(g.id)}
                       >
                         <X size={16} />
                       </button>

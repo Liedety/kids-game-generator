@@ -11,6 +11,7 @@ import { Capacitor } from "@capacitor/core";
 import {
   ArrowLeft,
   ArrowUp,
+  Coins,
   FastForward,
   Flag,
   Heart,
@@ -57,7 +58,9 @@ export interface StickerPlatformerStageProps {
   menuActions?: StickerStageMenuAction[];
   onBack?: () => void;
   onEdit?: () => void;
-  onVictory?: () => void;
+  onVictory?: (summary: { collected: number; stars: 1 | 2 | 3 }) => void;
+  awardedCoins?: number | null;
+  onRestartRun?: () => void;
 }
 
 const STICK_RADIUS = 54;
@@ -84,6 +87,8 @@ export function StickerPlatformerStage({
   onBack,
   onEdit,
   onVictory,
+  awardedCoins,
+  onRestartRun,
 }: StickerPlatformerStageProps) {
   const stickerDef = game.stickerPlatformer;
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -135,6 +140,10 @@ export function StickerPlatformerStage({
   const pausedRef = useRef(false);
   pausedRef.current = effectivelyPaused;
   const victorySignaledRef = useRef(false);
+  const onVictoryRef = useRef(onVictory);
+  onVictoryRef.current = onVictory;
+  const onRestartRunRef = useRef(onRestartRun);
+  onRestartRunRef.current = onRestartRun;
 
   useEffect(() => {
     return () => {
@@ -173,6 +182,7 @@ export function StickerPlatformerStage({
     setClosingEndModal(false);
     closingEndModalRef.current = false;
     victorySignaledRef.current = false;
+    onRestartRunRef.current?.();
     const w = createStickerWorld(stickerDef);
     worldRef.current = w;
     setHud({
@@ -402,7 +412,10 @@ export function StickerPlatformerStage({
 
           if (world.status === "victory" && !victorySignaledRef.current) {
             victorySignaledRef.current = true;
-            onVictory?.();
+            onVictoryRef.current?.({
+              collected: world.collectedTotal,
+              stars: computeVictoryStars(world),
+            });
           }
         } else {
           jumpPressedRef.current = false;
@@ -473,7 +486,7 @@ export function StickerPlatformerStage({
 
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
-  }, [onVictory]);
+  }, []);
 
   // Left Roblox virtual joystick pointer handlers
   const updateStickFromPointer = (clientX: number, clientY: number) => {
@@ -780,6 +793,12 @@ export function StickerPlatformerStage({
                     <Sparkles size={14} strokeWidth={2.4} />
                     <span>Собрано: {hud.collected}</span>
                   </div>
+                  {awardedCoins != null && awardedCoins > 0 && (
+                    <div className="sticker-victory-reward">
+                      <Coins size={15} strokeWidth={2.5} />
+                      <span>+{awardedCoins} монет в профиль</span>
+                    </div>
+                  )}
                 </>
               )}
               <div className="sticker-v3-btns">

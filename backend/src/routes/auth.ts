@@ -2,12 +2,14 @@ import type { FastifyPluginAsync } from "fastify";
 import {
   DeleteAccountRequestSchema,
   LoginPinRequestSchema,
+  PurchaseAvatarRequestSchema,
   RedeemTransferRequestSchema,
   RegisterNicknameRequestSchema,
   UpdatePinRequestSchema,
   type AuthSessionResponse,
   type CheckNicknameResponse,
   type DeleteAccountResponse,
+  type PurchaseAvatarResponse,
   type SuggestNicknameResponse,
   type TransferCodeResponse,
   type UserPinResponse,
@@ -288,6 +290,40 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
       return app.ctx.authService.deleteAccountWithPin(
         request.user.id,
         parsed.data.pin
+      );
+    }
+  );
+
+  app.post(
+    "/api/auth/avatars/purchase",
+    {
+      preHandler: [app.ctx.requireAuth],
+      config: {
+        rateLimit: {
+          max: 30,
+          timeWindow: "1 minute",
+        },
+      },
+    },
+    async (request): Promise<PurchaseAvatarResponse> => {
+      if (!request.user) {
+        throw new AppError({
+          statusCode: 401,
+          code: "UNAUTHORIZED",
+          message: "Войди по никнейму, чтобы открыть персонажа.",
+        });
+      }
+      const parsed = PurchaseAvatarRequestSchema.safeParse(request.body ?? {});
+      if (!parsed.success) {
+        throw new AppError({
+          statusCode: 400,
+          code: "INVALID_AVATAR",
+          message: "Некорректный персонаж для покупки.",
+        });
+      }
+      return app.ctx.authService.purchaseAvatar(
+        request.user.id,
+        parsed.data.avatarId
       );
     }
   );

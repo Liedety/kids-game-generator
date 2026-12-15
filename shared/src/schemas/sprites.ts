@@ -30,6 +30,7 @@ export const HERO_SPRITES = [
   "alien_friend",
   "mech",
   "wolf",
+  "verity",
 ] as const;
 
 export const ENEMY_SPRITES = [

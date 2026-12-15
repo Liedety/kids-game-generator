@@ -1,13 +1,19 @@
 import crypto from "node:crypto";
 import {
+  DEFAULT_UNLOCKED_AVATARS,
   EMOJI_REGEX,
+  getAvatarShopItem,
+  HeroSpriteSchema,
   LoginPinRequestSchema,
   PinCodeSchema,
   RedeemTransferRequestSchema,
   RegisterNicknameRequestSchema,
   type AuthSessionResponse,
   type CheckNicknameResponse,
+  type CompleteGameResponse,
   type DeleteAccountResponse,
+  type HeroSpriteId,
+  type PurchaseAvatarResponse,
   type TransferCodeResponse,
   type UserPinResponse,
   type UserProfile,
@@ -56,6 +62,8 @@ interface UserRow {
   nickname: string;
   created_at: string;
   pin_code: string | null;
+  coins?: number;
+  unlocked_avatars_json?: string | null;
 }
 
 interface TransferCodeRow {
@@ -84,6 +92,8 @@ export interface AuthService {
   authenticateToken(rawToken: string): UserProfile | null;
   createTransferCode(userId: string): TransferCodeResponse;
   redeemTransferCode(rawCode: string): AuthSessionResponse;
+  awardCoins(userId: string, amount: number): CompleteGameResponse;
+  purchaseAvatar(userId: string, avatarId: HeroSpriteId): PurchaseAvatarResponse;
 }
 
 export function sha256Hex(value: string): string {
@@ -120,11 +130,32 @@ function generateHumanTransferCode(): string {
   return `${chars.slice(0, 4)}-${chars.slice(4)}`;
 }
 
+function parseUnlockedAvatars(raw?: string | null): HeroSpriteId[] {
+  const result: HeroSpriteId[] = [...DEFAULT_UNLOCKED_AVATARS];
+  if (!raw) return result;
+  try {
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) {
+      for (const item of parsed) {
+        const check = HeroSpriteSchema.safeParse(item);
+        if (check.success && !result.includes(check.data)) {
+          result.push(check.data);
+        }
+      }
+    }
+  } catch {
+    // Ignore malformed JSON and keep starter defaults
+  }
+  return result;
+}
+
 function toUserProfile(row: UserRow): UserProfile {
   return {
     id: row.id,
     nickname: row.nickname,
     createdAt: row.created_at,
+    coins: Math.max(0, Number(row.coins ?? 0)),
+    unlockedAvatars: parseUnlockedAvatars(row.unlocked_avatars_json),
   };
 }
 
@@ -156,16 +187,22 @@ export function createAuthService(
   );
 
   const findUserByNicknameStmt = db.prepare<[string], UserRow>(
-    "SELECT id, nickname, created_at, pin_code FROM users WHERE u_lower(nickname) = ?"
+    "SELECT id, nickname, created_at, pin_code, coins, unlocked_avatars_json FROM users WHERE u_lower(nickname) = ?"
   );
   const findUserByIdStmt = db.prepare<[string], UserRow>(
-    "SELECT id, nickname, created_at, pin_code FROM users WHERE id = ?"
+    "SELECT id, nickname, created_at, pin_code, coins, unlocked_avatars_json FROM users WHERE id = ?"
   );
-  const insertUserStmt = db.prepare<[string, string, string, string]>(
-    "INSERT INTO users (id, nickname, created_at, pin_code) VALUES (?, ?, ?, ?)"
+  const insertUserStmt = db.prepare<[string, string, string, string, number, string]>(
+    "INSERT INTO users (id, nickname, created_at, pin_code, coins, unlocked_avatars_json) VALUES (?, ?, ?, ?, ?, ?)"
   );
   const updateUserPinStmt = db.prepare<[string, string]>(
     "UPDATE users SET pin_code = ? WHERE id = ?"
+  );
+  const addUserCoinsStmt = db.prepare<[number, string]>(
+    "UPDATE users SET coins = coins + ? WHERE id = ?"
+  );
+  const updateCoinsAndAvatarsStmt = db.prepare<[number, string, string]>(
+    "UPDATE users SET coins = ?, unlocked_avatars_json = ? WHERE id = ?"
   );
   const selectUserLikedGameIdsStmt = db.prepare<[string], { game_id: string }>(
     "SELECT DISTINCT game_id FROM game_likes WHERE user_id = ?"
@@ -185,7 +222,7 @@ export function createAuthService(
     "INSERT INTO sessions (id, user_id, token_hash, created_at, last_used_at) VALUES (?, ?, ?, ?, ?)"
   );
   const findSessionUserStmt = db.prepare<[string], UserRow & { session_id: string }>(
-    `SELECT s.id AS session_id, u.id, u.nickname, u.created_at
+    `SELECT s.id AS session_id, u.id, u.nickname, u.created_at, u.pin_code, u.coins, u.unlocked_avatars_json
      FROM sessions s
      JOIN users u ON u.id = s.user_id
      WHERE s.token_hash = ?`
@@ -330,11 +367,14 @@ export function createAuthService(
 
     const normalizedLower = nickname.toLowerCase();
     const timestampIso = now().toISOString();
+    const defaultAvatarsJson = JSON.stringify(DEFAULT_UNLOCKED_AVATARS);
     const user: UserRow = {
       id: crypto.randomUUID(),
       nickname,
       created_at: timestampIso,
       pin_code: resolvedPin,
+      coins: 0,
+      unlocked_avatars_json: defaultAvatarsJson,
     };
 
     try {
@@ -349,7 +389,14 @@ export function createAuthService(
             suggestedNicknames: suggestAvailableNicknames(3),
           });
         }
-        insertUserStmt.run(user.id, user.nickname, user.created_at, resolvedPin);
+        insertUserStmt.run(
+          user.id,
+          user.nickname,
+          user.created_at,
+          resolvedPin,
+          0,
+          defaultAvatarsJson
+        );
         return createSessionForUser(user, timestampIso);
       });
       return registerTx.immediate();
@@ -696,6 +743,89 @@ export function createAuthService(
     return redeemTx();
   }
 
+  function awardCoins(userId: string, amount: number): CompleteGameResponse {
+    const awarded = Math.max(0, Math.min(250, Math.floor(amount)));
+    const tx = db.transaction(() => {
+      const existing = findUserByIdStmt.get(userId);
+      if (!existing) {
+        throw new AppError({
+          statusCode: 404,
+          code: "USER_NOT_FOUND",
+          message: "Профиль игрока не найден.",
+        });
+      }
+      if (awarded > 0) {
+        addUserCoinsStmt.run(awarded, userId);
+      }
+      const updated = findUserByIdStmt.get(userId);
+      return {
+        awardedCoins: awarded,
+        totalCoins: Math.max(0, Number(updated?.coins ?? existing.coins ?? 0)),
+      };
+    });
+    return tx.immediate();
+  }
+
+  function purchaseAvatar(
+    userId: string,
+    avatarId: HeroSpriteId
+  ): PurchaseAvatarResponse {
+    const shopItem = getAvatarShopItem(avatarId);
+    if (!shopItem) {
+      throw new AppError({
+        statusCode: 404,
+        code: "AVATAR_NOT_FOUND",
+        message: "Такой персонаж не найден в магазине.",
+      });
+    }
+
+    const tx = db.transaction(() => {
+      const user = findUserByIdStmt.get(userId);
+      if (!user) {
+        throw new AppError({
+          statusCode: 404,
+          code: "USER_NOT_FOUND",
+          message: "Профиль игрока не найден.",
+        });
+      }
+
+      const currentCoins = Math.max(0, Number(user.coins ?? 0));
+      const currentUnlocked = parseUnlockedAvatars(user.unlocked_avatars_json);
+
+      if (shopItem.price === 0 || currentUnlocked.includes(avatarId)) {
+        return {
+          avatarId,
+          coins: currentCoins,
+          unlockedAvatars: currentUnlocked,
+        };
+      }
+
+      if (currentCoins < shopItem.price) {
+        throw new AppError({
+          statusCode: 400,
+          code: "INSUFFICIENT_COINS",
+          message: "Недостаточно монет. Проходи игры из ленты, чтобы заработать монеты!",
+        });
+      }
+
+      const nextCoins = currentCoins - shopItem.price;
+      const nextUnlocked = [...currentUnlocked, avatarId];
+      updateCoinsAndAvatarsStmt.run(
+        nextCoins,
+        JSON.stringify(nextUnlocked),
+        userId
+      );
+
+      return {
+        avatarId,
+        coins: nextCoins,
+        unlockedAvatars: nextUnlocked,
+      };
+    });
+
+    return tx.immediate();
+  }
+
   return {
     registerNickname,
     checkNickname,
@@ -708,5 +838,7 @@ export function createAuthService(
     authenticateToken,
     createTransferCode,
     redeemTransferCode,
+    awardCoins,
+    purchaseAvatar,
   };
 }

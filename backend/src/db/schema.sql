@@ -2,7 +2,9 @@ CREATE TABLE IF NOT EXISTS users (
   id TEXT PRIMARY KEY,
   nickname TEXT NOT NULL UNIQUE COLLATE NOCASE,
   created_at TEXT NOT NULL,
-  pin_code TEXT
+  pin_code TEXT,
+  coins INTEGER NOT NULL DEFAULT 0,
+  unlocked_avatars_json TEXT NOT NULL DEFAULT '["unicorn","pirate","panda"]'
 );
 
 CREATE TABLE IF NOT EXISTS sessions (
