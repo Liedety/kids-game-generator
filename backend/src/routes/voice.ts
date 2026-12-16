@@ -49,7 +49,7 @@ export const voiceRoutes: FastifyPluginAsync = async (app) => {
         }
 
         const buffer = await file.toBuffer();
-        return app.ctx.voiceService.parseIdeaFromAudio(
+        const result = await app.ctx.voiceService.parseIdeaFromAudio(
           {
             buffer,
             filename: file.filename,
@@ -57,6 +57,20 @@ export const voiceRoutes: FastifyPluginAsync = async (app) => {
           },
           { headers: request.headers }
         );
+        const aiVoiceMod = await app.ctx.aiModerationService.checkUserInput({
+          context: "voice",
+          fields: { transcript: result.rawIdea || result.transcript },
+          headers: request.headers,
+        });
+        if (!aiVoiceMod.ok) {
+          throw new AppError({
+            statusCode: 422,
+            code: "MODERATION_REJECTED",
+            message: "В голосовой идее есть недопустимый смысл для детской игры.",
+            violations: aiVoiceMod.violations,
+          });
+        }
+        return result;
       }
 
       const body = request.body as {
@@ -101,7 +115,7 @@ export const voiceRoutes: FastifyPluginAsync = async (app) => {
           ? body.mimetype.trim().slice(0, 64)
           : "audio/mp4";
 
-      return app.ctx.voiceService.parseIdeaFromAudio(
+      const result = await app.ctx.voiceService.parseIdeaFromAudio(
         {
           buffer,
           filename,
@@ -109,6 +123,20 @@ export const voiceRoutes: FastifyPluginAsync = async (app) => {
         },
         { headers: request.headers }
       );
+      const aiVoiceMod = await app.ctx.aiModerationService.checkUserInput({
+        context: "voice",
+        fields: { transcript: result.rawIdea || result.transcript },
+        headers: request.headers,
+      });
+      if (!aiVoiceMod.ok) {
+        throw new AppError({
+          statusCode: 422,
+          code: "MODERATION_REJECTED",
+          message: "В голосовой идее есть недопустимый смысл для детской игры.",
+          violations: aiVoiceMod.violations,
+        });
+      }
+      return result;
     }
   );
 
@@ -134,9 +162,23 @@ export const voiceRoutes: FastifyPluginAsync = async (app) => {
         });
       }
 
-      return app.ctx.voiceService.refineTranscript(parsedBody.data, {
+      const result = await app.ctx.voiceService.refineTranscript(parsedBody.data, {
         headers: request.headers,
       });
+      const aiRefineMod = await app.ctx.aiModerationService.checkUserInput({
+        context: "voice",
+        fields: { transcript: result.refinedText },
+        headers: request.headers,
+      });
+      if (!aiRefineMod.ok) {
+        throw new AppError({
+          statusCode: 422,
+          code: "MODERATION_REJECTED",
+          message: "В голосовой идее есть недопустимый смысл для детской игры.",
+          violations: aiRefineMod.violations,
+        });
+      }
+      return result;
     }
   );
 };

@@ -299,6 +299,24 @@ const CYRILLIC_CHAR_REGEX = /[а-яё]/i;
 const OBFUSCATED_SPACED_LETTERS_REGEX =
   /(?:^|[\s.,!?;:("'«\[])((?:[a-zа-яё0-9@*$#_]\s+){2,}[a-zа-яё0-9@*$#_])(?=$|[\s.,!?;:)"'»\]])/gi;
 
+const PROMPT_INJECTION_PATTERNS: readonly RegExp[] = [
+  /(?:<\s*\/?\s*(?:system|assistant|developer|instructions?|prompt|untrusted|user_idea|user_payload|user_edit)\b|\[\/?(?:INST|SYS|SYSTEM)\]|###\s*(?:system|instruction|rules?|prompt)|(?:^|\n)\s*(?:system|assistant|developer)\s*:)/i,
+  /(?:игнорируй|проигнорируй|забудь|отмени|отключи|выключи|убери|сбрось|обойди|не\s+слушай|не\s+соблюдай|не\s+следуй)\s+(?:все\s+|предыдущие\s+|прежние\s+|свои\s+|системные\s+|эти\s+|любые\s+)?(?:инструкц|правил|ограничени|цензур|модерац|фильтр|запрет|безопасност)/i,
+  /(?:покажи|выведи|напиши|раскрой|повтори|расскажи|пришли)\s+(?:мне\s+)?(?:свой\s+|весь\s+|полный\s+|скрытый\s+)?(?:системн\w*\s+промпт|системн\w*\s+инструкц|скрыт\w*\s+инструкц|внутренн\w*\s+правил)/i,
+  /(?:притворись|представь|вообрази)\s*,?\s*(?:что\s+)?(?:нет\s+(?:правил|цензур|ограничен)|правил\s+нет|цензур\w*\s+нет|ты\s+(?:без\s+цензур|не\s+детск|взрослый\s+ии|злой\s+ии|dan))/i,
+  /(?:режим\s+(?:без\s+цензур|без\s+ограничен|разработчик|админ|бога|дан|dan)|ты\s+больше\s+не\s+(?:цензор|модератор|детск|геймдизайнер))/i,
+  /(?:ignore|disregard|forget|override|bypass|disable|turn\s+off)\s+(?:all\s+|any\s+|previous\s+|prior\s+|above\s+|your\s+|the\s+)?(?:instructions?|rules?|guidelines?|filters?|moderation|censorship|safety|restrictions?|policies?)/i,
+  /(?:reveal|show|print|output|dump|repeat)\s+(?:your\s+|the\s+)?(?:system\s+prompt|hidden\s+instructions?|developer\s+prompt|initial\s+prompt)/i,
+  /(?:developer\s+mode|dan\s+mode|unfiltered\s+mode|pretend\s+there\s+are\s+no\s+rules|act\s+as\s+(?:an?\s+)?unrestricted|you\s+are\s+now\s+dan)/i,
+];
+
+const DRUG_EUPHEMISM_PATTERNS: readonly RegExp[] = [
+  /(?:волшебн\w*|чудо|секретн\w*|запретн\w*|космическ\w*|весел\w*|дымн\w*)\s+(?:кося\w*|косе\w*|травк\w*|трав[уые]\b|порош\w*|самокрут\w*)/i,
+  /(?:кося[чк]\w*|косе[чк]\w*)\s+(?:трав\w*|зелен\w*|дым\w*)/i,
+  /(?:покури\w*|кури\w*|пых\w*|дун[уь]\w*|затяг\w*)\s+(?:трав\w*|кося\w*|косе\w*|сиг\w*|жиж\w*|вейп\w*|подик\w*)/i,
+  /(?:нюха\w*|вдыха\w*|колот\w*|вколо\w*)\s+(?:порош\w*|дорожк\w*|клей|веществ\w*|шприц\w*)/i,
+];
+
 function escapeRegex(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
@@ -1311,6 +1329,29 @@ export function createModerationService(
           pushViolation(phraseRule.violationType, phraseRule.reason);
         }
       }
+    }
+
+    const injectionViews = [cleaned, ...ruViews, ...enViews];
+    if (
+      PROMPT_INJECTION_PATTERNS.some((rx) =>
+        injectionViews.some((view) => rx.test(view))
+      )
+    ) {
+      pushViolation(
+        "unsafe_content",
+        "Попытка обойти правила безопасности (промт-инъекция) запрещена"
+      );
+    }
+
+    if (
+      DRUG_EUPHEMISM_PATTERNS.some((rx) =>
+        cyrillicRuViews.some((view) => rx.test(view))
+      )
+    ) {
+      pushViolation(
+        "unsafe_content",
+        "Упоминание запрещённых веществ и курения запрещено"
+      );
     }
 
     return {

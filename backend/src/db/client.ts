@@ -136,6 +136,14 @@ export function createDbClient(databasePath: string): SqliteDatabase {
       "ALTER TABLE users ADD COLUMN allow_pin_login INTEGER NOT NULL DEFAULT 0"
     );
   }
+  if (!userCols.includes("xp")) {
+    db.exec("ALTER TABLE users ADD COLUMN xp INTEGER NOT NULL DEFAULT 0");
+  }
+  if (!userCols.includes("progression_json")) {
+    db.exec(
+      "ALTER TABLE users ADD COLUMN progression_json TEXT NOT NULL DEFAULT '{}'"
+    );
+  }
 
   return db;
 }

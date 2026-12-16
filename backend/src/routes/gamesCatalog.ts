@@ -247,6 +247,23 @@ export const gamesCatalogRoutes: FastifyPluginAsync = async (app) => {
         });
       }
 
+      const aiPublishModeration =
+        await app.ctx.aiModerationService.checkGameOutput(
+          definition,
+          `${row.title} ${row.summary}`,
+          { headers: request.headers }
+        );
+      if (!aiPublishModeration.ok) {
+        throw new AppError({
+          statusCode: 422,
+          code: "MODERATION_REJECTED",
+          message:
+            "Игра не прошла проверку детской безопасности перед публикацией.",
+          violations: aiPublishModeration.violations,
+        });
+      }
+
+      const wasDraft = row.status === "draft";
       const nowIso = app.ctx.now().toISOString();
       publishGameStmt.run(nowIso, nowIso, row.id);
 
@@ -259,8 +276,16 @@ export const gamesCatalogRoutes: FastifyPluginAsync = async (app) => {
         });
       }
 
+      const progressionEvent = wasDraft
+        ? (app.ctx.progressionService.recordAction(
+            request.user.id,
+            "publish_game"
+          ) ?? undefined)
+        : undefined;
+
       return {
         game: mapGameRowToRecord(updatedRow),
+        progressionEvent,
       };
     }
   );

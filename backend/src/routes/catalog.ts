@@ -4,6 +4,7 @@ import {
   CompleteGameRequestSchema,
   DEFAULT_UNLOCKED_AVATARS,
   getAvatarCoinMultiplier,
+  getRankInfo,
   HeroSpriteSchema,
   type CatalogResponse,
   type CatalogSort,
@@ -249,7 +250,15 @@ export const catalogRoutes: FastifyPluginAsync = async (app) => {
         };
       });
 
-      return toggleTx();
+      const toggleResult = toggleTx();
+      const progressionEvent = toggleResult.likedByMe
+        ? (app.ctx.progressionService.recordAction(userId, "like_game") ?? undefined)
+        : undefined;
+
+      return {
+        ...toggleResult,
+        progressionEvent,
+      };
     }
   );
 
@@ -319,10 +328,17 @@ export const catalogRoutes: FastifyPluginAsync = async (app) => {
       const finalAward =
         baseAward > 0 ? Math.max(baseAward, Math.round(baseAward * multiplier)) : 0;
       const awarded = app.ctx.authService.awardCoins(request.user.id, finalAward);
+      const progressionEvent =
+        app.ctx.progressionService.recordAction(
+          request.user.id,
+          "complete_game"
+        ) ?? undefined;
       return {
-        ...awarded,
+        awardedCoins: awarded.awardedCoins,
+        totalCoins: progressionEvent?.totalCoins ?? awarded.totalCoins,
         baseCoins: baseAward,
         multiplier,
+        progressionEvent,
       };
     }
   );
@@ -335,9 +351,10 @@ export const catalogRoutes: FastifyPluginAsync = async (app) => {
       created_at: string;
       unlocked_avatars_json: string | null;
       avatar_id: string | null;
+      xp: number | null;
     }
   >(
-    `SELECT id, nickname, created_at, unlocked_avatars_json, avatar_id
+    `SELECT id, nickname, created_at, unlocked_avatars_json, avatar_id, xp
      FROM users
      WHERE u_lower(nickname) = ?`
   );
@@ -432,6 +449,7 @@ export const catalogRoutes: FastifyPluginAsync = async (app) => {
 
       const totalLikes = games.reduce((sum, game) => sum + game.likesCount, 0);
       const totalPlays = games.reduce((sum, game) => sum + game.playsCount, 0);
+      const rank = getRankInfo(Math.max(0, Number(playerRow.xp ?? 0)));
 
       return {
         player: {
@@ -443,6 +461,9 @@ export const catalogRoutes: FastifyPluginAsync = async (app) => {
           totalLikes,
           totalPlays,
           unlockedCount: unlockedSet.size,
+          xp: rank.xp,
+          level: rank.level,
+          rankTitle: rank.title,
         },
         games,
       };

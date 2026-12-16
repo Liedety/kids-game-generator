@@ -6,7 +6,9 @@ CREATE TABLE IF NOT EXISTS users (
   coins INTEGER NOT NULL DEFAULT 0,
   unlocked_avatars_json TEXT NOT NULL DEFAULT '["unicorn","pirate","panda"]',
   avatar_id TEXT NOT NULL DEFAULT 'unicorn',
-  allow_pin_login INTEGER NOT NULL DEFAULT 0
+  allow_pin_login INTEGER NOT NULL DEFAULT 0,
+  xp INTEGER NOT NULL DEFAULT 0,
+  progression_json TEXT NOT NULL DEFAULT '{}'
 );
 
 CREATE TABLE IF NOT EXISTS sessions (

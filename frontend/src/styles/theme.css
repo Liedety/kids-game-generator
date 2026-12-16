@@ -5870,3 +5870,456 @@ body.is-landscape-play .gbc-main {
   letter-spacing: 0.12em;
   text-transform: uppercase;
 }
+
+/* --- Variant 3 Gamification: Rank Strip + Unified Quests Sheet + Toast + Victory XP --- */
+
+.gbc-dock-tab {
+  position: relative;
+}
+
+.gbc-dock-dot {
+  position: absolute;
+  top: 7px;
+  right: calc(50% - 17px);
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--gbc-accent);
+  border: 1.5px solid var(--gbc-card);
+}
+
+.gbc-dock-tab.is-active .gbc-dock-dot {
+  background: #FFFFFF;
+  border-color: var(--gbc-accent-shadow);
+}
+
+.prog-toast {
+  position: fixed;
+  top: calc(env(safe-area-inset-top, 0px) + 12px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 60;
+  width: min(calc(100% - 28px), 360px);
+  appearance: none;
+  border: 1.5px solid var(--gbc-card-border);
+  border-left: 4px solid #F59E0B;
+  background: var(--gbc-card);
+  color: var(--gbc-text);
+  border-radius: 16px;
+  padding: 10px 12px;
+  box-shadow: 0 5px 0 var(--studio-shadow), 0 12px 24px rgba(17, 24, 39, 0.14);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-align: left;
+  cursor: pointer;
+  animation: progToastIn 0.22s ease;
+}
+
+body.is-landscape-play .prog-toast {
+  display: none;
+}
+
+@keyframes progToastIn {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -10px);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+}
+
+.prog-toast.is-levelup {
+  border-left-color: var(--gbc-accent);
+}
+
+.prog-toast-ico {
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  background: #FEF3C7;
+  color: #B45309;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.prog-toast.is-levelup .prog-toast-ico {
+  background: #FFF1EB;
+  color: var(--gbc-accent);
+}
+
+.prog-toast-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.prog-toast-title {
+  font-size: 13px;
+  font-weight: 900;
+  color: var(--gbc-text);
+}
+
+.prog-toast-sub {
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #B45309;
+}
+
+.prog-toast.is-levelup .prog-toast-sub {
+  color: var(--gbc-accent);
+}
+
+.prog-toast-arrow {
+  color: var(--gbc-muted);
+  flex-shrink: 0;
+}
+
+.prog-strip-card {
+  width: 100%;
+  appearance: none;
+  border: 2px solid var(--gbc-card-border);
+  background: var(--gbc-card);
+  border-radius: 18px;
+  overflow: hidden;
+  padding: 0;
+  box-shadow: 0 3px 0 var(--studio-shadow);
+  cursor: pointer;
+  text-align: left;
+  color: var(--gbc-text);
+  margin: 4px 0 2px;
+  transition: transform 0.12s ease;
+}
+
+.prog-strip-card:active {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 var(--studio-shadow);
+}
+
+.prog-strip-body {
+  padding: 10px 13px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.prog-strip-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.prog-lvl-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 9px;
+  border-radius: 10px;
+  background: #FEF3C7;
+  border: 1.5px solid #F59E0B;
+  color: #B45309;
+  font-size: 11.5px;
+  font-weight: 900;
+  flex-shrink: 0;
+}
+
+.prog-strip-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.prog-strip-rank {
+  font-size: 13.5px;
+  font-weight: 900;
+  color: var(--gbc-text);
+  line-height: 1.2;
+}
+
+.prog-strip-xp {
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--gbc-muted);
+}
+
+.prog-reward-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--gbc-accent);
+  color: #FFFFFF;
+  font-size: 11px;
+  font-weight: 900;
+  flex-shrink: 0;
+}
+
+.prog-strip-more {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--gbc-muted);
+  flex-shrink: 0;
+}
+
+.prog-strip-bar {
+  width: 100%;
+  height: 4px;
+  background: var(--gbc-well);
+}
+
+.prog-strip-fill {
+  height: 100%;
+  background: var(--gbc-accent);
+  transition: width 0.35s ease;
+}
+
+.prog-levelup-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: #FEF3C7;
+  border: 1.5px solid #F59E0B;
+  color: #B45309;
+  font-size: 12.5px;
+  font-weight: 900;
+  margin-bottom: 10px;
+}
+
+.prog-gold-card {
+  background: #FFFBEB;
+  border: 1.5px solid #FCD34D;
+  border-radius: 16px;
+  padding: 12px 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.prog-gold-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.prog-gold-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 900;
+  color: #92400E;
+}
+
+.prog-gold-xp {
+  font-size: 12px;
+  font-weight: 900;
+  color: #B45309;
+}
+
+.prog-gold-bar {
+  width: 100%;
+  height: 7px;
+  border-radius: 999px;
+  background: #FDE68A;
+  overflow: hidden;
+}
+
+.prog-gold-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: #F59E0B;
+  transition: width 0.35s ease;
+}
+
+.prog-gold-hint {
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #B45309;
+}
+
+.prog-phase-label {
+  font-size: 12px;
+  font-weight: 900;
+  color: var(--gbc-muted);
+  margin: 0 0 8px 2px;
+}
+
+.prog-grouped-list {
+  background: var(--gbc-card);
+  border: 2px solid var(--gbc-card-border);
+  border-radius: 18px;
+  overflow: hidden;
+  box-shadow: 0 3px 0 var(--studio-shadow);
+}
+
+.prog-grouped-row {
+  padding: 12px 13px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  border-bottom: 1.5px solid var(--gbc-well);
+}
+
+.prog-grouped-row:last-child {
+  border-bottom: none;
+}
+
+.prog-q-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.prog-q-title {
+  font-size: 13.5px;
+  font-weight: 900;
+  color: var(--gbc-text);
+  line-height: 1.25;
+}
+
+.prog-q-rewards {
+  margin-top: 4px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 11.5px;
+  font-weight: 800;
+}
+
+.prog-q-xp {
+  color: var(--gbc-accent);
+  font-weight: 900;
+}
+
+.prog-q-coins {
+  color: #B45309;
+  font-weight: 900;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.prog-claim-btn {
+  appearance: none;
+  border: 1.5px solid var(--gbc-accent-shadow);
+  background: var(--gbc-accent);
+  color: #FFFFFF;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 900;
+  padding: 8px 13px;
+  border-radius: 12px;
+  box-shadow: 0 2px 0 var(--gbc-accent-shadow);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.prog-claim-btn:active {
+  transform: translateY(1px);
+}
+
+.prog-claim-btn:disabled {
+  opacity: 0.65;
+  cursor: default;
+}
+
+.prog-claimed-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 10px;
+  border-radius: 11px;
+  background: #ECFDF5;
+  border: 1.5px solid #A7F3D0;
+  color: #16A34A;
+  font-size: 11.5px;
+  font-weight: 900;
+  flex-shrink: 0;
+}
+
+.prog-count-pill {
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: var(--gbc-well);
+  border: 1.5px solid var(--gbc-card-border);
+  color: var(--gbc-muted);
+  font-size: 11.5px;
+  font-weight: 900;
+  flex-shrink: 0;
+}
+
+.sticker-victory-rewards {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.sticker-victory-xp {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 11px;
+  border-radius: 999px;
+  background: var(--gbc-accent);
+  border: 1.5px solid var(--gbc-accent-shadow);
+  color: #FFFFFF;
+  font-size: 12.5px;
+  font-weight: 900;
+}
+
+[data-theme="dark"] .prog-lvl-badge,
+[data-theme="dark"] .prog-levelup-banner,
+[data-theme="dark"] .prog-toast-ico {
+  background: #2A2416;
+  border-color: #D97706;
+  color: #FDE047;
+}
+
+[data-theme="dark"] .prog-toast.is-levelup .prog-toast-ico {
+  background: #3A1E15;
+  color: #FF8A65;
+}
+
+[data-theme="dark"] .prog-toast-sub,
+[data-theme="dark"] .prog-q-coins {
+  color: #FDE047;
+}
+
+[data-theme="dark"] .prog-gold-card {
+  background: #2A2416;
+  border-color: #B45309;
+}
+
+[data-theme="dark"] .prog-gold-title,
+[data-theme="dark"] .prog-gold-xp,
+[data-theme="dark"] .prog-gold-hint {
+  color: #FDE047;
+}
+
+[data-theme="dark"] .prog-gold-bar {
+  background: #45361B;
+}
+
+[data-theme="dark"] .prog-claimed-pill {
+  background: #142B22;
+  border-color: #15803D;
+  color: #4ADE80;
+}

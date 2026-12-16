@@ -4,6 +4,7 @@ import type {
   CatalogQuery,
   CatalogResponse,
   CheckNicknameResponse,
+  ClaimQuestResponse,
   CompleteGameResponse,
   DeleteAccountResponse,
   DeleteGameResponse,
@@ -14,6 +15,7 @@ import type {
   ModerationViolation,
   MyGamesResponse,
   PlayCounterResponse,
+  ProgressionSummary,
   PublicProfileResponse,
   PurchaseAvatarResponse,
   ReviseGameRequest,
@@ -458,6 +460,21 @@ export const apiClient = {
       method: "POST",
       auth: true,
       body: JSON.stringify({}),
+    });
+  },
+
+  getProgression(): Promise<ProgressionSummary> {
+    return requestJson("/api/progression", {
+      method: "GET",
+      auth: true,
+    });
+  },
+
+  claimQuest(questId: string): Promise<ClaimQuestResponse> {
+    return requestJson("/api/progression/claim", {
+      method: "POST",
+      auth: true,
+      body: JSON.stringify({ questId }),
     });
   },
 };

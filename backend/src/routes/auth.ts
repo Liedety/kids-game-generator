@@ -1,5 +1,6 @@
 import type { FastifyPluginAsync } from "fastify";
 import {
+  ClaimQuestRequestSchema,
   DeleteAccountRequestSchema,
   LoginPinRequestSchema,
   PurchaseAvatarRequestSchema,
@@ -10,7 +11,9 @@ import {
   UpdateSecuritySettingsRequestSchema,
   type AuthSessionResponse,
   type CheckNicknameResponse,
+  type ClaimQuestResponse,
   type DeleteAccountResponse,
+  type ProgressionSummary,
   type PurchaseAvatarResponse,
   type RevokeOtherSessionsResponse,
   type SuggestNicknameResponse,
@@ -60,6 +63,23 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
         statusCode: 400,
         code: "INVALID_NICKNAME",
         message: "Никнейм должен содержать от 3 до 20 символов.",
+      });
+    }
+
+    const aiNickModeration = await app.ctx.aiModerationService.checkUserInput({
+      context: "nickname",
+      fields: { nickname: parsed.data.nickname },
+      headers: request.headers,
+      timeoutMs: 4000,
+    });
+    if (!aiNickModeration.ok) {
+      throw new AppError({
+        statusCode: 422,
+        code: "MODERATION_REJECTED",
+        message:
+          "Этот никнейм не подходит для детской платформы. Выбери другой ник.",
+        violations: aiNickModeration.violations,
+        suggestedNicknames: app.ctx.authService.suggestAvailableNicknames(3),
       });
     }
 
@@ -428,6 +448,55 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
           ? authHeader.replace(/^Bearer\s+/i, "").trim()
           : "";
       return app.ctx.authService.revokeOtherSessions(request.user.id, rawToken);
+    }
+  );
+
+  app.get(
+    "/api/progression",
+    { preHandler: [app.ctx.requireAuth] },
+    async (request): Promise<ProgressionSummary> => {
+      if (!request.user) {
+        throw new AppError({
+          statusCode: 401,
+          code: "UNAUTHORIZED",
+          message: "Войди по никнейму, чтобы увидеть свой ранг и задания.",
+        });
+      }
+      return app.ctx.progressionService.getSummary(request.user.id);
+    }
+  );
+
+  app.post(
+    "/api/progression/claim",
+    {
+      preHandler: [app.ctx.requireAuth],
+      config: {
+        rateLimit: {
+          max: 30,
+          timeWindow: "1 minute",
+        },
+      },
+    },
+    async (request): Promise<ClaimQuestResponse> => {
+      if (!request.user) {
+        throw new AppError({
+          statusCode: 401,
+          code: "UNAUTHORIZED",
+          message: "Войди по никнейму, чтобы забирать награды за задания.",
+        });
+      }
+      const parsed = ClaimQuestRequestSchema.safeParse(request.body ?? {});
+      if (!parsed.success) {
+        throw new AppError({
+          statusCode: 400,
+          code: "INVALID_PAYLOAD",
+          message: "Укажи корректное задание.",
+        });
+      }
+      return app.ctx.progressionService.claimQuest(
+        request.user.id,
+        parsed.data.questId
+      );
     }
   );
 };

@@ -39,6 +39,7 @@ import { StickerPlatformerStage } from "../../engine/stickerEngine/StickerPlatfo
 import { useVoiceRecorder } from "../../hooks/useVoiceRecorder.ts";
 import { lockAppPortrait, lockGameLandscape } from "../../utils/screenOrientation.ts";
 import { useAuth } from "../auth/AuthContext.tsx";
+import { useProgression } from "../progression/ProgressionContext.tsx";
 import { shareGameLink } from "./shareLink.ts";
 
 const QUICK_EDIT_IDEAS = [
@@ -96,6 +97,7 @@ export interface PlayPageProps {
 export function PlayPage({ initialTab }: PlayPageProps = {}) {
   const { id } = useParams<{ id: string }>();
   const { user, applyCoinsUpdate } = useAuth();
+  const { notifyProgressionEvent } = useProgression();
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -155,6 +157,7 @@ export function PlayPage({ initialTab }: PlayPageProps = {}) {
   const [posterAnim, setPosterAnim] = useState<"none" | "pop">("none");
   const [victoryAwardedCoins, setVictoryAwardedCoins] = useState<number | null>(null);
   const [victoryAwardedMultiplier, setVictoryAwardedMultiplier] = useState<number | null>(null);
+  const [victoryAwardedXp, setVictoryAwardedXp] = useState<number | null>(null);
   const transitionTimersRef = useRef<number[]>([]);
 
   const heroId = readSelectedHero();
@@ -216,6 +219,8 @@ export function PlayPage({ initialTab }: PlayPageProps = {}) {
   const handleStartPlay = () => {
     if (!game || stageTransition) return;
     setVictoryAwardedCoins(null);
+    setVictoryAwardedMultiplier(null);
+    setVictoryAwardedXp(null);
     if (game.status === "published" && playRecordedRef.current !== game.id) {
       playRecordedRef.current = game.id;
       void apiClient
@@ -342,6 +347,7 @@ export function PlayPage({ initialTab }: PlayPageProps = {}) {
           ? { ...prev, likesCount: res.likesCount, likedByMe: res.likedByMe }
           : prev
       );
+      notifyProgressionEvent(res.progressionEvent);
     } catch (err) {
       setActionError(
         err instanceof ApiClientError
@@ -361,6 +367,7 @@ export function PlayPage({ initialTab }: PlayPageProps = {}) {
       const res = await apiClient.publishGame(game.id);
       setGame(res.game);
       setChangeBanner("Выложено в ленту!");
+      notifyProgressionEvent(res.progressionEvent);
     } catch (err) {
       setActionError(
         formatApiErrorMessage(err, "Не удалось выложить игру в ленту.")
@@ -444,6 +451,7 @@ export function PlayPage({ initialTab }: PlayPageProps = {}) {
           instruction: cleaned,
         });
         playRetroSfx("levelClear", false);
+        notifyProgressionEvent(res.progressionEvent);
 
         if (prefersReducedMotion()) {
           setGame(res.game);
@@ -550,7 +558,7 @@ export function PlayPage({ initialTab }: PlayPageProps = {}) {
 
   const handleVictory = useCallback(
     (summary: { collected: number; stars: 1 | 2 | 3 }) => {
-      if (!game || game.status !== "published" || !user || summary.collected <= 0) {
+      if (!game || game.status !== "published" || !user) {
         return;
       }
       void apiClient
@@ -559,12 +567,14 @@ export function PlayPage({ initialTab }: PlayPageProps = {}) {
           applyCoinsUpdate(res.totalCoins);
           setVictoryAwardedCoins(res.awardedCoins);
           setVictoryAwardedMultiplier(res.multiplier ?? null);
+          setVictoryAwardedXp(res.progressionEvent?.awardedXp ?? null);
+          notifyProgressionEvent(res.progressionEvent);
         })
         .catch(() => {
           // Non-blocking coin reward update
         });
     },
-    [applyCoinsUpdate, game, user]
+    [applyCoinsUpdate, game, notifyProgressionEvent, user]
   );
 
   const isAuthor = game ? user?.id === game.authorId : false;
@@ -610,9 +620,11 @@ export function PlayPage({ initialTab }: PlayPageProps = {}) {
           fullscreen
           awardedCoins={victoryAwardedCoins}
           awardedMultiplier={victoryAwardedMultiplier}
+          awardedXp={victoryAwardedXp}
           onRestartRun={() => {
             setVictoryAwardedCoins(null);
             setVictoryAwardedMultiplier(null);
+            setVictoryAwardedXp(null);
           }}
           onVictory={handleVictory}
           onBack={() => handleExitPlay(false)}

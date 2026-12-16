@@ -48,6 +48,7 @@ import { readSelectedHero } from "../../constants/avatars.ts";
 import { playRetroSfx } from "../../engine/retroAudio.ts";
 import { useVoiceRecorder } from "../../hooks/useVoiceRecorder.ts";
 import { useAuth } from "../auth/AuthContext.tsx";
+import { useProgression } from "../progression/ProgressionContext.tsx";
 
 const PENDING_IDEA_KEY = "kg_pending_creator_idea";
 
@@ -157,6 +158,7 @@ function readPendingDraft(): PendingCreatorDraft {
 
 export function CreatorScreen() {
   const { user } = useAuth();
+  const { notifyProgressionEvent } = useProgression();
   const navigate = useNavigate();
 
   const initialDraft = useMemo(() => readPendingDraft(), []);
@@ -264,6 +266,7 @@ export function CreatorScreen() {
           ...(effectiveMeta ?? {}),
           freeIdea: composedIdea,
         });
+        notifyProgressionEvent(res.progressionEvent);
         try {
           sessionStorage.removeItem(PENDING_IDEA_KEY);
         } catch {
@@ -304,7 +307,7 @@ export function CreatorScreen() {
         }
       }
     },
-    [navigate, parsedMeta, selectedMods, selectedTheme, user]
+    [navigate, notifyProgressionEvent, parsedMeta, selectedMods, selectedTheme, user]
   );
 
   const handleVoiceParsed = useCallback((parsed: VoiceParseIdeaResponse) => {

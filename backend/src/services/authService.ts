@@ -3,6 +3,7 @@ import {
   DEFAULT_UNLOCKED_AVATARS,
   EMOJI_REGEX,
   getAvatarShopItem,
+  getRankInfo,
   HeroSpriteSchema,
   LoginPinRequestSchema,
   PinCodeSchema,
@@ -69,6 +70,7 @@ interface UserRow {
   unlocked_avatars_json?: string | null;
   avatar_id?: string | null;
   allow_pin_login?: number;
+  xp?: number;
 }
 
 interface TransferCodeRow {
@@ -182,6 +184,7 @@ function toUserProfile(row: UserRow): UserProfile {
     avatarParsed.success && unlockedAvatars.includes(avatarParsed.data)
       ? avatarParsed.data
       : "unicorn";
+  const rank = getRankInfo(Math.max(0, Number(row.xp ?? 0)));
 
   return {
     id: row.id,
@@ -191,6 +194,9 @@ function toUserProfile(row: UserRow): UserProfile {
     unlockedAvatars,
     avatarId,
     allowPinLogin: Boolean(row.allow_pin_login),
+    xp: rank.xp,
+    level: rank.level,
+    rankTitle: rank.title,
   };
 }
 
@@ -222,10 +228,10 @@ export function createAuthService(
   );
 
   const findUserByNicknameStmt = db.prepare<[string], UserRow>(
-    "SELECT id, nickname, created_at, pin_code, coins, unlocked_avatars_json, avatar_id, allow_pin_login FROM users WHERE u_lower(nickname) = ?"
+    "SELECT id, nickname, created_at, pin_code, coins, unlocked_avatars_json, avatar_id, allow_pin_login, xp FROM users WHERE u_lower(nickname) = ?"
   );
   const findUserByIdStmt = db.prepare<[string], UserRow>(
-    "SELECT id, nickname, created_at, pin_code, coins, unlocked_avatars_json, avatar_id, allow_pin_login FROM users WHERE id = ?"
+    "SELECT id, nickname, created_at, pin_code, coins, unlocked_avatars_json, avatar_id, allow_pin_login, xp FROM users WHERE id = ?"
   );
   const insertUserStmt = db.prepare<[string, string, string, string, number, string, string, number]>(
     "INSERT INTO users (id, nickname, created_at, pin_code, coins, unlocked_avatars_json, avatar_id, allow_pin_login) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
@@ -266,7 +272,7 @@ export function createAuthService(
     "INSERT INTO sessions (id, user_id, token_hash, created_at, last_used_at) VALUES (?, ?, ?, ?, ?)"
   );
   const findSessionUserStmt = db.prepare<[string], UserRow & { session_id: string }>(
-    `SELECT s.id AS session_id, u.id, u.nickname, u.created_at, u.pin_code, u.coins, u.unlocked_avatars_json, u.avatar_id, u.allow_pin_login
+    `SELECT s.id AS session_id, u.id, u.nickname, u.created_at, u.pin_code, u.coins, u.unlocked_avatars_json, u.avatar_id, u.allow_pin_login, u.xp
      FROM sessions s
      JOIN users u ON u.id = s.user_id
      WHERE s.token_hash = ?`

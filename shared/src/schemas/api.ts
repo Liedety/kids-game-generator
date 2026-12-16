@@ -62,6 +62,9 @@ export const UserProfileSchema = z.object({
   unlockedAvatars: z.array(HeroSpriteSchema).optional(),
   avatarId: HeroSpriteSchema.optional(),
   allowPinLogin: z.boolean().optional(),
+  xp: z.number().int().min(0).optional(),
+  level: z.number().int().min(1).optional(),
+  rankTitle: z.string().optional(),
 });
 export type UserProfile = z.infer<typeof UserProfileSchema>;
 
@@ -228,8 +231,74 @@ export const GameRecordSchema = z.object({
 });
 export type GameRecord = z.infer<typeof GameRecordSchema>;
 
+export const QuestItemSchema = z.object({
+  id: z.string(),
+  title: z.string(),
+  phase: z.enum(["starter", "daily"]),
+  progress: z.number().int().min(0),
+  target: z.number().int().min(1),
+  rewardXp: z.number().int().min(0),
+  rewardCoins: z.number().int().min(0),
+  completed: z.boolean(),
+  claimed: z.boolean(),
+});
+export type QuestItem = z.infer<typeof QuestItemSchema>;
+
+export const ProgressionSummarySchema = z.object({
+  xp: z.number().int().min(0),
+  level: z.number().int().min(1),
+  rankTitle: z.string(),
+  currentLevelXp: z.number().int().min(0),
+  nextLevelXp: z.number().int().min(0),
+  isMaxLevel: z.boolean(),
+  nextRankTitle: z.string().nullable(),
+  nextLevelBonusCoins: z.number().int().min(0),
+  progressPercent: z.number().int().min(0).max(100),
+  phase: z.enum(["starter", "daily"]),
+  readyToClaimCount: z.number().int().min(0),
+  quests: z.array(QuestItemSchema),
+});
+export type ProgressionSummary = z.infer<typeof ProgressionSummarySchema>;
+
+export const ProgressionEventQuestSchema = z.object({
+  id: z.string(),
+  title: z.string(),
+  rewardXp: z.number().int().min(0),
+  rewardCoins: z.number().int().min(0),
+});
+
+export const ProgressionEventSchema = z.object({
+  awardedXp: z.number().int().min(0),
+  totalXp: z.number().int().min(0),
+  level: z.number().int().min(1),
+  rankTitle: z.string(),
+  leveledUp: z.boolean(),
+  levelBonusCoins: z.number().int().min(0),
+  totalCoins: z.number().int().min(0),
+  newlyReadyQuests: z.array(ProgressionEventQuestSchema),
+  readyToClaimCount: z.number().int().min(0),
+});
+export type ProgressionEvent = z.infer<typeof ProgressionEventSchema>;
+
+export const ClaimQuestRequestSchema = z.object({
+  questId: z.string().trim().min(1).max(64),
+});
+export type ClaimQuestRequest = z.infer<typeof ClaimQuestRequestSchema>;
+
+export const ClaimQuestResponseSchema = z.object({
+  claimedQuestId: z.string(),
+  awardedXp: z.number().int().min(0),
+  awardedCoins: z.number().int().min(0),
+  leveledUp: z.boolean(),
+  levelBonusCoins: z.number().int().min(0),
+  totalCoins: z.number().int().min(0),
+  progression: ProgressionSummarySchema,
+});
+export type ClaimQuestResponse = z.infer<typeof ClaimQuestResponseSchema>;
+
 export const GameResponseSchema = z.object({
   game: GameRecordSchema,
+  progressionEvent: ProgressionEventSchema.optional(),
 });
 export type GameResponse = z.infer<typeof GameResponseSchema>;
 
@@ -317,6 +386,7 @@ export type PlayCounterResponse = z.infer<typeof PlayCounterResponseSchema>;
 export const LikeToggleResponseSchema = z.object({
   likesCount: z.number().int().min(0),
   likedByMe: z.boolean(),
+  progressionEvent: ProgressionEventSchema.optional(),
 });
 export type LikeToggleResponse = z.infer<typeof LikeToggleResponseSchema>;
 
@@ -337,6 +407,7 @@ export const CompleteGameResponseSchema = z.object({
   totalCoins: z.number().int().min(0),
   baseCoins: z.number().int().min(0).optional(),
   multiplier: z.number().min(1).max(3).optional(),
+  progressionEvent: ProgressionEventSchema.optional(),
 });
 export type CompleteGameResponse = z.infer<typeof CompleteGameResponseSchema>;
 
@@ -371,6 +442,9 @@ export const PublicPlayerSummarySchema = z.object({
   totalLikes: z.number().int().min(0),
   totalPlays: z.number().int().min(0),
   unlockedCount: z.number().int().min(0),
+  xp: z.number().int().min(0).optional(),
+  level: z.number().int().min(1).optional(),
+  rankTitle: z.string().optional(),
 });
 export type PublicPlayerSummary = z.infer<typeof PublicPlayerSummarySchema>;
 

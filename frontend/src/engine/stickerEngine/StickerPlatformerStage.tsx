@@ -15,6 +15,7 @@ import { Capacitor } from "@capacitor/core";
 import {
   ArrowLeft,
   ArrowUp,
+  Award,
   Coins,
   FastForward,
   Flag,
@@ -65,6 +66,7 @@ export interface StickerPlatformerStageProps {
   onVictory?: (summary: { collected: number; stars: 1 | 2 | 3 }) => void;
   awardedCoins?: number | null;
   awardedMultiplier?: number | null;
+  awardedXp?: number | null;
   onRestartRun?: () => void;
 }
 
@@ -94,6 +96,7 @@ export function StickerPlatformerStage({
   onVictory,
   awardedCoins,
   awardedMultiplier,
+  awardedXp,
   onRestartRun,
 }: StickerPlatformerStageProps) {
   const stickerDef = game.stickerPlatformer;
@@ -799,14 +802,25 @@ export function StickerPlatformerStage({
                     <Sparkles size={14} strokeWidth={2.4} />
                     <span>Собрано: {hud.collected}</span>
                   </div>
-                  {awardedCoins != null && awardedCoins > 0 && (
-                    <div className="sticker-victory-reward">
-                      <Coins size={15} strokeWidth={2.5} />
-                      <span>+{awardedCoins} монет в профиль</span>
-                      {awardedMultiplier != null && awardedMultiplier > 1 && (
-                        <span className="sticker-victory-mult gbc-mono">
-                          {formatCoinMultiplier(awardedMultiplier)}
-                        </span>
+                  {((awardedCoins != null && awardedCoins > 0) ||
+                    (awardedXp != null && awardedXp > 0)) && (
+                    <div className="sticker-victory-rewards">
+                      {awardedCoins != null && awardedCoins > 0 && (
+                        <div className="sticker-victory-reward">
+                          <Coins size={15} strokeWidth={2.5} />
+                          <span>+{awardedCoins} монет</span>
+                          {awardedMultiplier != null && awardedMultiplier > 1 && (
+                            <span className="sticker-victory-mult gbc-mono">
+                              {formatCoinMultiplier(awardedMultiplier)}
+                            </span>
+                          )}
+                        </div>
+                      )}
+                      {awardedXp != null && awardedXp > 0 && (
+                        <div className="sticker-victory-xp gbc-mono">
+                          <Award size={14} strokeWidth={2.5} />
+                          <span>+{awardedXp} XP</span>
+                        </div>
                       )}
                     </div>
                   )}

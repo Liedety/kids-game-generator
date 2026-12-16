@@ -198,6 +198,28 @@ export const gamesAiRoutes: FastifyPluginAsync = async (app) => {
         });
       }
 
+      const aiInputModeration =
+        await app.ctx.aiModerationService.checkUserInput({
+          context: "game_create",
+          fields: {
+            themeId: parsed.data.themeId,
+            customTheme: parsed.data.customTheme,
+            hero: parsed.data.hero,
+            goal: parsed.data.goal,
+            freeIdea: parsed.data.freeIdea,
+          },
+          headers: request.headers,
+        });
+      if (!aiInputModeration.ok) {
+        throw new AppError({
+          statusCode: 422,
+          code: "MODERATION_REJECTED",
+          message:
+            "Идея не прошла проверку безопасности. Придумай доброе детское приключение!",
+          violations: aiInputModeration.violations,
+        });
+      }
+
       const resolvedTheme = resolveThemeFromGenerateInput(
         parsed.data,
         app.ctx.themeLoader.getThemes()
@@ -244,6 +266,22 @@ export const gamesAiRoutes: FastifyPluginAsync = async (app) => {
           message:
             "Сгенерированная игра не прошла проверку безопасности. Попробуй сформулировать идею иначе.",
           violations: outputModeration.violations,
+        });
+      }
+
+      const aiOutputModeration =
+        await app.ctx.aiModerationService.checkGameOutput(
+          validDefinition,
+          undefined,
+          { headers: request.headers }
+        );
+      if (!aiOutputModeration.ok) {
+        throw new AppError({
+          statusCode: 422,
+          code: "MODERATION_REJECTED",
+          message:
+            "Сгенерированная игра не прошла проверку детской безопасности. Попробуй сформулировать идею иначе.",
+          violations: aiOutputModeration.violations,
         });
       }
 
@@ -306,7 +344,11 @@ export const gamesAiRoutes: FastifyPluginAsync = async (app) => {
         "Game generated"
       );
 
-      return reply.code(201).send({ game });
+      const progressionEvent =
+        app.ctx.progressionService.recordAction(request.user.id, "create_game") ??
+        undefined;
+
+      return reply.code(201).send({ game, progressionEvent });
     }
   );
 
@@ -379,6 +421,26 @@ export const gamesAiRoutes: FastifyPluginAsync = async (app) => {
           message:
             "В правках есть недопустимые слова или контакты. Предыдущая версия игры сохранена.",
           violations: moderation.violations,
+        });
+      }
+
+      const aiInputModeration =
+        await app.ctx.aiModerationService.checkUserInput({
+          context: "game_revise",
+          fields: {
+            hero: parsed.data.hero,
+            goal: parsed.data.goal,
+            instruction: parsed.data.instruction,
+          },
+          headers: request.headers,
+        });
+      if (!aiInputModeration.ok) {
+        throw new AppError({
+          statusCode: 422,
+          code: "MODERATION_REJECTED",
+          message:
+            "Правка не прошла проверку безопасности. Предыдущая версия игры сохранена.",
+          violations: aiInputModeration.violations,
         });
       }
 
@@ -461,6 +523,22 @@ export const gamesAiRoutes: FastifyPluginAsync = async (app) => {
         });
       }
 
+      const aiOutputModeration =
+        await app.ctx.aiModerationService.checkGameOutput(
+          validRevisedDefinition,
+          revised.changeSummary,
+          { headers: request.headers }
+        );
+      if (!aiOutputModeration.ok) {
+        throw new AppError({
+          statusCode: 422,
+          code: "MODERATION_REJECTED",
+          message:
+            "Обновлённая версия игры не прошла проверку детской безопасности. Предыдущая версия сохранена.",
+          violations: aiOutputModeration.violations,
+        });
+      }
+
       const nextVersion = row.version + 1;
       const now = app.ctx.now().toISOString();
       const definitionJson = JSON.stringify(validRevisedDefinition);
@@ -535,7 +613,14 @@ export const gamesAiRoutes: FastifyPluginAsync = async (app) => {
         "Game revised"
       );
 
-      return { game: mapGameRowToRecord(updatedRow, Boolean(likedRow)) };
+      const progressionEvent =
+        app.ctx.progressionService.recordAction(request.user.id, "revise_game") ??
+        undefined;
+
+      return {
+        game: mapGameRowToRecord(updatedRow, Boolean(likedRow)),
+        progressionEvent,
+      };
     }
   );
 };

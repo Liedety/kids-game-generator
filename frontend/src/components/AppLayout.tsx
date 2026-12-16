@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useLocation } from "react-router-dom";
 import { readSelectedHero } from "../constants/avatars.ts";
 import { lockAppPortrait } from "../utils/screenOrientation.ts";
+import { ProgressionToast } from "../features/progression/ProgressionToast.tsx";
 import { AppSplash } from "./AppSplash.tsx";
 import { BottomNav } from "./BottomNav.tsx";
 import { PIXEL_WIPE_OUT_MS, PixelWipe } from "./PixelWipe.tsx";
@@ -121,6 +122,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
       {!isGamePageRoute && <BottomNav />}
 
       {showWipeOut && <PixelWipe phase="out" heroId={readSelectedHero()} />}
+      <ProgressionToast />
       <AppSplash />
     </div>
   );

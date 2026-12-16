@@ -21,11 +21,19 @@ import { healthRoutes } from "./routes/health.js";
 import { themesRoutes } from "./routes/themes.js";
 import { voiceRoutes } from "./routes/voice.js";
 import { createAuthService, type AuthService } from "./services/authService.js";
+import {
+  createAiModerationService,
+  type AiModerationService,
+} from "./services/aiModerationService.js";
 import { LlmClient, LlmError } from "./services/llmClient.js";
 import {
   createModerationService,
   type ModerationService,
 } from "./services/moderationService.js";
+import {
+  createProgressionService,
+  type ProgressionService,
+} from "./services/progressionService.js";
 import {
   createThemeLoader,
   type ThemeLoader,
@@ -40,7 +48,9 @@ export interface AppContext {
   db: SqliteDatabase;
   themeLoader: ThemeLoader;
   moderationService: ModerationService;
+  aiModerationService: AiModerationService;
   authService: AuthService;
+  progressionService: ProgressionService;
   llmClient: LlmClient;
   voiceService: VoiceService;
   requireAuth: preHandlerHookHandler;
@@ -109,6 +119,7 @@ export async function buildApp(
     const authService = createAuthService(db, moderationService, {
       now,
     });
+    const progressionService = createProgressionService(db, { now });
     const llmClient =
       options.llmClient ??
       new LlmClient({
@@ -120,6 +131,7 @@ export async function buildApp(
         allowTestHeaders: config.allowTestHeaders,
         fetchImpl: options.llmFetch,
       });
+    const aiModerationService = createAiModerationService(llmClient);
     const voiceService =
       options.voiceService ??
       createVoiceService({
@@ -176,7 +188,9 @@ export async function buildApp(
       db,
       themeLoader,
       moderationService,
+      aiModerationService,
       authService,
+      progressionService,
       llmClient,
       voiceService,
       requireAuth,

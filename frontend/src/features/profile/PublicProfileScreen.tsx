@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { formatCoinMultiplier, type PublicProfileResponse } from "@kids-game/shared";
 import {
   ArrowLeft,
+  Award,
   Coins,
   Gamepad2,
   Heart,
@@ -145,6 +146,12 @@ export function PublicProfileScreen() {
             </div>
 
             <div className="public-profile-hero-tags">
+              <span className="prog-lvl-badge">
+                <Award size={11} strokeWidth={2.5} />
+                <span>
+                  Ур. {data.player.level ?? 1} · {data.player.rankTitle ?? "Новичок"}
+                </span>
+              </span>
               <span className="public-profile-hero-tag">{heroOption.name}</span>
               {heroOption.coinMultiplier > 1 && (
                 <span className="profile-bonus-pill is-active">

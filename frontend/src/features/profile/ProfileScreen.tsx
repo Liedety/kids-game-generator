@@ -8,6 +8,7 @@ import {
 } from "@kids-game/shared";
 import {
   ArrowLeftRight,
+  Award,
   Check,
   ChevronLeft,
   ChevronRight,
@@ -29,7 +30,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { ApiClientError, apiClient, getAuthToken } from "../../api/client.ts";
 import { LiveCover, definitionToCatalogCover } from "../../components/LiveCover.tsx";
 import { PixelHero } from "../../components/PixelHero.tsx";
@@ -38,6 +39,7 @@ import { AVATAR_OPTIONS } from "../../constants/avatars.ts";
 import { playRetroSfx } from "../../engine/retroAudio.ts";
 import { useAnimatedPresence } from "../../hooks/useAnimatedPresence.ts";
 import { useAuth } from "../auth/AuthContext.tsx";
+import { useProgression } from "../progression/ProgressionContext.tsx";
 import { useColorTheme } from "../theme/ThemeContext.tsx";
 
 /** Profile screen (Variant 4Г): Hero + coin counter + avatar shop + mini-shelf + top-right Settings + PIN deletion. */
@@ -56,13 +58,22 @@ export function ProfileScreen() {
     deleteCurrentAccount,
   } = useAuth();
   const { theme, setTheme } = useColorTheme();
+  const { progression, refreshProgression, claimQuest } = useProgression();
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
 
   const [myGames, setMyGames] = useState<GameRecord[]>([]);
   const [gamesLoading, setGamesLoading] = useState(false);
   const [gamesError, setGamesError] = useState<string | null>(null);
 
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [questsOpen, setQuestsOpen] = useState(false);
+  const [claimingQuestId, setClaimingQuestId] = useState<string | null>(null);
+  const [claimError, setClaimError] = useState<string | null>(null);
+  const [levelUpBanner, setLevelUpBanner] = useState<{
+    rankTitle: string;
+    bonusCoins: number;
+  } | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deletePin, setDeletePin] = useState("");
@@ -85,6 +96,7 @@ export function ProfileScreen() {
 
   const pinInputRef = useRef<HTMLInputElement | null>(null);
   const drawerPresence = useAnimatedPresence(drawerOpen && Boolean(user), 220);
+  const questsPresence = useAnimatedPresence(questsOpen && Boolean(user), 220);
   const settingsPresence = useAnimatedPresence(settingsOpen, 220);
   const deletePresence = useAnimatedPresence(deleteOpen && Boolean(user), 220);
 
@@ -97,6 +109,46 @@ export function ProfileScreen() {
     setBrowseAvatarId(activeAvatar);
     setShopHint(null);
   }, [activeAvatar, user?.id]);
+
+  useEffect(() => {
+    if (searchParams.get("quests") === "1" && user) {
+      setQuestsOpen(true);
+      setClaimError(null);
+      setLevelUpBanner(null);
+      void refreshProgression();
+      setSearchParams({}, { replace: true });
+    }
+  }, [searchParams, user, refreshProgression, setSearchParams]);
+
+  const openQuestsSheet = () => {
+    setClaimError(null);
+    setLevelUpBanner(null);
+    setQuestsOpen(true);
+    void refreshProgression();
+  };
+
+  const handleClaimQuest = async (questId: string) => {
+    if (claimingQuestId) return;
+    setClaimingQuestId(questId);
+    setClaimError(null);
+    try {
+      const res = await claimQuest(questId);
+      if (res.leveledUp) {
+        setLevelUpBanner({
+          rankTitle: res.progression.rankTitle,
+          bonusCoins: res.levelBonusCoins,
+        });
+      }
+    } catch (err) {
+      setClaimError(
+        err instanceof ApiClientError
+          ? err.message
+          : "Не удалось забрать награду. Попробуй снова."
+      );
+    } finally {
+      setClaimingQuestId(null);
+    }
+  };
 
   const cycleAvatar = (delta: number) => {
     const idx = Math.max(
@@ -533,6 +585,49 @@ export function ProfileScreen() {
             </div>
           </div>
 
+          {/* Variant 3: Compact Rank & Quests Diary Strip above Your Games */}
+          {(() => {
+            const lvl = progression?.level ?? user.level ?? 1;
+            const rankTitle = progression?.rankTitle ?? user.rankTitle ?? "Новичок";
+            const xpText = progression
+              ? progression.isMaxLevel
+                ? `Макс. ранг · ${progression.xp} XP`
+                : `${progression.currentLevelXp}/${progression.nextLevelXp} XP`
+              : `${user.xp ?? 0} XP`;
+            const pct = progression?.progressPercent ?? 0;
+            const readyCount = progression?.readyToClaimCount ?? 0;
+            return (
+              <button
+                type="button"
+                className="prog-strip-card"
+                onClick={openQuestsSheet}
+              >
+                <div className="prog-strip-body">
+                  <div className="prog-strip-left">
+                    <span className="prog-lvl-badge gbc-mono">Ур. {lvl}</span>
+                    <div className="prog-strip-meta">
+                      <span className="prog-strip-rank">{rankTitle}</span>
+                      <span className="prog-strip-xp gbc-mono">{xpText}</span>
+                    </div>
+                  </div>
+                  {readyCount > 0 ? (
+                    <span className="prog-reward-pill gbc-mono">
+                      +{readyCount} {readyCount === 1 ? "награда" : "награды"}
+                    </span>
+                  ) : (
+                    <span className="prog-strip-more">
+                      <span>Задания</span>
+                      <ChevronRight size={14} />
+                    </span>
+                  )}
+                </div>
+                <div className="prog-strip-bar" aria-hidden="true">
+                  <div className="prog-strip-fill" style={{ width: `${pct}%` }} />
+                </div>
+              </button>
+            );
+          })()}
+
           {/* Bottom Mini-Shelf of User's Games (Variant 4Г) */}
           <div className="profile-games-section">
             <div className="profile-games-head">
@@ -591,6 +686,127 @@ export function ProfileScreen() {
       })()}
 
       {/* Account Switcher & Multi-Device Access Drawer (Variant 1: Игроки | Доступ) */}
+      {questsPresence.mounted && user && (
+        <div
+          className={`gbc-sheet-backdrop ${questsPresence.closing ? "is-closing" : ""}`}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Задания и ранг"
+          onClick={() => setQuestsOpen(false)}
+        >
+          <div
+            className={`gbc-sheet-card ${questsPresence.closing ? "is-closing" : ""}`}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="gbc-sheet-head">
+              <span className="gbc-sheet-title">Задания и ранг</span>
+              <button
+                type="button"
+                className="clay-icon-btn"
+                aria-label="Закрыть задания"
+                onClick={() => setQuestsOpen(false)}
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            {levelUpBanner && (
+              <div className="prog-levelup-banner" role="status">
+                <span>Новый ранг: {levelUpBanner.rankTitle}!</span>
+                {levelUpBanner.bonusCoins > 0 && (
+                  <span className="gbc-mono">+{levelUpBanner.bonusCoins} монет</span>
+                )}
+              </div>
+            )}
+
+            {progression && (
+              <>
+                <div className="prog-gold-card">
+                  <div className="prog-gold-head">
+                    <span className="prog-gold-title">
+                      <Award size={15} strokeWidth={2.4} />
+                      <span>
+                        Ур. {progression.level} · {progression.rankTitle}
+                      </span>
+                    </span>
+                    <span className="prog-gold-xp gbc-mono">
+                      {progression.isMaxLevel
+                        ? `${progression.xp} XP`
+                        : `${progression.currentLevelXp}/${progression.nextLevelXp} XP`}
+                    </span>
+                  </div>
+                  <div className="prog-gold-bar">
+                    <div
+                      className="prog-gold-fill"
+                      style={{ width: `${progression.progressPercent}%` }}
+                    />
+                  </div>
+                  <div className="prog-gold-hint">
+                    {progression.isMaxLevel
+                      ? "Максимальный ранг студии достигнут!"
+                      : `До «${progression.nextRankTitle}»: ещё ${Math.max(
+                          0,
+                          progression.nextLevelXp - progression.currentLevelXp
+                        )} XP · +${progression.nextLevelBonusCoins} монет`}
+                  </div>
+                </div>
+
+                <div className="prog-phase-label">
+                  {progression.phase === "starter"
+                    ? "Стартовые шаги"
+                    : "Задания на сегодня"}
+                </div>
+
+                {claimError && (
+                  <div className="clay-alert clay-alert--error">{claimError}</div>
+                )}
+
+                <div className="prog-grouped-list">
+                  {progression.quests.map((q) => {
+                    const ready = q.completed && !q.claimed;
+                    const busy = claimingQuestId === q.id;
+                    return (
+                      <div key={q.id} className="prog-grouped-row">
+                        <div className="prog-q-info">
+                          <div className="prog-q-title">{q.title}</div>
+                          <div className="prog-q-rewards gbc-mono">
+                            <span className="prog-q-xp">+{q.rewardXp} XP</span>
+                            <span className="prog-q-coins">
+                              <Coins size={11} strokeWidth={2.5} />
+                              <span>+{q.rewardCoins} монет</span>
+                            </span>
+                          </div>
+                        </div>
+
+                        {q.claimed ? (
+                          <span className="prog-claimed-pill">
+                            <Check size={12} strokeWidth={2.6} />
+                            <span>Забрано</span>
+                          </span>
+                        ) : ready ? (
+                          <button
+                            type="button"
+                            className="prog-claim-btn"
+                            disabled={Boolean(claimingQuestId)}
+                            onClick={() => void handleClaimQuest(q.id)}
+                          >
+                            {busy ? "..." : "Забрать"}
+                          </button>
+                        ) : (
+                          <span className="prog-count-pill gbc-mono">
+                            {q.progress} / {q.target}
+                          </span>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+
       {drawerPresence.mounted && user && (
         <div
           className={`gbc-sheet-backdrop ${drawerPresence.closing ? "is-closing" : ""}`}
